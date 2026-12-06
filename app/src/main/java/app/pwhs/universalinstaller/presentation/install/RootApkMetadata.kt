@@ -8,18 +8,17 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.LruCache
-import com.topjohnwu.superuser.io.SuFileInputStream
+import com.topjohnwu.superuser.Shell
 import timber.log.Timber
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * File-manager style metadata for root-only-readable APK paths, without relying on
- * on-device `aapt` / `unzip` binaries.
+ * Metadata for root-only-readable APK paths without on-device aapt/unzip.
  *
- * Flow: [SuFileInputStream] reads the real path as root → brief local temp file →
- * [PackageManager.getPackageArchiveInfo] + [ApplicationInfo.loadIcon] → delete temp.
- * Only version strings and optional bitmaps stay in memory caches.
+ * Uses libsu [Shell] (already on the opensource classpath) to stage a short-lived
+ * copy the app can open, then [PackageManager.getPackageArchiveInfo] + loadIcon.
+ * The temp file is deleted in finally — only version text and optional bitmaps stay cached.
  */
 internal object RootApkMetadata {
 
@@ -62,16 +61,14 @@ internal object RootApkMetadata {
         return pair
     }
 
-    /**
-     * Single root read + PackageManager parse. Temp file lives only for this call.
-     */
     private fun parseWithPackageManager(context: Context, path: String): Pair<Info, Bitmap?> {
         val pm = context.packageManager
-        val temp = File(context.cacheDir, "root_meta_${path.hashCode().toUInt()}_${Thread.currentThread().id}.apk")
+        val temp = File(
+            context.cacheDir,
+            "root_meta_${path.hashCode().toUInt()}_${Thread.currentThread().id}.apk",
+        )
         try {
-            SuFileInputStream.open(path).use { input ->
-                temp.outputStream().use { output -> input.copyTo(output, bufferSize = 128 * 1024) }
-            }
+            stageViaRoot(path, temp)
             if (!temp.exists() || temp.length() == 0L) {
                 error("empty staged apk")
             }
@@ -98,14 +95,24 @@ internal object RootApkMetadata {
             if (appInfo != null) {
                 appInfo.sourceDir = temp.absolutePath
                 appInfo.publicSourceDir = temp.absolutePath
-                icon = runCatching {
-                    drawableToBitmap(appInfo.loadIcon(pm))
-                }.getOrNull()
+                icon = runCatching { drawableToBitmap(appInfo.loadIcon(pm)) }.getOrNull()
             }
 
             return Info(pkgName, versionCode, versionName) to icon
         } finally {
             runCatching { if (temp.exists()) temp.delete() }
+        }
+    }
+
+    /** Root-copy [srcPath] to [dest] and make it app-readable; no lingering ui_scan dir. */
+    private fun stageViaRoot(srcPath: String, dest: File) {
+        dest.parentFile?.mkdirs()
+        val src = shQuote(srcPath)
+        val dst = shQuote(dest.absolutePath)
+        val result = Shell.cmd("cp $src $dst && chmod 644 $dst").exec()
+        if (!result.isSuccess || !dest.exists()) {
+            val detail = (result.out + result.err).joinToString("\n").ifBlank { "exit=${result.code}" }
+            error("root cp failed: $detail")
         }
     }
 
@@ -121,4 +128,7 @@ internal object RootApkMetadata {
         drawable.draw(canvas)
         return bitmap
     }
+
+    private fun shQuote(value: String): String =
+        "'" + value.replace("'", "'\\''") + "'"
 }
