@@ -89,11 +89,16 @@ class RootInstaller(private val context: Context) {
         }
     }
 
-    private fun collectSplits(uri: Uri, isBundle: Boolean): List<SplitPayload> {
+    private suspend fun collectSplits(uri: Uri, isBundle: Boolean): List<SplitPayload> {
         if (!isBundle) return listOf(payloadFromUri(uri, "base"))
 
         // Same order as the original installer: compatible splits first, raw zip only if that fails.
-        val fromAckpine = runCatching { payloadsFromAckpine(uri) }.getOrDefault(emptyList())
+        // Ackpine's SplitPackage.Provider.get() is suspend, so this path must stay suspend.
+        val fromAckpine = try {
+            payloadsFromAckpine(uri)
+        } catch (_: Throwable) {
+            emptyList()
+        }
         if (fromAckpine.isNotEmpty()) return fromAckpine
 
         val fromZip = runCatching { payloadsFromZip(uri) }.getOrDefault(emptyList())
@@ -105,7 +110,7 @@ class RootInstaller(private val context: Context) {
         error("No APK found in archive")
     }
 
-    private fun payloadsFromAckpine(uri: Uri): List<SplitPayload> {
+    private suspend fun payloadsFromAckpine(uri: Uri): List<SplitPayload> {
         val splitPackage = ZippedApkSplits.getApksForUri(uri, context)
             .validate()
             .toSplitPackage()
