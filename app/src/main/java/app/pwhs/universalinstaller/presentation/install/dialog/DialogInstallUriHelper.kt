@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import app.pwhs.universalinstaller.presentation.install.util.AppCacheManager
 import app.pwhs.universalinstaller.presentation.install.InstallViewModel
 import app.pwhs.universalinstaller.presentation.install.util.InstallApkSplitsHelper
 import app.pwhs.universalinstaller.util.extension.getDisplayName
@@ -125,9 +124,8 @@ object DialogInstallUriHelper {
                     return
                 }
             }
-        } else if (uri.scheme == "content" && !isAppInternalUri(context, uri)) {
-            AppCacheManager.stageExternalUri(context, uri, originalDisplayName) ?: uri
         } else {
+            // content:// and file:// keep the original URI — no copy into cache/external_apks.
             uri
         }
 
