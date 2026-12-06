@@ -37,11 +37,26 @@ object InstallScanHelper {
         }.getOrElse { Uri.fromFile(file) }
     }
 
+    /**
+     * Prefer a plain file:// URI for paths the app cannot read (root-scanned restricted dirs)
+     * so Root install backends can pass the absolute path to pm without staging a cache copy.
+     * Readable files still use FileProvider when possible.
+     */
+    fun resolveUriForScanEntry(context: Context, found: FoundPackageFile): Uri {
+        val file = File(found.path)
+        return if (file.canRead()) {
+            resolveUriForFile(context, file)
+        } else {
+            Uri.fromFile(file)
+        }
+    }
+
     fun collectUrisFromScan(context: Context, found: List<FoundPackageFile>): List<Uri> {
         return found.mapNotNull { entry ->
             val f = File(entry.path)
-            if (!f.exists()) return@mapNotNull null
-            resolveUriForFile(context, f)
+            if (!f.canRead() && !entry.path.startsWith("/")) return@mapNotNull null
+            if (f.canRead() && !f.exists()) return@mapNotNull null
+            resolveUriForScanEntry(context, entry)
         }
     }
 

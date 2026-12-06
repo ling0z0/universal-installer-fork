@@ -273,8 +273,11 @@ class InstallScanDelegate(
 
     fun pickFromScan(context: Context, found: FoundPackageFile) {
         val file = File(found.path)
-        if (!file.exists()) return
-        val uri = InstallScanHelper.resolveUriForFile(context, file)
+        // App-visible exists() is often false under Android/data; still allow absolute paths
+        // so Root can install from the real location without staging a temp copy.
+        if (!file.canRead() && !found.path.startsWith("/")) return
+        if (file.canRead() && !file.exists()) return
+        val uri = InstallScanHelper.resolveUriForScanEntry(context, found)
         val splitProvider = InstallApkSplitsHelper.buildSplitProvider(context, uri, found.extension)
         onApkParsed(context, uri, splitProvider, found.name, found.isAndroidAutoSupported)
     }
@@ -284,7 +287,10 @@ class InstallScanDelegate(
         if (uris.size >= 2) {
             onBatchSelected(context, uris)
         } else if (uris.size == 1) {
-            found.firstOrNull { File(it.path).exists() }?.let { pickFromScan(context, it) }
+            found.firstOrNull { entry ->
+                val f = File(entry.path)
+                f.canRead() || entry.path.startsWith("/")
+            }?.let { pickFromScan(context, it) }
         }
     }
 
