@@ -19,7 +19,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import com.topjohnwu.superuser.Shell
 import timber.log.Timber
 import java.io.File
 
@@ -66,10 +65,6 @@ object ApkScanner {
         "alarms", "ringtones", "notifications", "audiobooks",
         ".thumbnails", "cache", ".cache", ".git"
     )
-
-    private val BADGING_PACKAGE = Regex("""package:\s*name='([^']+)'""")
-    private val BADGING_VERSION_CODE = Regex("""versionCode='(\d+)'""")
-    private val BADGING_VERSION_NAME = Regex("""versionName='([^']*)'""")
 
     private fun isExcludedDir(name: String): Boolean {
         val lower = name.lowercase()
@@ -135,7 +130,7 @@ object ApkScanner {
 
         val pm = context.packageManager
         newest.map { file ->
-            if (file.extension == "apk") enrichWithPackageInfo(pm, file) else file
+            if (file.extension == "apk") enrichWithPackageInfo(context, pm, file) else file
         }
     }
 
@@ -212,7 +207,7 @@ object ApkScanner {
             rawList.map { file ->
                 async(enrichDispatcher) {
                     currentCoroutineContext().ensureActive()
-                    val enriched = if (file.extension == "apk") enrichWithPackageInfo(pm, file) else file
+                    val enriched = if (file.extension == "apk") enrichWithPackageInfo(context, pm, file) else file
                     val done = completedCount.incrementAndGet()
                     val enrichProgress = 0.40f + 0.60f * (done.toFloat() / rawList.size)
                     onProgress(
@@ -341,12 +336,13 @@ object ApkScanner {
     }
 
     private fun enrichWithPackageInfo(
+        context: Context,
         pm: PackageManager,
         file: FoundPackageFile,
     ): FoundPackageFile {
-        // Restricted paths are not readable here. No temp copy — root aapt badging only.
+        // Restricted paths: root SuFileInputStream + PackageManager (see RootApkMetadata).
         if (!File(file.path).canRead()) {
-            return enrichRestrictedPathWithRoot(pm, file)
+            return enrichRestrictedPathWithRoot(context, pm, file)
         }
 
         val archive = runCatching {
@@ -398,40 +394,19 @@ object ApkScanner {
         )
     }
 
-    /** Package/version via root aapt — no file copy into app cache or /data/local/tmp. */
+    /** Package/version via root read + PackageManager ([RootApkMetadata]). */
     private fun enrichRestrictedPathWithRoot(
+        context: Context,
         pm: PackageManager,
         file: FoundPackageFile,
     ): FoundPackageFile {
-        if (!RootApkScanner.isRootAvailable()) return file
-        val badging = dumpBadgingViaRoot(file.path) ?: return file
-        val pkgName = BADGING_PACKAGE.find(badging)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
-            ?: return file
-        val archiveCode = BADGING_VERSION_CODE.find(badging)?.groupValues?.getOrNull(1)?.toLongOrNull()
-            ?: return file
-        val versionName = BADGING_VERSION_NAME.find(badging)?.groupValues?.getOrNull(1)
+        val info = RootApkMetadata.infoFor(context, file.path) ?: return file
         return file.copy(
-            packageName = pkgName,
-            versionCode = archiveCode,
-            versionName = versionName,
-            installState = installStateFor(archiveCode, installedVersionCode(pm, pkgName)),
+            packageName = info.packageName,
+            versionCode = info.versionCode,
+            versionName = info.versionName,
+            installState = installStateFor(info.versionCode, installedVersionCode(pm, info.packageName)),
         )
-    }
-
-    private fun dumpBadgingViaRoot(path: String): String? {
-        val q = path.replace("'", "'\\''")
-        val cmd =
-            "aapt dump badging '$q' 2>/dev/null || " +
-                "aapt2 dump badging '$q' 2>/dev/null || " +
-                "/system/bin/aapt dump badging '$q' 2>/dev/null || " +
-                "/system/bin/aapt2 dump badging '$q' 2>/dev/null"
-        val res = runCatching { Shell.cmd(cmd).exec() }.getOrNull() ?: return null
-        val text = (res.out + res.err).joinToString("\n")
-        if (!text.contains("package:")) {
-            Timber.d("Root aapt badging produced no package line for %s", path)
-            return null
-        }
-        return text
     }
 
     private fun installedVersionCode(pm: PackageManager, pkgName: String): Long? = runCatching {
