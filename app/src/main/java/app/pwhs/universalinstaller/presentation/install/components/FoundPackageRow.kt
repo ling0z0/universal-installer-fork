@@ -66,21 +66,31 @@ internal fun FoundRow(
                 modifier = Modifier.size(40.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                SubcomposeAsyncImage(
-                    model = coil3.request.ImageRequest.Builder(context)
-                        .data(ApkFileIconData(file.path))
-                        .build(),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    error = {
-                        Icon(
-                            imageVector = Icons.Rounded.Android,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    success = { SubcomposeAsyncImageContent() }
-                )
+                // Restricted paths are not app-readable; placeholder only (no temp APK copy).
+                val pathReadable = remember(file.path) { File(file.path).canRead() }
+                if (pathReadable) {
+                    SubcomposeAsyncImage(
+                        model = coil3.request.ImageRequest.Builder(context)
+                            .data(ApkFileIconData(file.path))
+                            .build(),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        error = {
+                            Icon(
+                                imageVector = Icons.Rounded.Android,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        success = { SubcomposeAsyncImageContent() }
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Android,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
             Spacer(Modifier.size(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -93,8 +103,9 @@ internal fun FoundRow(
                 )
                 val sizeStr = Formatter.formatShortFileSize(context, file.sizeBytes)
                 val dateStr = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(file.modifiedMillis))
+                val versionBit = file.versionName?.takeIf { it.isNotBlank() }?.let { " · v$it" }.orEmpty()
                 Text(
-                    text = "${file.extension.uppercase()} · $sizeStr · $dateStr",
+                    text = "${file.extension.uppercase()} · $sizeStr · $dateStr$versionBit",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
