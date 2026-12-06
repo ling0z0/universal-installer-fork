@@ -43,7 +43,7 @@ if (hasFirebaseConfig) {
 }
 
 android {
-    namespace = "app.universalinstaller"
+    namespace = "app.pwhs.universalinstaller"
     compileSdk {
         version = release(libs.versions.compileSdk.get().toInt()) {
             minorApiLevel = 0
