@@ -340,6 +340,11 @@ object ApkScanner {
         pm: PackageManager,
         file: FoundPackageFile,
     ): FoundPackageFile {
+        // Restricted paths are not readable here. No temp copy — root aapt badging only.
+        if (!File(file.path).canRead()) {
+            return enrichRestrictedPathWithRoot(pm, file)
+        }
+
         val archive = runCatching {
             val flags = PackageManager.GET_CONFIGURATIONS or PackageManager.GET_SERVICES
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -355,25 +360,8 @@ object ApkScanner {
         } else {
             @Suppress("DEPRECATION") archive.versionCode.toLong()
         }
-        val installedCode = runCatching {
-            val installed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageInfo(pkgName, PackageManager.PackageInfoFlags.of(0L))
-            } else {
-                @Suppress("DEPRECATION") pm.getPackageInfo(pkgName, 0)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                installed.longVersionCode
-            } else {
-                @Suppress("DEPRECATION") installed.versionCode.toLong()
-            }
-        }.getOrNull()
-
-        val state = when {
-            installedCode == null -> InstallState.NotInstalled
-            archiveCode == installedCode -> InstallState.SameVersion
-            archiveCode > installedCode -> InstallState.Newer
-            else -> InstallState.Older
-        }
+        val installedCode = installedVersionCode(pm, pkgName)
+        val state = installStateFor(archiveCode, installedCode)
 
         val hasCarService = archive.services?.any { service ->
             service.name.contains("MediaBrowserService", ignoreCase = true) ||
@@ -404,6 +392,68 @@ object ApkScanner {
             isAndroidAutoSupported = isAa,
             isWearOsSupported = archive.reqFeatures?.any { it.name == WatchAppCheck.WATCH_FEATURE } == true,
         )
+    }
+
+    /** Package/version via root aapt — no file copy into app cache or /data/local/tmp. */
+    private fun enrichRestrictedPathWithRoot(
+        pm: PackageManager,
+        file: FoundPackageFile,
+    ): FoundPackageFile {
+        if (!RootApkScanner.isRootAvailable()) return file
+        val badging = dumpBadgingViaRoot(file.path) ?: return file
+        val pkgName = BADGING_PACKAGE.find(badging)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+            ?: return file
+        val archiveCode = BADGING_VERSION_CODE.find(badging)?.groupValues?.getOrNull(1)?.toLongOrNull()
+            ?: return file
+        val versionName = BADGING_VERSION_NAME.find(badging)?.groupValues?.getOrNull(1)
+        return file.copy(
+            packageName = pkgName,
+            versionCode = archiveCode,
+            versionName = versionName,
+            installState = installStateFor(archiveCode, installedVersionCode(pm, pkgName)),
+        )
+    }
+
+    private fun dumpBadgingViaRoot(path: String): String? {
+        val q = path.replace("'", "'\\''")
+        val cmd =
+            "aapt dump badging '$q' 2>/dev/null || " +
+                "aapt2 dump badging '$q' 2>/dev/null || " +
+                "/system/bin/aapt dump badging '$q' 2>/dev/null || " +
+                "/system/bin/aapt2 dump badging '$q' 2>/dev/null"
+        val res = runCatching { Shell.cmd(cmd).exec() }.getOrNull() ?: return null
+        val text = (res.out + res.err).joinToString("\n")
+        if (!text.contains("package:")) {
+            Timber.d("Root aapt badging produced no package line for %s", path)
+            return null
+        }
+        return text
+    }
+
+    private fun installedVersionCode(pm: PackageManager, pkgName: String): Long? = runCatching {
+        val installed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(pkgName, PackageManager.PackageInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION") pm.getPackageInfo(pkgName, 0)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            installed.longVersionCode
+        } else {
+            @Suppress("DEPRECATION") installed.versionCode.toLong()
+        }
+    }.getOrNull()
+
+    private fun installStateFor(archiveCode: Long, installedCode: Long?): InstallState = when {
+        installedCode == null -> InstallState.NotInstalled
+        archiveCode == installedCode -> InstallState.SameVersion
+        archiveCode > installedCode -> InstallState.Newer
+        else -> InstallState.Older
+    }
+
+    private companion object {
+        val BADGING_PACKAGE = Regex("""package:\s*name='([^']+)'""")
+        val BADGING_VERSION_CODE = Regex("""versionCode='(\d+)'""")
+        val BADGING_VERSION_NAME = Regex("""versionName='([^']*)'""")
     }
 
     private suspend fun scanRecursive(
