@@ -22,11 +22,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,6 +37,7 @@ import app.pwhs.core.ui.ApkFileIconData
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.presentation.install.FoundPackageFile
 import app.pwhs.universalinstaller.presentation.install.InstallState
+import app.pwhs.universalinstaller.presentation.install.RootApkMetadata
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 import java.io.File
@@ -66,7 +69,7 @@ internal fun FoundRow(
                 modifier = Modifier.size(40.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                // Restricted paths are not app-readable; placeholder only (no temp APK copy).
+                // Readable: Coil. Restricted: root unzip of icon entry into memory (no whole-APK temp file).
                 val pathReadable = remember(file.path) { File(file.path).canRead() }
                 if (pathReadable) {
                     SubcomposeAsyncImage(
@@ -85,11 +88,20 @@ internal fun FoundRow(
                         success = { SubcomposeAsyncImageContent() }
                     )
                 } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Android,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+                    val rootIcon = remember(file.path) { RootApkMetadata.iconBitmap(context, file.path) }
+                    if (rootIcon != null) {
+                        Image(
+                            bitmap = rootIcon.asImageBitmap(),
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Android,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
             Spacer(Modifier.size(12.dp))
