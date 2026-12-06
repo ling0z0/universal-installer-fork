@@ -67,6 +67,10 @@ object ApkScanner {
         ".thumbnails", "cache", ".cache", ".git"
     )
 
+    private val BADGING_PACKAGE = Regex("""package:\s*name='([^']+)'""")
+    private val BADGING_VERSION_CODE = Regex("""versionCode='(\d+)'""")
+    private val BADGING_VERSION_NAME = Regex("""versionName='([^']*)'""")
+
     private fun isExcludedDir(name: String): Boolean {
         val lower = name.lowercase()
         return lower.startsWith(".") || lower.equals("android", ignoreCase = true) || lower in IGNORED_DIR_NAMES
@@ -448,12 +452,6 @@ object ApkScanner {
         archiveCode == installedCode -> InstallState.SameVersion
         archiveCode > installedCode -> InstallState.Newer
         else -> InstallState.Older
-    }
-
-    private companion object {
-        val BADGING_PACKAGE = Regex("""package:\s*name='([^']+)'""")
-        val BADGING_VERSION_CODE = Regex("""versionCode='(\d+)'""")
-        val BADGING_VERSION_NAME = Regex("""versionName='([^']*)'""")
     }
 
     private suspend fun scanRecursive(
