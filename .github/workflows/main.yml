@@ -2,16 +2,6 @@ name: Build Phone APK
 
 on:
   workflow_dispatch:
-  push:
-    branches: [ "**" ]
-    paths:
-      - "app/**"
-      - "core/**"
-      - "updater/**"
-      - "gradle/**"
-      - "*.gradle.kts"
-      - "gradle.properties"
-      - ".github/workflows/build-phone.yml"
 
 jobs:
   build:
