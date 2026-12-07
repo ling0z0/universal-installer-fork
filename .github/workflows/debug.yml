@@ -1,13 +1,16 @@
-name: Build debug APK
+name: Build APK
 
 on:
   push:
-    tags:
-      - 'v*'
   workflow_dispatch:
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
+    name: Build app-release.apk
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -38,30 +41,66 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
+      # ---------- 签名配置 ----------
+      - name: Decode keystore
+        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > universal-installer-release.jks
+
+      - name: Create key.properties
+        run: |
+          cat > key.properties <<EOF
+          storeFile=universal-installer-release.jks
+          storePassword=${{ secrets.STORE_PASSWORD }}
+          keyAlias=${{ secrets.KEY_ALIAS }}
+          keyPassword=${{ secrets.KEY_PASSWORD }}
+          EOF
+
+      # 可选自检：确认 keystore 非空且密码匹配（排查完可删）
+      - name: Verify keystore and passwords
+        run: |
+          SIZE=$(stat -c%s universal-installer-release.jks)
+          echo "keystore size: $SIZE bytes"
+          if [ "$SIZE" -eq 0 ]; then echo "❌ KEYSTORE_BASE64 为空或无效"; exit 1; fi
+          keytool -list -keystore universal-installer-release.jks \
+            -storepass "${{ secrets.STORE_PASSWORD }}" \
+            -alias "${{ secrets.KEY_ALIAS }}" > /dev/null \
+            && echo "✅ keystore 与 STORE_PASSWORD / KEY_ALIAS 匹配" \
+            || { echo "❌ keystore 或 STORE_PASSWORD / KEY_ALIAS 有问题"; exit 1; }
+      # ---------- 签名配置结束 ----------
+
       - name: Grant execute permission
         run: chmod +x gradlew
 
-      - name: Build debug APK
-        run: ./gradlew :app:assembleOpensourceDebug
+      - name: Build release APK
+        run: ./gradlew :app:assembleOpensourceRelease
 
-      - name: Collect artifact
+      - name: Restore the published artifact name
+        run: |
+          if [ -f app/build/outputs/apk/opensource/release/app-opensource-release.apk ]; then
+            mv app/build/outputs/apk/opensource/release/app-opensource-release.apk \
+               app/build/outputs/apk/opensource/release/app-release.apk
+          fi
+
+      - name: Collect release artifact
         run: |
           mkdir -p release_artifacts
-          cp app/build/outputs/apk/opensource/debug/app-opensource-debug.apk release_artifacts/app-debug.apk
+          cp app/build/outputs/apk/opensource/release/app-release.apk release_artifacts/
+          echo "Collected:"
           ls -la release_artifacts/
 
       - name: Upload artifact
         uses: actions/upload-artifact@v5
         with:
-          name: app-debug-apk
-          path: release_artifacts/app-debug.apk
+          name: app-release-apk
+          path: release_artifacts/app-release.apk
           retention-days: 30
 
+      # 仅在 tag 推送时创建 Release，分支/手动触发时跳过，避免 "GitHub Releases requires a tag"
       - name: Create GitHub Release
+        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v1
         with:
-          name: ${{ env.VERSION_NAME }}-debug
+          name: ${{ env.VERSION_NAME }}
           draft: false
-          prerelease: true
-          files: release_artifacts/app-debug.apk
+          prerelease: false
+          files: release_artifacts/app-release.apk
           token: ${{ secrets.GITHUB_TOKEN }}
