@@ -10,6 +10,8 @@
     <string name="permission_install_desc">安装 APK、XAPK、APKS 和 APKM 包所必需。没有此权限，将无法安装任何内容。</string>
     <string name="permission_storage_title">所有文件访问权限</string>
     <string name="permission_storage_desc">允许“自动查找”扫描您的设备以寻找包，并在 Android 11+ 上复制 OBB 数据。可选 — 没有此权限，浏览选择器依然可用。</string>
+    <string name="find_auto_delete_failed">自动查找删除失败</string>
+    <string name="restricted_needs_root">此操作需要 Root 权限</string>
     <string name="permission_notifications_title">通知</string>
     <string name="permission_notifications_desc">显示下载、OBB 复制和 VirusTotal 扫描进度，以便您在执行耗时任务时可以离开应用。</string>
     <string name="permission_usage_title">使用情况访问权限</string>
