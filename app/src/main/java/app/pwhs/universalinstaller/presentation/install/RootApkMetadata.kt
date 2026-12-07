@@ -8,17 +8,19 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.LruCache
-import com.topjohnwu.superuser.Shell
 import timber.log.Timber
-import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Metadata for root-only-readable APK paths without on-device aapt/unzip.
  *
- * Uses libsu [Shell] (already on the opensource classpath) to stage a short-lived
- * copy the app can open, then [PackageManager.getPackageArchiveInfo] + loadIcon.
- * The temp file is deleted in finally — only version text and optional bitmaps stay cached.
+ * The readable copy comes from [RestrictedRootFiles.snapshot] (a uid-0 `cp` into our own cache,
+ * made app-readable), then [PackageManager.getPackageArchiveInfo] + `loadIcon` run against that
+ * copy. The snapshot is deleted in `finally` — only version text and optional bitmaps stay
+ * cached, so listing a directory full of huge bundles never leaves bytes behind.
+ *
+ * Install uses a different, longer-lived copy ([RestrictedRootFiles.stage]) precisely because
+ * this helper deletes as soon as it has parsed.
  */
 internal object RootApkMetadata {
 
@@ -63,22 +65,15 @@ internal object RootApkMetadata {
 
     private fun parseWithPackageManager(context: Context, path: String): Pair<Info, Bitmap?> {
         val pm = context.packageManager
-        val temp = File(
-            context.cacheDir,
-            "root_meta_${path.hashCode().toUInt()}_${Thread.currentThread().id}.apk",
-        )
+        val snapshot = RestrictedRootFiles.snapshot(context, path)
+            ?: error("root snapshot unavailable for $path")
         try {
-            stageViaRoot(path, temp)
-            if (!temp.exists() || temp.length() == 0L) {
-                error("empty staged apk")
-            }
-
             val flags = PackageManager.GET_META_DATA
             val archive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageArchiveInfo(temp.absolutePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
+                pm.getPackageArchiveInfo(snapshot.absolutePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
             } else {
                 @Suppress("DEPRECATION")
-                pm.getPackageArchiveInfo(temp.absolutePath, flags)
+                pm.getPackageArchiveInfo(snapshot.absolutePath, flags)
             } ?: error("getPackageArchiveInfo returned null")
 
             val pkgName = archive.packageName?.takeIf { it.isNotBlank() }
@@ -86,33 +81,22 @@ internal object RootApkMetadata {
             val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 archive.longVersionCode
             } else {
-                @Suppress("DEPRECATION") archive.versionCode.toLong()
+                @Suppress("DEPRECATION")
+                archive.versionCode.toLong()
             }
             val versionName = archive.versionName
 
             val appInfo = archive.applicationInfo
             var icon: Bitmap? = null
             if (appInfo != null) {
-                appInfo.sourceDir = temp.absolutePath
-                appInfo.publicSourceDir = temp.absolutePath
+                appInfo.sourceDir = snapshot.absolutePath
+                appInfo.publicSourceDir = snapshot.absolutePath
                 icon = runCatching { drawableToBitmap(appInfo.loadIcon(pm)) }.getOrNull()
             }
 
             return Info(pkgName, versionCode, versionName) to icon
         } finally {
-            runCatching { if (temp.exists()) temp.delete() }
-        }
-    }
-
-    /** Root-copy [srcPath] to [dest] and make it app-readable; no lingering ui_scan dir. */
-    private fun stageViaRoot(srcPath: String, dest: File) {
-        dest.parentFile?.mkdirs()
-        val src = shQuote(srcPath)
-        val dst = shQuote(dest.absolutePath)
-        val result = Shell.cmd("cp $src $dst && chmod 644 $dst").exec()
-        if (!result.isSuccess || !dest.exists()) {
-            val detail = (result.out + result.err).joinToString("\n").ifBlank { "exit=${result.code}" }
-            error("root cp failed: $detail")
+            runCatching { if (snapshot.exists()) snapshot.delete() }
         }
     }
 
@@ -128,7 +112,4 @@ internal object RootApkMetadata {
         drawable.draw(canvas)
         return bitmap
     }
-
-    private fun shQuote(value: String): String =
-        "'" + value.replace("'", "'\\''") + "'"
 }
