@@ -55,15 +55,22 @@ internal class RootShellSession private constructor(private val process: Process
         return try {
             send(command)
             val sb = StringBuilder()
-            while (true) {
+            var result: String? = null
+            var done = false
+            while (!done) {
                 val b = output.read()
                 if (b < 0) {
                     broken = true
                     return null
                 }
-                if (b == '\n'.code) return sb.toString().trim()
-                sb.append(b.toChar())
+                if (b == '\n'.code) {
+                    result = sb.toString().trim()
+                    done = true
+                } else {
+                    sb.append(b.toChar())
+                }
             }
+            result
         } catch (t: Throwable) {
             broken = true
             Timber.w(t, "Root shell line failed: %s", command)
