@@ -3,35 +3,43 @@ package app.pwhs.universalinstaller.presentation.install
 import android.net.Uri
 import app.pwhs.universalinstaller.IntentHandoff
 import app.pwhs.universalinstaller.domain.model.ApkInfo
+import timber.log.Timber
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Installs that have been parsed but not yet confirmed, held at process scope while a
- * notification waits for the user's answer.
+ * Installs that have been parsed but not yet confirmed, held at process scope while a notification
+ * waits for the user's answer.
  *
- * Why the whole payload and not just the source URI: the URI an external app hands us carries a
- * one-shot read grant tied to the activity that received it. Once that activity finishes, the
- * grant is gone and the file cannot be re-read — so re-parsing when the user finally taps
- * Install is not an option. Parsing already copies every APK into our own cache
- * (`extractApkInfoAndCacheUris`), and those copies need no grant, so what we keep here is the
- * finished parse: cached split URIs plus the metadata the install and its notification need.
+ * What used to be kept here was always a private copy of every APK, because the URI an external app
+ * hands us carries a one-shot read grant tied to the activity that received it: once that activity
+ * finishes the file cannot be re-read, so re-parsing when the user finally taps Install is not an
+ * option. [app.pwhs.universalinstaller.presentation.install.util.PendingInstallStager] now resolves
+ * the source to its original path whenever that path stays openable (directly, or through root), so
+ * [Entry.apkUris] may point straight at the user's file and [Entry.stagedFiles] is empty.
  *
- * A process-scoped object rather than a DI singleton, matching [IntentHandoff]. Entries are
- * dropped when consumed or cancelled; nothing is persisted across process death, and a
- * notification that outlives the process is stale by definition — [get] returning null is the
- * signal to cancel it.
+ * A process-scoped object rather than a DI singleton, matching [IntentHandoff]. Entries are dropped
+ * when consumed or cancelled; nothing is persisted across process death, and a notification that
+ * outlives the process is stale by definition — [get] returning null is the signal to cancel it.
  */
 object PendingInstallStore {
 
     /**
-     * @param apkUris cached copies, ready to install — never the caller's URIs.
-     * @param originalUri the source, kept only for delete-after-install and OBB extraction.
-     *   Unreadable once the receiving activity is gone; treat as a label, not a handle.
+     * @param apkUris what the install will read — the user's own file when it stays openable,
+     *   otherwise cached copies. Never a bare caller URI, whose grant may already be gone.
+     * @param originalUri the source, kept for delete-after-install and OBB extraction. Unreadable
+     *   once the receiving activity is gone; treat as a label, not a handle.
      * @param obbEntries OBB members found inside an archive during parse.
      * @param attachedObbs OBBs the user attached by hand before switching away.
-     * @param isDowngrade the parse already compared versions; carried so the notification path
-     *   can refuse to auto-install without consent.
+     * @param isDowngrade the parse already compared versions; carried so the notification path can
+     *   refuse to auto-install without consent.
+     * @param apkInfo the finished parse, held so the dialog can be opened later showing exactly what
+     *   was parsed — split selection included. Re-parsing would lose the split entries for archive
+     *   formats (only the extracted members survive in cache, not the archive), and installing a base
+     *   APK while believing it was a split package is the kind of wrong this avoids.
+     * @param stagedFiles copies this entry owns and must remove when the install will not happen.
+     *   Empty for the no-copy paths, which is the point.
      */
     data class Entry(
         val id: String,
@@ -44,13 +52,8 @@ object PendingInstallStore {
         val obbEntries: List<ObbEntry> = emptyList(),
         val attachedObbs: List<AttachedObb> = emptyList(),
         val isDowngrade: Boolean = false,
-        /**
-         * The finished parse, held so the dialog can be opened later showing exactly what was
-         * parsed — split selection included. Re-parsing would lose the split entries for archive
-         * formats (only the extracted members survive in cache, not the archive), and installing
-         * a base APK while believing it was a split package is the kind of wrong this avoids.
-         */
         val apkInfo: ApkInfo? = null,
+        val stagedFiles: List<File> = emptyList(),
     )
 
     private val entries = ConcurrentHashMap<String, Entry>()
@@ -68,6 +71,7 @@ object PendingInstallStore {
         attachedObbs: List<AttachedObb> = emptyList(),
         isDowngrade: Boolean = false,
         apkInfo: ApkInfo? = null,
+        stagedFiles: List<File> = emptyList(),
     ): Entry {
         val entry = Entry(
             id = "pending-${nextId.getAndIncrement()}",
@@ -81,6 +85,7 @@ object PendingInstallStore {
             attachedObbs = attachedObbs,
             isDowngrade = isDowngrade,
             apkInfo = apkInfo,
+            stagedFiles = stagedFiles,
         )
         entries[entry.id] = entry
         return entry
@@ -93,12 +98,39 @@ object PendingInstallStore {
 
     fun get(id: String): Entry? = entries[id]
 
-    /** Takes the entry out — the install is starting, or the user said no. */
+    /**
+     * Takes the entry out — the install is starting, or the user said no. Removing deliberately does
+     * not delete [Entry.stagedFiles]: the caller installs from them right after consuming. Use
+     * [release] when the install is not going to happen.
+     */
     fun consume(id: String): Entry? = entries.remove(id)
 
     /**
-     * Stable per-entry request code so each pending install owns its own PendingIntents and a
-     * second prompt cannot overwrite the first one's actions.
+     * Drops the entry's private copies. Call this on every path where the install will not happen
+     * (the user declined, the prompt was never answered and the entry is being discarded).
+     *
+     * Unlinking a multi-hundred-megabyte APK is not free on every filesystem, and this is called
+     * from a broadcast receiver, so the deletes run on a short-lived thread instead of the caller's.
+     */
+    fun release(entry: Entry?) {
+        entry ?: return
+        entries.remove(entry.id)
+        val files = entry.stagedFiles
+        if (files.isEmpty()) return
+        Thread {
+            files.forEach { file ->
+                runCatching { if (file.delete()) Timber.d("Released staged copy %s", file.name) }
+            }
+        }.apply { isDaemon = true; start() }
+    }
+
+    /** Paths owned by entries still in memory — everything else in the staging dir is garbage. */
+    fun liveStagedPaths(): Set<String> =
+        entries.values.flatMap { entry -> entry.stagedFiles.map { it.absolutePath } }.toSet()
+
+    /**
+     * Stable per-entry request code so each pending install owns its own PendingIntents and a second
+     * prompt cannot overwrite the first one's actions.
      */
     fun requestCode(id: String, action: String): Int = "$id/$action".hashCode()
 }

@@ -30,6 +30,9 @@ class InstallActionReceiver : BroadcastReceiver() {
                 // Dropping the entry is what actually cancels: nothing has been installed yet,
                 // and the Install action resolves to nothing once the store no longer has it.
                 val entry = PendingInstallStore.consume(pendingId)
+                // The install will never happen, so any private copy is garbage now. Without this
+                // the staged APK sat until the next stash's age cutoff.
+                PendingInstallStore.release(entry)
                 Timber.d("Install prompt declined for ${entry?.packageName ?: pendingId}")
                 NotificationManagerCompat.from(context)
                     .cancel(InstallPromptNotifier(context).notificationId(pendingId))
@@ -41,7 +44,7 @@ class InstallActionReceiver : BroadcastReceiver() {
                 DownloadNotifier(context).cancel()
             }
 
-            else -> Timber.w("InstallActionReceiver: unknown action ${intent.action}")
+            else -> Timber.w("InstallActionReceiver: unknown action ${intent?.action}")
         }
     }
 

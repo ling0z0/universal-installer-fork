@@ -44,6 +44,19 @@ internal object RestrictedRootFiles {
     /** The app itself cannot open this path, so a privileged copy is required. */
     fun needsPrivilegedAccess(path: String): Boolean = !File(path).canRead()
 
+    /**
+     * Probe through uid 0 instead of assuming: OEM SELinux policies differ enough that "we have a su
+     * binary" does not guarantee uid 0 can actually read a given `Android/data` file. Callers use
+     * this to decide whether a deferred install may point straight at the original path instead of
+     * copying it — see
+     * [app.pwhs.universalinstaller.presentation.install.util.PendingInstallStager].
+     */
+    fun canReadViaRoot(path: String): Boolean {
+        if (!hasRoot()) return false
+        val result = runCatching { Shell.cmd("[ -r ${shq(path)} ] && echo yes").exec() }.getOrNull()
+        return result?.isSuccess == true && result.out.any { it.trim() == "yes" }
+    }
+
     private fun dir(context: Context, name: String): File =
         File(context.cacheDir, name).apply { if (!exists()) mkdirs() }
 
