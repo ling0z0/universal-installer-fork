@@ -6,6 +6,7 @@ import androidx.core.content.FileProvider
 import app.pwhs.universalinstaller.BuildConfig
 import app.pwhs.universalinstaller.presentation.install.ApkScanner
 import app.pwhs.universalinstaller.presentation.install.FoundPackageFile
+import app.pwhs.universalinstaller.presentation.install.RestrictedRootFiles
 import app.pwhs.universalinstaller.presentation.install.ScanState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -38,36 +39,53 @@ object InstallScanHelper {
     }
 
     /**
-     * Prefer a plain file:// URI for paths the app cannot read (root-scanned restricted dirs)
-     * so Root install backends can pass the absolute path to pm without staging a cache copy.
-     * Readable files still use FileProvider when possible.
+     * Install-ready URI for a scanned entry, or null when the entry needs a privileged backend
+     * that is not available right now.
+     *
+     * Readable paths keep the previous FileProvider behaviour unchanged. Restricted paths
+     * (`Android/data/<pkg>`, `Android/obb/<pkg>`, `/data/data/<pkg>/cache`) are never openable by
+     * this uid — `MANAGE_EXTERNAL_STORAGE` does not cover other apps' `Android/data` — so a uid-0
+     * copy into our own cache is staged and everything downstream (archive parse, icon, permission
+     * list, signature check, security scan, install write) reads that copy instead of hitting
+     * EACCES on the original. Handing the raw path to `Apk.fromUri` was what made those rows
+     * unreadable-as-installable: the parse returned null and the UI said "file is corrupt".
+     *
+     * Callers must surface a null instead of returning silently.
      */
-    fun resolveUriForScanEntry(context: Context, found: FoundPackageFile): Uri {
+    fun resolveInstallUri(context: Context, found: FoundPackageFile): Uri? {
         val file = File(found.path)
-        return if (file.canRead()) {
-            resolveUriForFile(context, file)
-        } else {
-            Uri.fromFile(file)
-        }
+        if (file.canRead()) return resolveUriForFile(context, file)
+        if (!found.path.startsWith("/")) return null
+        val staged = RestrictedRootFiles.stageUri(context, found.path) ?: return null
+        // Delete-after-install must remove the user's original, not our copy.
+        AppCacheManager.rememberStagedSource(staged, Uri.fromFile(file))
+        return staged
     }
 
-    fun collectUrisFromScan(context: Context, found: List<FoundPackageFile>): List<Uri> {
-        return found.mapNotNull { entry ->
-            val f = File(entry.path)
-            if (!f.canRead() && !entry.path.startsWith("/")) return@mapNotNull null
-            if (f.canRead() && !f.exists()) return@mapNotNull null
-            resolveUriForScanEntry(context, entry)
-        }
-    }
+    fun collectUrisFromScan(context: Context, found: List<FoundPackageFile>): List<Uri> =
+        found.mapNotNull { resolveInstallUri(context, it) }
 
-    suspend fun deleteFoundFiles(files: List<FoundPackageFile>) = withContext(Dispatchers.IO) {
-        files.forEach { entry ->
-            runCatching { File(entry.path).delete() }
-            if (!entry.originalPath.isNullOrBlank() && entry.originalPath != entry.path) {
-                runCatching {
-                    com.topjohnwu.superuser.Shell.cmd("rm -f \"${entry.originalPath}\"").exec()
+    /** Outcome of a batch delete; [failed] holds display names, never silent success. */
+    data class DeleteReport(val deleted: Int, val failed: List<String>)
+
+    suspend fun deleteFoundFiles(files: List<FoundPackageFile>): DeleteReport =
+        withContext(Dispatchers.IO) {
+            val privileged = mutableListOf<String>()
+            files.forEach { entry ->
+                val path = entry.originalPath?.takeIf { it.isNotBlank() } ?: entry.path
+                // File.exists()/delete() are only trustworthy for paths this uid can already open.
+                // Under Android/data a file that merely looks absent is unreadable, not deleted, so
+                // never report success for it — let uid 0 do the removal and verify that afterwards.
+                if (RestrictedRootFiles.needsPrivilegedAccess(path)) {
+                    privileged += path
+                } else {
+                    val plain = runCatching { File(path).delete() }.getOrDefault(false)
+                    if (!plain) privileged += path
                 }
             }
+            val gone = RestrictedRootFiles.deleteAll(privileged).toSet()
+            files.forEach { RestrictedRootFiles.unstage(it.path) }
+            val failed = privileged.filterNot { it in gone }
+            DeleteReport(files.size - failed.size, failed.map { it.substringAfterLast('/') })
         }
-    }
 }

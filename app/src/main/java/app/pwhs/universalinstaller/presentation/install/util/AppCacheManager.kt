@@ -10,17 +10,18 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Manages local application cache. External package URIs are no longer copied into
- * [EXTERNAL_APKS_DIR]; install backends open the original URI (or a root-readable path)
- * and stream bytes into the package session. Legacy staged-path helpers remain so
- * delete-after-install still works if an older build left entries in the map.
+ * Manages local application cache. Readable external URIs are not copied — install backends open
+ * the original URI and stream bytes into the package session. The one exception is a restricted
+ * path (Android/data, Android/obb, /data/data caches) that this uid cannot open at all: those get
+ * a staged copy in the app cache, and the mapping below is what lets delete-after-install remove
+ * the user's original instead of the copy.
  */
 object AppCacheManager {
 
     private const val EXTERNAL_APKS_DIR = "external_apks"
     private const val STAGED_MAX_AGE_MS = 24 * 60 * 60 * 1000L // 24 hours
 
-    // Maps staged cache file path -> original external source URI (legacy / no longer filled).
+    // Maps staged cache file path -> original external source URI.
     private val stagedToSource = ConcurrentHashMap<String, Uri>()
 
     fun resolveOriginalSourceForStaged(uri: Uri): Uri? {
@@ -36,8 +37,19 @@ object AppCacheManager {
     }
 
     /**
-     * Returns [uri] unchanged. Previously copied external content into cache/external_apks;
-     * that second copy is removed so install uses the original URI stream.
+     * Remembers that [staged] is a copy of [original] so deleting the install source removes the
+     * file the user actually owns. Staged URIs are usually `content://` from our own FileProvider,
+     * which is why the query side also accepts non-`file` schemes here.
+     */
+    fun rememberStagedSource(staged: Uri, original: Uri) {
+        val path = staged.path ?: return
+        stagedToSource[path] = original
+    }
+
+    /**
+     * Returns [uri] unchanged. Readable external packages stream from their original URI, so no
+     * second copy is made; restricted paths are staged by
+     * [app.pwhs.universalinstaller.presentation.install.RestrictedRootFiles] instead.
      */
     @Suppress("UNUSED_PARAMETER")
     suspend fun stageExternalUri(context: Context, uri: Uri, displayName: String): Uri? =
@@ -59,8 +71,8 @@ object AppCacheManager {
     }
 
     /**
-     * Clears all temporary files in internal and external cache directories.
-     * Returns the total number of bytes freed.
+     * Clears all temporary files in internal and external cache directories, including the staged
+     * copies of restricted packages. Returns the total number of bytes freed.
      */
     suspend fun clearCache(context: Context): Long = withContext(Dispatchers.IO) {
         val initialSize = getCacheSizeBytes(context)
