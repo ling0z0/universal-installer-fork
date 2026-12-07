@@ -11,6 +11,7 @@ import app.pwhs.core.util.WatchAppCheck
 import app.pwhs.universalinstaller.domain.model.ApkInfo
 import app.pwhs.universalinstaller.domain.model.SplitEntry
 import app.pwhs.universalinstaller.domain.model.SplitType
+import app.pwhs.universalinstaller.presentation.install.RootApkParser
 import app.pwhs.universalinstaller.presentation.install.EmptySplitSequence
 import app.pwhs.universalinstaller.presentation.install.SingletonApkSequence
 import app.pwhs.universalinstaller.util.SignatureCheck
@@ -168,6 +169,24 @@ object InstallApkSplitsHelper {
                 )
             }
 
+            // Restricted single package: ackpine cannot open the original file, so it enumerates
+            // zero entries and baseApkUri stays null. Point a Base entry at the raw path instead —
+            // RootTargetedInstaller installs it with `pm install-write <path>`, no copy involved.
+            if (entries.isEmpty() && baseApkUri == null &&
+                originalUri.scheme == "file" &&
+                originalUri.path?.let { !File(it).canRead() } == true
+            ) {
+                splitEntries.add(
+                    SplitEntry(
+                        name = "Base APK",
+                        type = SplitType.Base,
+                        uri = originalUri,
+                        sizeBytes = fileSize.coerceAtLeast(0L),
+                    )
+                )
+                baseApkUri = originalUri
+            }
+
             for (entry in entries) {
                 val apk = entry.apk
                 if (ackpinePackageName.isEmpty()) {
@@ -262,6 +281,61 @@ object InstallApkSplitsHelper {
         var certSha256 = ""
         var isAndroidAutoSupported = false
         var isWearOsSupported = false
+
+        // Restricted path: parse in memory from range reads. This is the whole point — no temp
+        // copy, no PackageManager, and the returned splitEntries already point at the original file.
+        val restrictedPath = uriForParsing.takeIf { it.scheme == "file" }
+            ?.path?.takeIf { !File(it).canRead() }
+        if (restrictedPath != null) {
+            val parsed = withContext(Dispatchers.IO) {
+                RootApkParser.parse(context, restrictedPath, fileSize)
+            }
+            if (parsed != null) {
+                return ApkInfo(
+                    appName = parsed.label ?: fileName.substringBeforeLast('.'),
+                    packageName = parsed.packageName,
+                    versionName = parsed.versionName ?: "",
+                    versionCode = parsed.versionCode,
+                    icon = parsed.icon,
+                    minSdkVersion = parsed.minSdk,
+                    targetSdkVersion = parsed.targetSdk,
+                    fileSizeBytes = if (fileSize > 0) fileSize else parsed.sizeBytes,
+                    permissions = parsed.permissions,
+                    splitCount = splitEntries.size.coerceAtLeast(1),
+                    fileFormat = fileFormat,
+                    supportedAbis = parsed.abis,
+                    certSha256 = parsed.certSha256,
+                    splitEntries = splitEntries,
+                    signatureMismatch = null,
+                    isBlocked = isBlocked,
+                    isAndroidAutoSupported = parsed.isAndroidAutoSupported,
+                    isWearOsSupported = parsed.isWearOsSupported,
+                    trackers = emptyList(),
+                )
+            }
+            Timber.w("Root range parse failed for %s — returning metadata-only entry", restrictedPath)
+            return ApkInfo(
+                appName = fileName.substringBeforeLast('.'),
+                packageName = ackpinePackageName,
+                versionName = ackpineVersionName,
+                versionCode = ackpineVersionCode,
+                icon = null,
+                minSdkVersion = 0,
+                targetSdkVersion = 0,
+                fileSizeBytes = if (fileSize > 0) fileSize else ackpineSize,
+                permissions = emptyList(),
+                splitCount = splitEntries.size.coerceAtLeast(1),
+                fileFormat = fileFormat,
+                supportedAbis = supportedAbis.distinct(),
+                certSha256 = "",
+                splitEntries = splitEntries,
+                signatureMismatch = null,
+                isBlocked = isBlocked,
+                isAndroidAutoSupported = false,
+                isWearOsSupported = false,
+                trackers = emptyList(),
+            )
+        }
 
         try {
             val directFile = if (uriForParsing.scheme == "file") {
