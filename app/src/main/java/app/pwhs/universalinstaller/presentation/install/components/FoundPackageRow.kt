@@ -1,6 +1,7 @@
 package app.pwhs.universalinstaller.presentation.install.components
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +25,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +43,8 @@ import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.presentation.install.FoundPackageFile
 import app.pwhs.universalinstaller.presentation.install.InstallState
 import app.pwhs.universalinstaller.presentation.install.RootApkMetadata
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 import java.io.File
@@ -88,10 +95,19 @@ internal fun FoundRow(
                         success = { SubcomposeAsyncImageContent() }
                     )
                 } else {
-                    val rootIcon = remember(file.path) { RootApkMetadata.iconBitmap(context, file.path) }
+                    // Never touch root from composition: the first parse for a path forks a shell and,
+                    // when the su prompt is pending, blocks until the user answers — on the frame
+                    // thread that is an ANR. Parse off the main thread and let the generic icon show
+                    // until the bitmap arrives.
+                    var rootIcon by remember(file.path) { mutableStateOf<Bitmap?>(null) }
+                    LaunchedEffect(file.path) {
+                        rootIcon = withContext(Dispatchers.IO) {
+                            RootApkMetadata.iconBitmap(context, file.path)
+                        }
+                    }
                     if (rootIcon != null) {
                         Image(
-                            bitmap = rootIcon.asImageBitmap(),
+                            bitmap = rootIcon!!.asImageBitmap(),
                             contentDescription = null,
                             modifier = Modifier.fillMaxSize(),
                         )
