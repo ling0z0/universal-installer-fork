@@ -181,4 +181,3 @@ internal object RootApkParser {
             ""
         }
     }
-}
