@@ -35,8 +35,19 @@ internal class RootShellSession private constructor(private val process: Process
     @Volatile
     private var broken = false
 
-    fun isUsable(): Boolean =
-        !broken && runCatching { process.isAlive }.getOrDefault(false)
+    fun isUsable(): Boolean = !broken && isProcessAlive()
+
+    /**
+     * `Process.isAlive()` is API 26 while this module's minSdk is 24, so lint flags it as a fatal
+     * NewApi in the release build. `exitValue()` has been available since API 1: it throws while the
+     * process is still running and returns its exit code once it has died.
+     */
+    private fun isProcessAlive(): Boolean = try {
+        process.exitValue()
+        false
+    } catch (_: IllegalThreadStateException) {
+        true
+    }
 
     /** Runs [command] and returns its first output line, trimmed. Null if the shell is gone. */
     fun line(command: String): String? {
