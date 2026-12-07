@@ -1,26 +1,23 @@
 package app.pwhs.universalinstaller.presentation.install
 
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.os.Build
 import android.util.LruCache
 import timber.log.Timber
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Metadata for root-only-readable APK paths without on-device aapt/unzip.
+ * Metadata for root-only-readable APK paths.
  *
- * The readable copy comes from [RestrictedRootFiles.snapshot] (a uid-0 `cp` into our own cache,
- * made app-readable), then [PackageManager.getPackageArchiveInfo] + `loadIcon` run against that
- * copy. The snapshot is deleted in `finally` — only version text and optional bitmaps stay
- * cached, so listing a directory full of huge bundles never leaves bytes behind.
+ * Backed by [RootApkParser], which reads the zip directory and a few entries over a pipe — so unlike
+ * the previous implementation there is no staged copy at all, not even a short-lived one: nothing is
+ * written to `cache/`, and `cache/root_meta/` no longer exists.
  *
- * Install uses a different, longer-lived copy ([RestrictedRootFiles.stage]) precisely because
- * this helper deletes as soon as it has parsed.
+ * The cost is one cached parse per path (several `su` forks the first time). [parsedCache] keeps the
+ * result so the list row's icon and the detail sheet's version text share a single parse.
  */
 internal object RootApkMetadata {
 
@@ -28,8 +25,20 @@ internal object RootApkMetadata {
         val packageName: String,
         val versionCode: Long,
         val versionName: String?,
+        val permissions: List<String> = emptyList(),
+        val minSdk: Int = 0,
+        val targetSdk: Int = 0,
+        val certSha256: String = "",
+        val abis: List<String> = emptyList(),
+        val isAndroidAutoSupported: Boolean = false,
+        val isWearOsSupported: Boolean = false,
+        val sizeBytes: Long = -1L,
     )
 
+    /** A root scan of Android/data can surface hundreds of packages; keep the parse bounded. */
+    private const val MAX_PARSED = 200
+
+    private val parsedCache = LruCache<String, RootApkParser.Parsed>(MAX_PARSED)
     private val infoCache = ConcurrentHashMap<String, Info>()
 
     private val iconCache = object : LruCache<String, Bitmap>(2 * 1024 * 1024) {
@@ -38,66 +47,44 @@ internal object RootApkMetadata {
 
     fun infoFor(context: Context, path: String): Info? {
         infoCache[path]?.let { return it }
-        if (!RootApkScanner.isRootAvailable()) return null
-        return runCatching { parseAndCache(context, path).first }
-            .onFailure { Timber.w(it, "Root metadata parse failed for %s", path) }
-            .getOrNull()
+        val parsed = parsedFor(context, path) ?: return null
+        val info = Info(
+            packageName = parsed.packageName,
+            versionCode = parsed.versionCode,
+            versionName = parsed.versionName,
+            permissions = parsed.permissions,
+            minSdk = parsed.minSdk,
+            targetSdk = parsed.targetSdk,
+            certSha256 = parsed.certSha256,
+            abis = parsed.abis,
+            isAndroidAutoSupported = parsed.isAndroidAutoSupported,
+            isWearOsSupported = parsed.isWearOsSupported,
+            sizeBytes = parsed.sizeBytes,
+        )
+        infoCache[path] = info
+        return info
     }
 
     fun iconBitmap(context: Context, path: String): Bitmap? {
         synchronized(iconCache) {
             iconCache.get(path)?.let { return it }
         }
+        val parsed = parsedFor(context, path) ?: return null
+        val drawable = parsed.icon ?: return null
+        val bitmap = runCatching { drawableToBitmap(drawable) }.getOrNull() ?: return null
+        synchronized(iconCache) { iconCache.put(path, bitmap) }
+        return bitmap
+    }
+
+    private fun parsedFor(context: Context, path: String): RootApkParser.Parsed? {
+        synchronized(parsedCache) { parsedCache.get(path) }?.let { return it }
         if (!RootApkScanner.isRootAvailable()) return null
-        return runCatching { parseAndCache(context, path).second }
-            .onFailure { Timber.w(it, "Root icon parse failed for %s", path) }
+        return runCatching {
+            RootApkParser.parse(context, path)?.also { parsed ->
+                synchronized(parsedCache) { parsedCache.put(path, parsed) }
+            }
+        }.onFailure { Timber.w(it, "Root APK parse failed for %s", path) }
             .getOrNull()
-    }
-
-    private fun parseAndCache(context: Context, path: String): Pair<Info, Bitmap?> {
-        val pair = parseWithPackageManager(context, path)
-        infoCache[path] = pair.first
-        pair.second?.let { bmp ->
-            synchronized(iconCache) { iconCache.put(path, bmp) }
-        }
-        return pair
-    }
-
-    private fun parseWithPackageManager(context: Context, path: String): Pair<Info, Bitmap?> {
-        val pm = context.packageManager
-        val snapshot = RestrictedRootFiles.snapshot(context, path)
-            ?: error("root snapshot unavailable for $path")
-        try {
-            val flags = PackageManager.GET_META_DATA
-            val archive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageArchiveInfo(snapshot.absolutePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getPackageArchiveInfo(snapshot.absolutePath, flags)
-            } ?: error("getPackageArchiveInfo returned null")
-
-            val pkgName = archive.packageName?.takeIf { it.isNotBlank() }
-                ?: error("missing package name")
-            val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                archive.longVersionCode
-            } else {
-                @Suppress("DEPRECATION")
-                archive.versionCode.toLong()
-            }
-            val versionName = archive.versionName
-
-            val appInfo = archive.applicationInfo
-            var icon: Bitmap? = null
-            if (appInfo != null) {
-                appInfo.sourceDir = snapshot.absolutePath
-                appInfo.publicSourceDir = snapshot.absolutePath
-                icon = runCatching { drawableToBitmap(appInfo.loadIcon(pm)) }.getOrNull()
-            }
-
-            return Info(pkgName, versionCode, versionName) to icon
-        } finally {
-            runCatching { if (snapshot.exists()) snapshot.delete() }
-        }
     }
 
     private fun drawableToBitmap(drawable: Drawable): Bitmap {

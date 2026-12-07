@@ -406,6 +406,9 @@ object ApkScanner {
             versionCode = info.versionCode,
             versionName = info.versionName,
             installState = installStateFor(info.versionCode, installedVersionCode(pm, info.packageName)),
+            // Same chips as the readable path, now that the parser can supply them without a copy.
+            isAndroidAutoSupported = info.isAndroidAutoSupported,
+            isWearOsSupported = info.isWearOsSupported,
         )
     }
 
