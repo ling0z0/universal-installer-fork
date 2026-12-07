@@ -179,6 +179,5 @@ internal object RootApkParser {
         } catch (t: Throwable) {
             Timber.w(t, "Could not read cert from %s", certEntry.name)
             ""
-        }
     }
 }
