@@ -11,6 +11,7 @@ import app.pwhs.core.util.WatchAppCheck
 import app.pwhs.universalinstaller.domain.model.ApkInfo
 import app.pwhs.universalinstaller.domain.model.SplitEntry
 import app.pwhs.universalinstaller.domain.model.SplitType
+import app.pwhs.universalinstaller.presentation.install.RootApkMetadata
 import app.pwhs.universalinstaller.presentation.install.RootApkParser
 import app.pwhs.universalinstaller.presentation.install.EmptySplitSequence
 import app.pwhs.universalinstaller.presentation.install.SingletonApkSequence
@@ -287,33 +288,38 @@ object InstallApkSplitsHelper {
         val restrictedPath = uriForParsing.takeIf { it.scheme == "file" }
             ?.path?.takeIf { !File(it).canRead() }
         if (restrictedPath != null) {
-            val parsed = withContext(Dispatchers.IO) {
-                RootApkParser.parse(context, restrictedPath, fileSize)
+            // Kotlin PackageManager via short-lived root copy (RootApkMetadata); install still uses
+            // the original file:// path with the root backend — no permanent app-dir cache.
+            val meta = withContext(Dispatchers.IO) {
+                val info = RootApkMetadata.infoFor(context, restrictedPath)
+                val icon = RootApkMetadata.iconDrawable(context, restrictedPath)
+                info to icon
             }
-            if (parsed != null) {
+            val (info, icon) = meta
+            if (info != null) {
                 return ApkInfo(
-                    appName = parsed.label ?: fileName.substringBeforeLast('.'),
-                    packageName = parsed.packageName,
-                    versionName = parsed.versionName ?: "",
-                    versionCode = parsed.versionCode,
-                    icon = parsed.icon,
-                    minSdkVersion = parsed.minSdk,
-                    targetSdkVersion = parsed.targetSdk,
-                    fileSizeBytes = if (fileSize > 0) fileSize else parsed.sizeBytes,
-                    permissions = parsed.permissions,
+                    appName = fileName.substringBeforeLast('.'),
+                    packageName = info.packageName,
+                    versionName = info.versionName ?: "",
+                    versionCode = info.versionCode,
+                    icon = icon,
+                    minSdkVersion = info.minSdk,
+                    targetSdkVersion = info.targetSdk,
+                    fileSizeBytes = if (fileSize > 0) fileSize else info.sizeBytes,
+                    permissions = info.permissions,
                     splitCount = splitEntries.size.coerceAtLeast(1),
                     fileFormat = fileFormat,
-                    supportedAbis = parsed.abis,
-                    certSha256 = parsed.certSha256,
+                    supportedAbis = info.abis.ifEmpty { supportedAbis.distinct() },
+                    certSha256 = info.certSha256,
                     splitEntries = splitEntries,
                     signatureMismatch = null,
                     isBlocked = isBlocked,
-                    isAndroidAutoSupported = parsed.isAndroidAutoSupported,
-                    isWearOsSupported = parsed.isWearOsSupported,
+                    isAndroidAutoSupported = info.isAndroidAutoSupported,
+                    isWearOsSupported = info.isWearOsSupported,
                     trackers = emptyList(),
                 )
             }
-            Timber.w("Root range parse failed for %s — returning metadata-only entry", restrictedPath)
+            Timber.w("Root PackageManager parse failed for %s — returning metadata-only entry", restrictedPath)
             return ApkInfo(
                 appName = fileName.substringBeforeLast('.'),
                 packageName = ackpinePackageName,
