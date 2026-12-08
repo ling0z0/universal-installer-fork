@@ -249,7 +249,7 @@ class RootInstaller(private val context: Context) {
     ) {
         val path = split.directPath
         if (path != null && rootCanRead(path)) {
-            val size = if (split.size > 0L) split.size else File(path).length()
+            val size = resolveApkSize(path, split.size)
             if (size <= 0L) throw RuntimeException("Cannot determine size of $path")
             writeByPath(sessionId, split.sessionName, size, path)
             onBytes(size.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
@@ -273,6 +273,21 @@ class RootInstaller(private val context: Context) {
         }
         if (total <= 0L) throw RuntimeException("APK is empty or its length is unknown")
         return total
+    }
+
+
+    private suspend fun resolveApkSize(path: String, reported: Long): Long {
+        if (reported > 0L) return reported
+        val local = runCatching { File(path).length() }.getOrDefault(0L)
+        if (local > 0L) return local
+        return rootFileSize(path)
+    }
+
+    private suspend fun rootFileSize(path: String): Long {
+        val q = shQuote(path)
+        val r = RootShell.exec("stat -c %s $q 2>/dev/null || wc -c < $q")
+        val line = r.output.lineSequence().map { it.trim() }.firstOrNull { it.toLongOrNull() != null }
+        return line?.toLongOrNull() ?: 0L
     }
 
     private suspend fun rootCanRead(path: String): Boolean {
