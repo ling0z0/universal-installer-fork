@@ -26,7 +26,7 @@ import java.security.cert.X509Certificate
  * - The icon is picked heuristically from `res/mipmap*` / `res/drawable*` launcher PNG/WebP entries.
  *   Adaptive icons (`ic_launcher.xml`) cannot be decoded here; the caller falls back to the generic
  *   icon.
- * - The certificate is read from the v1 JAR signature (`META-INF/*.RSA`). An APK that only carries a
+ * - The certificate is read from the v1 JAR signature (META-INF RSA/DSA/EC entries). An APK that only carries a
  *   v2/v3 signing block has no such entry, so `certSha256` comes back empty for those. Reading the
  *   signing block is the correct fix; it is not implemented here.
  * - `signatureMismatch` is not computed — that needs a parsed `PackageInfo` to compare against.
@@ -60,10 +60,10 @@ internal object RootApkParser {
     private const val MAX_ICON_BYTES = 512 * 1024
 
     private val ICON_ENTRY = Regex(
-        "^res/(mipmap|drawable)[^/]*/ic_launcher[^/]*\\.(png|webp)$",
+        "^res/(mipmap|drawable)[^/]*/ic_launcher[^/]*\\.(png|webp)" + "$",
         RegexOption.IGNORE_CASE,
     )
-    private val CERT_ENTRY = Regex("^META-INF/.*\\.(rsa|dsa|ec)$", RegexOption.IGNORE_CASE)
+    private val CERT_ENTRY = Regex("^META-INF/.*\\.(rsa|dsa|ec)" + "$", RegexOption.IGNORE_CASE)
 
     fun parse(context: Context, path: String, knownSize: Long = -1L): Parsed? {
         val session = RootShellSession.open() ?: return null
