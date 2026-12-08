@@ -55,22 +55,20 @@ internal class RootShellSession private constructor(private val process: Process
         return try {
             send(command)
             val sb = StringBuilder()
-            var result: String? = null
-            var done = false
-            while (!done) {
+            while (true) {
                 val b = output.read()
                 if (b < 0) {
                     broken = true
                     return null
                 }
                 if (b == '\n'.code) {
-                    result = sb.toString().trim()
-                    done = true
-                } else {
-                    sb.append(b.toChar())
+                    return sb.toString().trim()
                 }
+                sb.append(b.toChar())
             }
-            result
+            // Unreachable; keeps the try-expression type as String? for older compilers.
+            @Suppress("UNREACHABLE_CODE")
+            null
         } catch (t: Throwable) {
             broken = true
             Timber.w(t, "Root shell line failed: %s", command)
