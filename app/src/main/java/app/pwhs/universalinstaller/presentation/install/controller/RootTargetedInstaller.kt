@@ -257,7 +257,8 @@ object RootTargetedInstaller {
     ) {
         val path = split.directPath
         if (path != null && rootCanRead(path)) {
-            val size = if (split.size > 0L) split.size else File(path).length()
+            // File.length() is 0 under Android/data etc.; resolve via root stat.
+            val size = resolveApkSize(path, split.size)
             if (size <= 0L) throw RuntimeException("Cannot determine size of $path")
             writeByPath(sessionId, split.sessionName, size, path)
             onBytes(size.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
@@ -353,6 +354,25 @@ object RootTargetedInstaller {
     private fun rootCanRead(path: String): Boolean {
         val res = Shell.cmd("[ -r ${shQuote(path)} ] && echo yes").exec()
         return res.isSuccess && res.out.joinToString("\n").contains("yes")
+    }
+
+    /** Reported size → local length → root `stat`/`wc` (restricted paths). */
+    private fun resolveApkSize(path: String, reported: Long): Long {
+        if (reported > 0L) return reported
+        val local = runCatching { File(path).length() }.getOrDefault(0L)
+        if (local > 0L) return local
+        return rootFileSize(path)
+    }
+
+    private fun rootFileSize(path: String): Long {
+        val q = shQuote(path)
+        val result = runCatching {
+            Shell.cmd("stat -c %s $q 2>/dev/null || wc -c < $q").exec()
+        }.getOrNull() ?: return 0L
+        return (result.out + result.err)
+            .map { it.trim() }
+            .firstNotNullOfOrNull { it.toLongOrNull() }
+            ?: 0L
     }
 
     private fun pmOk(result: Shell.Result): Boolean {
