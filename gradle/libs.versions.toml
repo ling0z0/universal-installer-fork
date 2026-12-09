@@ -146,6 +146,7 @@ libsu-core = { module = "com.github.topjohnwu.libsu:core", version.ref = "libsu"
 # libsu RootService — bound service running as UID 0 so we can call hidden IPackageManager
 # methods (addPreferredActivity etc.) that the app process can't reach even with shell auth.
 libsu-service = { module = "com.github.topjohnwu.libsu:service", version.ref = "libsu" }
+libsu-io = { module = "com.github.topjohnwu.libsu:io", version.ref = "libsu" }
 
 koin-bom = { module = "io.insert-koin:koin-bom", version.ref = "koin-bom" }
 koin-core = { module = "io.insert-koin:koin-core" }
