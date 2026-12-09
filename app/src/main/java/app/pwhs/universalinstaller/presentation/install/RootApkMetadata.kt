@@ -11,7 +11,6 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.LruCache
 import app.pwhs.universalinstaller.privileged.PrivilegedServiceClient
-import app.pwhs.universalinstaller.util.ApkCertSha256
 import app.pwhs.universalinstaller.util.SignatureCheck
 import com.topjohnwu.superuser.Shell
 import timber.log.Timber
@@ -23,8 +22,9 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Flow per path (cached after first success):
  * 1. Ask [PrivilegedRootService] to parse the archive in place. That process runs as UID 0,
- *    so `PackageParser` reads `/data/app/**` directly and the icon is rasterised there and
- *    returned as PNG bytes over binder — **no copy is written to the app cache**.
+ *    so `PackageParser` reads the base APK under `/data/app` directly, and the icon is
+ *    rasterised there and returned as PNG bytes over binder — **no copy is written to the app
+ *    cache**.
  * 2. Only if that fails, fall back to the old path: root `cp` into [Context.getCacheDir],
  *    [PackageManager.getPackageArchiveInfo] + [ApplicationInfo.loadIcon], delete immediately.
  *
@@ -102,8 +102,8 @@ internal object RootApkMetadata {
 
     /**
      * Preferred path: let the UID 0 process open the archive itself. `PackageParser` runs
-     * with root's read permissions, so `/data/app/**/base.apk` is readable without staging a
-     * copy; the icon is rasterised there and shipped back as compressed PNG bytes.
+     * with root's read permissions, so a `base.apk` under `/data/app` is readable without
+     * staging a copy; the icon is rasterised there and shipped back as compressed PNG bytes.
      */
     private fun parseViaRootService(context: Context, path: String): Pair<Info, Bitmap?>? {
         val application = context.applicationContext as? Application ?: return null
@@ -184,13 +184,7 @@ internal object RootApkMetadata {
             // argument to the data-class constructor (INAPPLICABLE_CANDIDATE).
             val certSha256 = run {
                 val fromFile = SignatureCheck.extractCertSha256FromApkFile(context, temp)
-                when {
-                    fromFile.isNotBlank() -> fromFile
-                    else -> {
-                        val fromPm = SignatureCheck.extractCertSha256(archive)
-                        if (fromPm.isNotBlank()) fromPm else ApkCertSha256.fromFile(temp)
-                    }
-                }
+                if (fromFile.isNotBlank()) fromFile else SignatureCheck.extractCertSha256(archive)
             }
             val info = Info(
                 packageName = pkgName,
