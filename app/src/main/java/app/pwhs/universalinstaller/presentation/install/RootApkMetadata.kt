@@ -131,6 +131,11 @@ internal object RootApkMetadata {
                 icon = runCatching { drawableToBitmap(appInfo.loadIcon(pm)) }.getOrNull()
             }
 
+            // Compute outside Info(...) so ifBlank's lambda is not parsed as a trailing
+            // argument to the data-class constructor (INAPPLICABLE_CANDIDATE).
+            val certSha256 = SignatureCheck.extractCertSha256FromApkFile(context, temp).let { fromFile ->
+                if (fromFile.isNotBlank()) fromFile else SignatureCheck.extractCertSha256(archive)
+            }
             val info = Info(
                 packageName = pkgName,
                 versionCode = versionCode,
@@ -138,8 +143,7 @@ internal object RootApkMetadata {
                 permissions = permissions,
                 minSdk = minSdk,
                 targetSdk = targetSdk,
-                certSha256 = SignatureCheck.extractCertSha256FromApkFile(context, temp)
-                    .ifBlank { SignatureCheck.extractCertSha256(archive) },
+                certSha256 = certSha256,
                 abis = abis,
                 isAndroidAutoSupported = false,
                 isWearOsSupported = isWear,
