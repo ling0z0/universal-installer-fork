@@ -93,16 +93,10 @@ internal object RootApkMetadata {
             stageViaRoot(path, temp)
             if (!temp.exists() || temp.length() == 0L) error("empty staged apk")
 
-            val signFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                PackageManager.GET_SIGNING_CERTIFICATES
-            } else {
-                @Suppress("DEPRECATION")
-                PackageManager.GET_SIGNATURES
-            }
             val flags = PackageManager.GET_META_DATA or
                 PackageManager.GET_PERMISSIONS or
                 PackageManager.GET_CONFIGURATIONS or
-                signFlag
+                SignatureCheck.archiveFlag
             val archive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageArchiveInfo(temp.absolutePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
             } else {
@@ -144,7 +138,8 @@ internal object RootApkMetadata {
                 permissions = permissions,
                 minSdk = minSdk,
                 targetSdk = targetSdk,
-                certSha256 = SignatureCheck.extractCertSha256(archive),
+                certSha256 = SignatureCheck.extractCertSha256FromApkFile(context, temp)
+                    .ifBlank { SignatureCheck.extractCertSha256(archive) },
                 abis = abis,
                 isAndroidAutoSupported = false,
                 isWearOsSupported = isWear,
