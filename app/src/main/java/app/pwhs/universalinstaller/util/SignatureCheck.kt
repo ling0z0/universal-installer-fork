@@ -7,7 +7,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.Build
 import com.topjohnwu.superuser.Shell
-import com.topjohnwu.superuser.nio.SuFileChannel
+import com.topjohnwu.superuser.nio.SuFile
 import timber.log.Timber
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -384,15 +384,13 @@ object SignatureCheck {
                 }
                 Timber.d("calcWholeFileSha256 miss=strategy2b_root_shell cost=${System.currentTimeMillis() - t0}ms path=$path")
 
-                // 2c. libsu 6.0.0 nio：SuFileChannel.open 拿 root fd 通道，再用标准
-                // Channels.newInputStream 包成 java.io.InputStream 喂给 digestStream（零副本）。
-                // nio 是官方推荐、不再弃用的包；顺序读一遍文件，无需随机寻址能力。
+                // 2c. libsu 6.0.0 nio：SuFile(path).newInputStream() 拿 root fd 的
+                // 标准 java.io.InputStream，直接喂 digestStream（零副本、不落盘）。
+                // nio 是官方未弃用的包，newInputStream() 返回标准流，避免 io 包 API 差异。
                 for (candidate in buildPathCandidates(path)) {
                     val t1 = System.currentTimeMillis()
-                    val pipeHash = runCatching {
-                        SuFileChannel.open(candidate).use { ch ->
-                            digestStream(java.nio.channels.Channels.newInputStream(ch))
-                        }
+                    val pipeHash: String? = runCatching {
+                        SuFile(candidate).newInputStream().use { digestStream(it) }
                     }.onFailure {
                         Timber.w(it, "calcWholeFileSha256 su nio pipe failed path=$candidate")
                     }.getOrNull()
