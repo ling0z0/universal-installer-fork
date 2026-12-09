@@ -146,18 +146,19 @@ jobs:
       - name: Collect artifact
         run: |
           BUILD_TYPE="${{ inputs.build_type }}"
+          ABI="${{ matrix.abi }}"
           mkdir -p release_artifacts
-          if [ "${{ matrix.abi }}" = "universal" ]; then
+          if [ "$ABI" = "universal" ]; then
             SRC=$(find app/build/outputs/apk/opensource -type f -name "*universal*.apk" | head -n1)
           else
             SRC=$(find app/build/outputs/apk/opensource -type f -name "*.apk" -not -name "*universal*" | head -n1)
           fi
           if [ -z "$SRC" ] || [ ! -f "$SRC" ]; then
-            echo "::error::未找到 ${{ matrix.abi }} 的 APK，实际产物："
+            echo "::error::未找到 $ABI 的 APK，实际产物："
             find app/build/outputs/apk -type f -name "*.apk"
             exit 1
           fi
-          DST="release_artifacts/app-${matrix.abi}-opensource-${BUILD_TYPE}.apk"
+          DST="release_artifacts/app-${ABI}-opensource-${BUILD_TYPE}.apk"
           cp "$SRC" "$DST"
           echo "Collected: $SRC -> $DST"
 
@@ -202,7 +203,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v1
         with:
-          name: ${{ env.VERSION_NAME }}
+          name: ${{ github.ref_name }}
           draft: false
           prerelease: false
           files: release_artifacts/*.apk
