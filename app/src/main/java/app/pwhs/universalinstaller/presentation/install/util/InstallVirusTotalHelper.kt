@@ -21,6 +21,7 @@ import app.pwhs.universalinstaller.domain.model.ApkInfo
 import app.pwhs.universalinstaller.domain.model.VtResult
 import app.pwhs.universalinstaller.domain.model.VtStatus
 import app.pwhs.universalinstaller.domain.stats.UserStatsTracker
+import app.pwhs.universalinstaller.util.SignatureCheck
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -40,25 +41,65 @@ object InstallVirusTotalHelper {
         }
     }
 
+    /**
+     * 计算 SHA-256：
+     *  1) 先走 ContentResolver 直接读流（普通目录 / 已授权 URI），零额外开销；
+     *  2) 失败（受限目录 / 外部分享 content:// 被拦）时回落到
+     *     [SignatureCheck.calcWholeFileSha256AutoFallback]，内部按
+     *     真实路径 → SuFileInputStream → sha256sum → cp-cache 四级降级读取。
+     * 两路都失败返回 ""，由上层显示 "Could not hash file"。
+     */
     suspend fun computeSha256(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
-        try {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                val digest = java.security.MessageDigest.getInstance("SHA-256")
-                val buffer = ByteArray(8192)
-                var read = input.read(buffer)
-                while (read >= 0) {
-                    ensureActive()
-                    digest.update(buffer, 0, read)
-                    read = input.read(buffer)
-                }
-                digest.digest().joinToString("") { "%02x".format(it) }
-            } ?: ""
+        // 1) 常规 ContentResolver 读取
+        val normal = try {
+            computeSha256ViaResolver(context, uri)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             ""
         }
+        if (normal.isNotBlank()) return@withContext normal
+
+        // 2) 受限目录兜底（可取消）
+        ensureActive()
+        val fallback = try {
+            SignatureCheck.calcWholeFileSha256AutoFallback(context, uri)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w(e, "computeSha256 root fallback failed uri=$uri")
+            null
+        }
+        if (!fallback.isNullOrBlank()) {
+            Timber.d("computeSha256 via SignatureCheck fallback ok uri=$uri")
+            return@withContext fallback
+        }
+
+        Timber.w("computeSha256 failed (resolver + root fallback) uri=$uri")
+        ""
     }
+
+    /** 原 computeSha256 实现，行为不变：仅用 ContentResolver 打开流计算 */
+    private suspend fun computeSha256ViaResolver(context: Context, uri: Uri): String =
+        withContext(Dispatchers.IO) {
+            try {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    val digest = java.security.MessageDigest.getInstance("SHA-256")
+                    val buffer = ByteArray(8192)
+                    var read = input.read(buffer)
+                    while (read >= 0) {
+                        ensureActive()
+                        digest.update(buffer, 0, read)
+                        read = input.read(buffer)
+                    }
+                    digest.digest().joinToString("") { "%02x".format(it) }
+                } ?: ""
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                ""
+            }
+        }
 
     suspend fun launchHashLookupOnly(
         context: Context,
