@@ -4,26 +4,20 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import com.topjohnwu.superuser.Shell
+import com.topjohnwu.superuser.io.SuFile
+import com.topjohnwu.superuser.io.SuFileInputStream
 import timber.log.Timber
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileInputStream
 import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.util.jar.JarFile
 import java.util.zip.ZipFile
 
-/**
- * Answers whether an APK can update the copy already installed, or whether Android will reject it
- * because the two were signed with different keys.
- *
- * Worth doing before the install rather than after: a signature mismatch is the one install failure
- * no option can bypass, and the platform only reports it as a generic "conflict" once the session
- * has already failed.
- */
 object SignatureCheck {
-
-    /** Flag to add to `getPackageArchiveInfo` so [isMismatch] has certificates to compare. */
     val archiveFlag: Int
         @Suppress("DEPRECATION")
         get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -32,26 +26,14 @@ object SignatureCheck {
             PackageManager.GET_SIGNATURES
         }
 
-    /**
-     * - `false` — the APK can update [packageName] (or nothing is installed under that name).
-     * - `true` — signed with a different key; the install will fail until the old app is removed.
-     * - `null` — **couldn't tell.** Callers must treat this as "no warning", never as a mismatch.
-     *   Certificate extraction fails on real devices (see the `getPackageArchiveInfo` fallback in
-     *   InstallViewModel), and a false alarm on every install is far worse than a missed one.
-     */
     fun isMismatch(context: Context, packageName: String, archive: PackageInfo?): Boolean? {
         if (packageName.isBlank() || archive == null) return null
         val pm = context.packageManager
-        // Nothing installed under this name — no update, so nothing to mismatch with.
         if (!isInstalled(pm, packageName)) return false
-
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val signers = archive.signingInfo?.apkContentsSigners
                 if (signers.isNullOrEmpty()) return null
-                // Ask the platform rather than comparing certificate bytes ourselves: a developer
-                // who rotated their signing key has a new cert that the installed package still
-                // accepts, and a raw set comparison would flag every one of those as a mismatch.
                 val accepted = signers.any { signature ->
                     pm.hasSigningCertificate(
                         packageName,
@@ -67,7 +49,6 @@ object SignatureCheck {
                 val installedSigs = pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
                     .signatures?.map { it.toCharsString() }?.toSet()
                 if (archiveSigs.isNullOrEmpty() || installedSigs.isNullOrEmpty()) return null
-                // No rotation support before API 28 anyway, so an exact comparison is the answer.
                 archiveSigs != installedSigs
             }
         } catch (e: Exception) {
@@ -76,11 +57,9 @@ object SignatureCheck {
         }
     }
 
-    /** Whether anything is installed under [packageName] right now. */
     fun isInstalled(context: Context, packageName: String): Boolean =
         packageName.isNotBlank() && isInstalled(context.packageManager, packageName)
 
-    /** Computes the lowercase hex SHA-256 hash of the first signing certificate in [archive]. */
     fun extractCertSha256(archive: PackageInfo?): String {
         return try {
             val signers = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -98,43 +77,48 @@ object SignatureCheck {
     }
 
     /**
-     * SHA-256 of the APK signing cert from a real file on disk.
-     *
-     * Tries in order:
-     * 1) PackageManager.getPackageArchiveInfo
-     * 2) JarFile v1 certificates
-     * 3) META-INF RSA/DSA/EC PKCS#7 entry
-     *
-     * Call this on a readable staged copy before deleting it. Pure v2/v3 APKs with no v1
-     * META-INF entry may still return empty without an apksig dependency.
+     * 证书SHA256：受系统PackageManager API限制，受限目录+root场景会cp临时副本，无法做到无缓存
      */
     fun extractCertSha256FromApkFile(context: Context, apkFile: File): String {
-        if (!apkFile.exists() || !apkFile.canRead()) return ""
+        if (!apkFile.exists()) return ""
 
-        val fromPm = runCatching {
-            val pm = context.packageManager
-            val flags = (PackageManager.GET_META_DATA or archiveFlag).toLong()
-            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageArchiveInfo(
-                    apkFile.absolutePath,
-                    PackageManager.PackageInfoFlags.of(flags),
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getPackageArchiveInfo(apkFile.absolutePath, flags.toInt())
-            }
-            extractCertSha256(info)
-        }.getOrDefault("")
-        if (fromPm.isNotBlank()) return fromPm
+        var workFile: File? = null
+        val targetFile = if (apkFile.canRead()) {
+            apkFile
+        } else if (Shell.rootAccess()) {
+            workFile = createTempApkCacheFile(context, apkFile.absolutePath)
+            val copyOk = stageApkViaRootToCache(apkFile.absolutePath, workFile)
+            if (!copyOk) return ""
+            workFile
+        } else {
+            return ""
+        }
 
-        val fromJar = runCatching { certSha256FromJar(apkFile) }.getOrDefault("")
-        if (fromJar.isNotBlank()) return fromJar
+        return try {
+            if (!targetFile.exists() || !targetFile.canRead()) return ""
+            val fromPm = runCatching {
+                val pm = context.packageManager
+                val flags = (PackageManager.GET_META_DATA or archiveFlag).toLong()
+                val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageArchiveInfo(
+                        targetFile.absolutePath,
+                        PackageManager.PackageInfoFlags.of(flags),
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageArchiveInfo(targetFile.absolutePath, flags.toInt())
+                }
+                extractCertSha256(info)
+            }.getOrDefault("")
+            if (fromPm.isNotBlank()) return fromPm
 
-        val fromMeta = runCatching { certSha256FromMetaInf(apkFile) }.getOrDefault("")
-        if (fromMeta.isNotBlank()) return fromMeta
+            val fromJar = runCatching { certSha256FromJar(targetFile) }.getOrDefault("")
+            if (fromJar.isNotBlank()) return fromJar
 
-        // v2 signing block (most modern APKs); does not need PackageManager.
-        return runCatching { ApkCertSha256.fromFile(apkFile) }.getOrDefault("")
+            runCatching { certSha256FromMetaInf(targetFile) }.getOrDefault("")
+        } finally {
+            workFile?.let { temp -> runCatching { if (temp.exists()) temp.delete() } }
+        }
     }
 
     private fun certSha256FromJar(apkFile: File): String {
@@ -146,7 +130,7 @@ object SignatureCheck {
                 jar.getInputStream(entry).use { input ->
                     val buf = ByteArray(8192)
                     while (input.read(buf) != -1) {
-                        // Drain stream so JAR certs are populated.
+                        // drain stream to populate certs
                     }
                 }
                 val certs = entry.certificates ?: continue
@@ -163,10 +147,10 @@ object SignatureCheck {
                 val n = e.name
                 n.startsWith("META-INF/", ignoreCase = true) &&
                     (
-                        n.endsWith(".RSA", ignoreCase = true) ||
-                            n.endsWith(".DSA", ignoreCase = true) ||
-                            n.endsWith(".EC", ignoreCase = true)
-                        )
+                            n.endsWith(".RSA", ignoreCase = true) ||
+                                    n.endsWith(".DSA", ignoreCase = true) ||
+                                    n.endsWith(".EC", ignoreCase = true)
+                            )
             } ?: return ""
             val bytes = zip.getInputStream(certEntry).use { it.readBytes() }
             val factory = CertificateFactory.getInstance("X.509")
@@ -192,4 +176,125 @@ object SignatureCheck {
     } catch (_: PackageManager.NameNotFoundException) {
         false
     }
+
+    // ---------------- 文件完整SHA256 对外主入口【四级降级 FreeFile SuFileInputStream优先无磁盘副本】 ----------------
+    /**
+     * 获取APK完整文件SHA256（用于VirusTotal）
+     * 优先级：
+     * 1.普通IO直接读取（文件可读）
+     * 2.SuFileInputStream root管道流【FreeFile同款，完全不生成APK磁盘副本，优先】
+     * 3.Root shell sha256sum，仅返回哈希字符串，不传输完整文件字节
+     * 4.兜底 root‑cp复制cache临时副本
+     */
+    fun calcWholeFileSha256AutoFallback(context: Context, apkFile: File): String? {
+        if (!apkFile.exists()) return null
+
+        // 1.普通可读直接本地IO
+        if (apkFile.canRead()) {
+            return runCatching { calcSha256Normal(apkFile) }
+                .onFailure { Timber.w(it, "calcSha256Normal failed ${apkFile.path}") }
+                .getOrNull()
+        }
+
+        if (Shell.rootAccess()) {
+            // 2.FreeFile方案 SuFileInputStream root管道流，无磁盘APK副本
+            val pipeHash = calcSha256BySuPipe(apkFile.absolutePath)
+            if (!pipeHash.isNullOrBlank()) return pipeHash
+            Timber.d("SuFileInputStream pipe failed, fallback to sha256sum shell")
+
+            // 3.shell sha256sum
+            val shellHash = calcFileSha256RootShell(apkFile.absolutePath)
+            if (!shellHash.isNullOrBlank()) return shellHash
+            Timber.d("sha256sum shell failed, fallback to cp‑cache")
+
+            // 4.兜底复制临时cache副本
+            var workFile: File? = null
+            return try {
+                workFile = createTempApkCacheFile(context, apkFile.absolutePath)
+                if (!stageApkViaRootToCache(apkFile.absolutePath, workFile)) return null
+                calcSha256Normal(workFile)
+            } catch (ex: Exception) {
+                Timber.w(ex, "fallback cp‑cache sha256 fail ${apkFile.path}")
+                null
+            } finally {
+                workFile?.run { runCatching { if (exists()) delete() } }
+            }
+        }
+        return null
+    }
+
+    /** 普通进程IO计算sha256 */
+    private fun calcSha256Normal(file: File): String? {
+        FileInputStream(file).use { fis ->
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(8192)
+            var read: Int
+            while (fis.read(buf).also { read = it } != -1) {
+                digest.update(buf, 0, read)
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+    }
+
+    /**
+     * FreeFile同款实现：SuFileInputStream root shell管道读取原始路径
+     * ✅完全不在磁盘生成APK副本；通过su cat管道输出二进制流，app流式计算哈希
+     * ⚠️大APK全部字节流经app进程；部分root环境管道会断开，失败返回null自动降级
+     */
+    private fun calcSha256BySuPipe(rootRawPath: String): String? {
+        if (!Shell.rootAccess()) return null
+        return runCatching {
+            val suFile = SuFile.open(rootRawPath)
+            SuFileInputStream(suFile).use { inputStream ->
+                val digest = MessageDigest.getInstance("SHA-256")
+                val buf = ByteArray(8192)
+                var read: Int
+                while (inputStream.read(buf).also { read = it } != -1) {
+                    digest.update(buf, 0, read)
+                }
+                digest.digest().joinToString("") { "%02x".format(it) }
+            }
+        }.onFailure {
+            Timber.w(it, "calcSha256BySuPipe pipe IO failed path=$rootRawPath")
+        }.getOrNull()
+    }
+
+    /** Root shell sha256sum，仅输出哈希字符串，不传输完整文件 */
+    private fun calcFileSha256RootShell(originalFilePath: String): String? {
+        if (!Shell.rootAccess()) return null
+        return runCatching {
+            val quotedPath = shQuote(originalFilePath)
+            val execResult = Shell.cmd("sha256sum $quotedPath").exec()
+            if (!execResult.isSuccess || execResult.out.isEmpty()) return@runCatching null
+            val outputLine = execResult.out.first().trim()
+            outputLine.split("\\s+".toRegex()).firstOrNull()
+        }.onFailure {
+            Timber.w(it, "calcFileSha256RootShell path=$originalFilePath")
+        }.getOrNull()
+    }
+
+    // -------- 内部辅助工具（同RootApkMetadata实现） --------
+    private fun createTempApkCacheFile(context: Context, originalPath: String): File {
+        return File(
+            context.cacheDir,
+            "sigcheck_${originalPath.hashCode().toUInt()}_${Thread.currentThread().id}.apk"
+        )
+    }
+
+    private fun stageApkViaRootToCache(srcPath: String, dest: File): Boolean {
+        dest.parentFile?.mkdirs()
+        val src = shQuote(srcPath)
+        val dst = shQuote(dest.absolutePath)
+        val result = Shell.cmd("cp $src $dst && chmod 644 $dst").exec()
+        if (!result.isSuccess || !dest.exists()) {
+            val detail = (result.out + result.err).joinToString("\n").ifBlank { "exit=${result.code}" }
+            Timber.w("SignatureCheck root cp failed: $detail")
+            return false
+        }
+        return true
+    }
+
+    /** shell单引号转义，处理空格、特殊字符，防止shell注入 */
+    private fun shQuote(value: String): String =
+        "'" + value.replace("'", "'\\''") + "'"
 }
