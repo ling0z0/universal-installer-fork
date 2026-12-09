@@ -7,7 +7,6 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.Build
 import com.topjohnwu.superuser.Shell
-import com.topjohnwu.superuser.nio.SuFile
 import timber.log.Timber
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -375,7 +374,8 @@ object SignatureCheck {
             }
             if (Shell.rootAccess()) {
                 // 2b. root shell sha256sum 读原路径：adb 实测对 /storage/emulated/0/Android/data
-                // 受限路径可直接出哈希，零副本、只回传哈希字符串（含 pass_through 重写兜底）
+                // 受限路径可直接出哈希，零副本、只回传哈希字符串（含 pass_through 重写兜底）。
+                // 只依赖 Shell.cmd（libsu 6.0.0 稳定 API），是受限目录唯一确定可行的零副本路径。
                 val t0 = System.currentTimeMillis()
                 val shellHash = calcFileSha256RootShell(path)
                 if (!shellHash.isNullOrBlank()) {
@@ -383,22 +383,6 @@ object SignatureCheck {
                     return shellHash
                 }
                 Timber.d("calcWholeFileSha256 miss=strategy2b_root_shell cost=${System.currentTimeMillis() - t0}ms path=$path")
-
-                // 2c. libsu 6.0.0 nio：SuFile(path).newInputStream() 拿 root fd 的
-                // 标准 java.io.InputStream，直接喂 digestStream（零副本、不落盘）。
-                // nio 是官方未弃用的包，newInputStream() 返回标准流，避免 io 包 API 差异。
-                for (candidate in buildPathCandidates(path)) {
-                    val t1 = System.currentTimeMillis()
-                    val pipeHash: String? = runCatching {
-                        SuFile(candidate).newInputStream().use { digestStream(it) }
-                    }.onFailure {
-                        Timber.w(it, "calcWholeFileSha256 su nio pipe failed path=$candidate")
-                    }.getOrNull()
-                    if (!pipeHash.isNullOrBlank()) {
-                        Timber.d("calcWholeFileSha256 hit=strategy2c_su_pipe cost=${System.currentTimeMillis() - t1}ms path=$candidate")
-                        return pipeHash
-                    }
-                }
             }
         }
 
