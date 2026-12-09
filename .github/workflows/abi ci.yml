@@ -128,9 +128,9 @@ jobs:
         run: |
           BUILD_TYPE="${{ inputs.build_type }}"
           if [ "$BUILD_TYPE" = "debug" ]; then
-            TASK=":app:assembleOpensourceDebug"
+            TASK="assembleOpensourceDebug"
           else
-            TASK=":app:assembleOpensourceRelease"
+            TASK="assembleOpensourceRelease"
           fi
           if [ "${{ matrix.abi }}" = "universal" ]; then
             # universal = 不做 ndk 过滤，走 splits 产出 universal 混合包
