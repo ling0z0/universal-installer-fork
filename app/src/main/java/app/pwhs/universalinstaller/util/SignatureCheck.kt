@@ -381,7 +381,7 @@ object SignatureCheck {
         if (!Shell.rootAccess()) return null
         return runCatching {
             val suFile = SuFile.open(rootRawPath)
-            SuFileInputStream(suFile).use { inputStream ->
+            SuFileInputStream.open(suFile).use { inputStream ->
                 val digest = MessageDigest.getInstance("SHA-256")
                 val buf = ByteArray(8192)
                 var read: Int
