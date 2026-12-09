@@ -3,16 +3,30 @@ package app.pwhs.universalinstaller.privileged
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.IPackageManager
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import android.os.ServiceManager
 import app.pwhs.universalinstaller.util.DefaultInstallerLogic
 import com.topjohnwu.superuser.ipc.RootService
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.security.MessageDigest
 
 /**
  * libsu-spawned process running as UID 0. We hand back a Binder implementing
  * [IPrivilegedService]; calls into it execute with root authority, which is the only way
  * to reach hidden `IPackageManager.addPreferredActivity` & friends — those reject shell
  * UID 2000 and certainly reject the app's own UID.
+ *
+ * It also parses root-only APK archives in place ([readArchiveMeta]): PackageParser reads
+ * the file with this process' UID 0 credentials, so nothing has to be staged into the app
+ * cache first.
  */
 class PrivilegedRootService : RootService() {
 
@@ -27,8 +41,8 @@ class PrivilegedRootService : RootService() {
         }
         return ServiceBinder() as IBinder
     }
-    
-    private class ServiceBinder : IPrivilegedService.Stub() {
+
+    private inner class ServiceBinder : IPrivilegedService.Stub() {
         override fun setDefaultInstaller(component: ComponentName, lock: Boolean) {
             // ServiceManager.getService runs in this root process so the returned binder is
             // not wrapped — direct calls land at PackageManagerService with caller UID = 0.
@@ -54,5 +68,91 @@ class PrivilegedRootService : RootService() {
                 hasSystemLevelPermission = true,
             )
         }
+
+        override fun readArchiveMeta(path: String, iconSizePx: Int): Bundle {
+            val out = Bundle()
+            if (!File(path).let { it.exists() && it.canRead() }) return out
+
+            val pm = packageManager
+            val flags = PackageManager.GET_META_DATA or
+                PackageManager.GET_PERMISSIONS or
+                PackageManager.GET_CONFIGURATIONS or
+                archiveFlag
+            val archive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(path, PackageManager.PackageInfoFlags.of(flags.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(path, flags)
+            } ?: return out
+
+            val appInfo = archive.applicationInfo ?: return out
+            out.putString("packageName", archive.packageName)
+            out.putLong(
+                "versionCode",
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    archive.longVersionCode
+                } else {
+                    @Suppress("DEPRECATION") archive.versionCode.toLong()
+                },
+            )
+            out.putString("versionName", archive.versionName)
+            out.putStringArray("permissions", archive.requestedPermissions)
+            out.putStringArray("features", archive.reqFeatures?.mapNotNull { it.name }?.toTypedArray())
+            out.putInt("minSdk", appInfo.minSdkVersion)
+            out.putInt("targetSdk", appInfo.targetSdkVersion)
+            out.putLong("sizeBytes", File(path).length())
+            out.putString("certSha256", certSha256Of(archive))
+
+            // loadIcon resolves resources straight out of this archive; sourceDir must point
+            // at the real file for ResourcesManager to open it (root can).
+            appInfo.sourceDir = path
+            appInfo.publicSourceDir = path
+            val icon = runCatching {
+                drawableToBitmap(appInfo.loadIcon(pm), iconSizePx).toPngBytes()
+            }.getOrNull()
+            if (icon != null) out.putByteArray("iconPng", icon)
+
+            return out
+        }
+    }
+
+    private val archiveFlag: Int
+        @Suppress("DEPRECATION")
+        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+
+    private fun certSha256Of(archive: android.content.pm.PackageInfo): String {
+        val signers = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archive.signingInfo?.apkContentsSigners
+        } else {
+            @Suppress("DEPRECATION") archive.signatures
+        }
+        val raw = signers?.firstOrNull()?.toByteArray() ?: return ""
+        val digest = MessageDigest.getInstance("SHA-256").digest(raw)
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun drawableToBitmap(drawable: Drawable, sizePx: Int): Bitmap {
+        val edge = sizePx.coerceIn(1, 512)
+        if (drawable is BitmapDrawable) {
+            val src = drawable.bitmap
+            if (src != null && src.width <= edge && src.height <= edge) return src
+        }
+        val bitmap = Bitmap.createBitmap(edge, edge, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, canvas.width, canvas.height)
+        drawable.draw(canvas)
+        return bitmap
+    }
+
+    /** Keep well under the ~1 MB binder transaction limit. */
+    private fun Bitmap.toPngBytes(maxBytes: Int = 256 * 1024): ByteArray? {
+        val out = ByteArrayOutputStream()
+        compress(Bitmap.CompressFormat.PNG, 100, out)
+        val bytes = out.toByteArray()
+        return bytes.takeIf { it.isNotEmpty() && it.size <= maxBytes }
     }
 }

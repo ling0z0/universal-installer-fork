@@ -340,7 +340,7 @@ object ApkScanner {
         pm: PackageManager,
         file: FoundPackageFile,
     ): FoundPackageFile {
-        // Restricted paths: root SuFileInputStream + PackageManager (see RootApkMetadata).
+        // Restricted paths: parsed by the UID 0 process (see RootApkMetadata).
         if (!File(file.path).canRead()) {
             return enrichRestrictedPathWithRoot(context, pm, file)
         }

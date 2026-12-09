@@ -1,13 +1,16 @@
 package app.pwhs.universalinstaller.presentation.install
 
+import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.LruCache
+import app.pwhs.universalinstaller.privileged.PrivilegedServiceClient
 import app.pwhs.universalinstaller.util.ApkCertSha256
 import app.pwhs.universalinstaller.util.SignatureCheck
 import com.topjohnwu.superuser.Shell
@@ -16,16 +19,17 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Metadata + icons for root-only-readable APK paths, using Kotlin [PackageManager]
- * (same path file managers effectively rely on after the bytes are readable).
+ * Metadata + icons for root-only-readable APK paths.
  *
  * Flow per path (cached after first success):
- * 1. Root `cp` the real path to a short-lived file under [Context.getCacheDir]
- * 2. [PackageManager.getPackageArchiveInfo] + [ApplicationInfo.loadIcon]
- * 3. Delete the temp file immediately
+ * 1. Ask [PrivilegedRootService] to parse the archive in place. That process runs as UID 0,
+ *    so `PackageParser` reads `/data/app/**` directly and the icon is rasterised there and
+ *    returned as PNG bytes over binder — **no copy is written to the app cache**.
+ * 2. Only if that fails, fall back to the old path: root `cp` into [Context.getCacheDir],
+ *    [PackageManager.getPackageArchiveInfo] + [ApplicationInfo.loadIcon], delete immediately.
  *
  * Nothing is left under `scanned_root` / `ui_scan`. Install still uses the **original**
- * absolute path (`file://` + root `pm install-write`), not this temp.
+ * absolute path (`file://` + root `pm install-write`).
  */
 internal object RootApkMetadata {
 
@@ -44,6 +48,9 @@ internal object RootApkMetadata {
     )
 
     private const val MAX_PARSED = 200
+
+    /** Square edge the root process rasterises icons to before PNG compression. */
+    private const val ICON_EDGE_PX = 144
 
     private val infoCache = object : LruCache<String, Info>(MAX_PARSED) {}
     private val iconCache = object : LruCache<String, Bitmap>(2 * 1024 * 1024) {
@@ -82,10 +89,47 @@ internal object RootApkMetadata {
             val cachedIcon = synchronized(iconCache) { iconCache.get(path) }
             if (cachedInfo != null) return cachedInfo to cachedIcon
         }
-        val pair = parseWithPackageManager(context, path)
+        // 1) Root process parses the archive in place — no cache copy is produced.
+        val pair = runCatching { parseViaRootService(context, path) }
+            .onFailure { Timber.w(it, "Root service parse failed for %s", path) }
+            .getOrNull()
+            // 2) Last resort: short-lived copy under cacheDir.
+            ?: parseWithPackageManager(context, path)
         synchronized(infoCache) { infoCache.put(path, pair.first) }
         pair.second?.let { bmp -> synchronized(iconCache) { iconCache.put(path, bmp) } }
         return pair
+    }
+
+    /**
+     * Preferred path: let the UID 0 process open the archive itself. `PackageParser` runs
+     * with root's read permissions, so `/data/app/**/base.apk` is readable without staging a
+     * copy; the icon is rasterised there and shipped back as compressed PNG bytes.
+     */
+    private fun parseViaRootService(context: Context, path: String): Pair<Info, Bitmap?>? {
+        val application = context.applicationContext as? Application ?: return null
+        val service = PrivilegedServiceClient.obtain(application) ?: return null
+        val bundle = service.readArchiveMeta(path, ICON_EDGE_PX)
+        if (bundle.isEmpty) return null
+
+        val pkgName = bundle.getString("packageName")?.takeIf { it.isNotBlank() } ?: return null
+        val features = bundle.getStringArray("features").orEmpty()
+        val icon = bundle.getByteArray("iconPng")?.let { bytes ->
+            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+        }
+        val info = Info(
+            packageName = pkgName,
+            versionCode = bundle.getLong("versionCode", 0L),
+            versionName = bundle.getString("versionName"),
+            permissions = bundle.getStringArray("permissions")?.toList().orEmpty(),
+            minSdk = bundle.getInt("minSdk", 0),
+            targetSdk = bundle.getInt("targetSdk", 0),
+            certSha256 = bundle.getString("certSha256").orEmpty(),
+            abis = emptyList(),
+            isAndroidAutoSupported = false,
+            isWearOsSupported = features.contains("android.hardware.type.watch"),
+            sizeBytes = bundle.getLong("sizeBytes", -1L),
+        )
+        return info to icon
     }
 
     private fun parseWithPackageManager(context: Context, path: String): Pair<Info, Bitmap?> {
