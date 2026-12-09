@@ -8,6 +8,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.LruCache
+import app.pwhs.universalinstaller.util.SignatureCheck
 import com.topjohnwu.superuser.Shell
 import timber.log.Timber
 import java.io.File
@@ -92,9 +93,16 @@ internal object RootApkMetadata {
             stageViaRoot(path, temp)
             if (!temp.exists() || temp.length() == 0L) error("empty staged apk")
 
+            val signFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNATURES
+            }
             val flags = PackageManager.GET_META_DATA or
                 PackageManager.GET_PERMISSIONS or
-                PackageManager.GET_CONFIGURATIONS
+                PackageManager.GET_CONFIGURATIONS or
+                signFlag
             val archive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageArchiveInfo(temp.absolutePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
             } else {
@@ -136,7 +144,7 @@ internal object RootApkMetadata {
                 permissions = permissions,
                 minSdk = minSdk,
                 targetSdk = targetSdk,
-                certSha256 = "",
+                certSha256 = SignatureCheck.extractCertSha256(archive),
                 abis = abis,
                 isAndroidAutoSupported = false,
                 isWearOsSupported = isWear,
