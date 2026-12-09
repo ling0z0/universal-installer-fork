@@ -7,7 +7,6 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.Build
 import com.topjohnwu.superuser.Shell
-import com.topjohnwu.superuser.nio.SuFileSystem
 import timber.log.Timber
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -392,8 +391,9 @@ object SignatureCheck {
                 for (candidate in buildPathCandidates(path)) {
                     val t1 = System.currentTimeMillis()
                     val nioHash: String? = runCatching {
-                        val remote = SuFileSystem.getInstance().getPath(candidate)
-                        Files.newInputStream(remote).use { digestStream(it) }
+                // remoteFS 是你通过 RootService 的 IBinder 获取的 FileSystemManager 实例
+                    val extendedFile = remoteFS.getFile(candidate)
+                    extendedFile.newInputStream().use { digestStream(it) }
                     }.onFailure {
                         Timber.w(it, "calcWholeFileSha256 nio remote read failed path=$candidate")
                     }.getOrNull()
