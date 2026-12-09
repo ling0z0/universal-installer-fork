@@ -7,7 +7,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.Build
 import com.topjohnwu.superuser.Shell
-import com.topjohnwu.superuser.nio.SuPath
+import com.topjohnwu.superuser.nio.SuFileSystem
 import timber.log.Timber
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -386,13 +386,13 @@ object SignatureCheck {
                 }
                 Timber.d("calcWholeFileSha256 miss=strategy2b_root_shell cost=${System.currentTimeMillis() - t0}ms path=$path")
 
-                // 2c. libsu nio 远程文件系统（SuPath）：SuFileSystemProvider 内部基于
+                // 2c. libsu nio 远程文件系统（SuFileSystem）：SuFileSystemProvider 内部基于
                 // Shell 单例的 RootService 连接（binder 由 libsu 自己持有，无需手动传入）
                 // 打开 root 侧 fd 回传字节，零副本、不落盘。2b 不可用时兜底。
                 for (candidate in buildPathCandidates(path)) {
                     val t1 = System.currentTimeMillis()
                     val nioHash: String? = runCatching {
-                        val remote = SuPath.get(candidate)
+                        val remote = SuFileSystem.getInstance().getPath(candidate)
                         Files.newInputStream(remote).use { digestStream(it) }
                     }.onFailure {
                         Timber.w(it, "calcWholeFileSha256 nio remote read failed path=$candidate")
