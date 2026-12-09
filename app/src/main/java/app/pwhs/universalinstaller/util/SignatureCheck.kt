@@ -7,8 +7,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.Build
 import com.topjohnwu.superuser.Shell
-import com.topjohnwu.superuser.io.SuFile
-import com.topjohnwu.superuser.io.SuFileInputStream
+import com.topjohnwu.superuser.nio.SuFileChannel
 import timber.log.Timber
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -330,7 +329,7 @@ object SignatureCheck {
     // 可行且不落盘的两条路：
     //   A. content:// + 已授予的 URI 权限（SAF / 系统选择器 / 外部 App 分享 /
     //      MediaStore）——由 provider 代开 fd，绕过本应用的路径权限检查。
-    //   B. file:// 且进程本身可读 → 本地流；不可读但有 root → SuFileInputStream
+    //   B. file:// 且进程本身可读 → 本地流；不可读但有 root → root shell sha256sum
     //      管道流（root fd 读原路径），全程不生成磁盘副本。
     // 两条都走不通时返回 null，由上层显示“无法读取”，绝不造副本。
 
@@ -384,16 +383,24 @@ object SignatureCheck {
                     return shellHash
                 }
                 Timber.d("calcWholeFileSha256 miss=strategy2b_root_shell cost=${System.currentTimeMillis() - t0}ms path=$path")
-                // 2c. 再退一步：SuFileInputStream root 管道流（同样不落盘）
-                val t1 = System.currentTimeMillis()
-                val pipeHash = runCatching { digestStream(SuFileInputStream(SuFile(path))) }
-                    .onFailure { Timber.w(it, "calcWholeFileSha256 su pipe failed path=$path") }
-                    .getOrNull()
-                if (!pipeHash.isNullOrBlank()) {
-                    Timber.d("calcWholeFileSha256 hit=strategy2c_su_pipe cost=${System.currentTimeMillis() - t1}ms path=$path")
-                    return pipeHash
+
+                // 2c. libsu 6.0.0 nio：SuFileChannel.open 拿 root fd 通道，再用标准
+                // Channels.newInputStream 包成 java.io.InputStream 喂给 digestStream（零副本）。
+                // nio 是官方推荐、不再弃用的包；顺序读一遍文件，无需随机寻址能力。
+                for (candidate in buildPathCandidates(path)) {
+                    val t1 = System.currentTimeMillis()
+                    val pipeHash = runCatching {
+                        SuFileChannel.open(candidate).use { ch ->
+                            digestStream(java.nio.channels.Channels.newInputStream(ch))
+                        }
+                    }.onFailure {
+                        Timber.w(it, "calcWholeFileSha256 su nio pipe failed path=$candidate")
+                    }.getOrNull()
+                    if (!pipeHash.isNullOrBlank()) {
+                        Timber.d("calcWholeFileSha256 hit=strategy2c_su_pipe cost=${System.currentTimeMillis() - t1}ms path=$candidate")
+                        return pipeHash
+                    }
                 }
-                Timber.d("calcWholeFileSha256 miss=strategy2c_su_pipe cost=${System.currentTimeMillis() - t1}ms path=$path")
             }
         }
 
