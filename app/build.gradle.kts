@@ -257,6 +257,7 @@ dependencies {
 
     implementation(libs.bundles.ackpine.libsu)
     implementation(libs.libsu.core)
+    implementation(libs.libsu.service)
 
     // App Updater module — opensource flavor only. Keeps Google Play build free of self-updating code.
     "opensourceImplementation"(project(":updater"))
