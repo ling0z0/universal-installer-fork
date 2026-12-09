@@ -8,6 +8,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.LruCache
+import app.pwhs.universalinstaller.util.ApkCertSha256
 import app.pwhs.universalinstaller.util.SignatureCheck
 import com.topjohnwu.superuser.Shell
 import timber.log.Timber
@@ -50,7 +51,11 @@ internal object RootApkMetadata {
     }
 
     fun infoFor(context: Context, path: String): Info? {
-        synchronized(infoCache) { infoCache.get(path) }?.let { return it }
+        synchronized(infoCache) {
+            val hit = infoCache.get(path)
+            // Skip stale entries that never got a cert so a fixed extractor can retry.
+            if (hit != null && hit.certSha256.isNotBlank()) return hit
+        }
         if (!RootApkScanner.isRootAvailable()) return null
         return runCatching { parseAndCache(context, path).first }
             .onFailure { Timber.w(it, "Root PackageManager parse failed for %s", path) }
@@ -133,8 +138,15 @@ internal object RootApkMetadata {
 
             // Compute outside Info(...) so ifBlank's lambda is not parsed as a trailing
             // argument to the data-class constructor (INAPPLICABLE_CANDIDATE).
-            val certSha256 = SignatureCheck.extractCertSha256FromApkFile(context, temp).let { fromFile ->
-                if (fromFile.isNotBlank()) fromFile else SignatureCheck.extractCertSha256(archive)
+            val certSha256 = run {
+                val fromFile = SignatureCheck.extractCertSha256FromApkFile(context, temp)
+                when {
+                    fromFile.isNotBlank() -> fromFile
+                    else -> {
+                        val fromPm = SignatureCheck.extractCertSha256(archive)
+                        if (fromPm.isNotBlank()) fromPm else ApkCertSha256.fromFile(temp)
+                    }
+                }
             }
             val info = Info(
                 packageName = pkgName,
