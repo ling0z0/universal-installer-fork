@@ -2,17 +2,61 @@ name: abi Build
 
 on:
   workflow_dispatch:
+    inputs:
+      abis:
+        description: "要构建的 ABI，逗号分隔；all = 全部（可选: arm64-v8a,armeabi-v7a,x86_64,universal）"
+        required: false
+        default: "arm64-v8a,armeabi-v7a,x86_64"
+      build_type:
+        description: "release / debug"
+        required: false
+        default: "release"
+
+permissions:
+  contents: write
 
 concurrency:
-  group: build-apk-${{ github.ref }}
-  cancel-in-progress: false
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  # 把输入的 abis 拆成 matrix 列表（纯 Bash）
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      abis: ${{ steps.set.outputs.abis }}
+    steps:
+      - id: set
+        run: |
+          INPUT="${{ inputs.abis }}"
+          if [ -z "$INPUT" ] || [ "$INPUT" = "all" ]; then
+            echo 'abis=["arm64-v8a","armeabi-v7a","x86_64","universal"]' >> "$GITHUB_OUTPUT"
+          else
+            JSON=""
+            IFS=',' read -ra ABIS <<< "$INPUT"
+            for abi in "${ABIS[@]}"; do
+              abi=$(echo "$abi" | xargs)  # trim 前后空格
+              if [ -n "$abi" ]; then
+                if [ -n "$JSON" ]; then JSON="$JSON,\"$abi\""; else JSON="\"$abi\""; fi
+              fi
+            done
+            if [ -z "$JSON" ]; then
+              echo "::error::No valid ABI parsed from input '$INPUT'"
+              exit 1
+            fi
+            echo "abis=[$JSON]" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
-    name: Build app-release.apk
+    name: Build ${{ matrix.abi }} (${{ inputs.build_type }})
+    needs: plan
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: ${{ fromJSON(needs.plan.outputs.abis) }}
 
     steps:
       - name: Checkout
@@ -36,11 +80,22 @@ jobs:
             ~/.gradle/wrapper
             ~/.gradle/caches
             ~/.gradle/daemon
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', '**/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          key: gradle-${{ runner.os }}-${{ matrix.abi }}-${{ hashFiles('**/*.gradle.kts', '**/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
+            gradle-${{ runner.os }}-${{ matrix.abi }}-
             gradle-${{ runner.os }}-
 
-      # ---------- 签名配置 ----------
+      - name: Remove machine-specific Gradle Java home
+        run: sed -i '/^org\.gradle\.java\.home=/d' gradle.properties || true
+
+      - name: Verify build.gradle.kts has abiFilter support
+        run: |
+          grep -n "abiFilter" app/build.gradle.kts || {
+            echo "::error::app/build.gradle.kts 缺少 abiFilter 逻辑，请确认改动的 kts 已推送到分支 $GITHUB_REF"
+            exit 1
+          }
+
+      # ---------- 签名配置（沿用原 secrets / key.properties） ----------
       - name: Decode keystore
         run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > universal-installer-release.jks
 
@@ -57,61 +112,94 @@ jobs:
         run: |
           SIZE=$(stat -c%s universal-installer-release.jks)
           echo "keystore size: $SIZE bytes"
-          if [ "$SIZE" -eq 0 ]; then echo "KEYSTORE_BASE64 为空或无效"; exit 1; fi
+          if [ "$SIZE" -eq 0 ]; then echo "::error::KEYSTORE_BASE64 为空或无效"; exit 1; fi
           keytool -list -keystore universal-installer-release.jks \
             -storepass "${{ secrets.STORE_PASSWORD }}" \
             -alias "${{ secrets.KEY_ALIAS }}" > /dev/null \
-            && echo "keystore 与 STORE_PASSWORD / KEY_ALIAS 匹配" \
-            || { echo "keystore 或 STORE_PASSWORD / KEY_ALIAS 有问题"; exit 1; }
+            && echo "✅ keystore 与 STORE_PASSWORD / KEY_ALIAS 匹配" \
+            || { echo "::error::keystore 或 STORE_PASSWORD / KEY_ALIAS 有问题"; exit 1; }
       # ---------- 签名配置结束 ----------
 
       - name: Grant execute permission
         run: chmod +x gradlew
 
-      - name: Build release APK
-        run: ./gradlew :app:assembleOpensourceRelease
-
-      - name: Collect release artifact
+      # 关键：只构建当前 matrix.abi 对应的产物
+      - name: Build APK for ${{ matrix.abi }}
         run: |
-          mkdir -p release_artifacts
-          SRC_DIR="app/build/outputs/apk/opensource/release"
-          echo "=== 实际产物列表 ==="
-          ls -la "$SRC_DIR" || true
-
-          collect() {
-            local abi="$1"
-            local src="$SRC_DIR/app-${abi}-opensource-release.apk"
-            local dst="release_artifacts/app-${abi}-release.apk"
-            if [ -f "$src" ]; then
-              cp "$src" "$dst"
-              echo "collected: $abi"
-            else
-              echo "skip (not produced): $abi"
-            fi
-          }
-
-          collect "arm64-v8a"
-          collect "armeabi-v7a"
-          collect "x86_64"
-          collect "universal"
-
-          echo "=== release_artifacts ==="
-          ls -la release_artifacts/
-
-          if ! ls release_artifacts/*.apk >/dev/null 2>&1; then
-            echo "::error::没有收集到任何 APK"
-            exit 1
+          BUILD_TYPE="${{ inputs.build_type }}"
+          if [ "$BUILD_TYPE" = "debug" ]; then
+            TASK="assembleOpensourceDebug"
+          else
+            TASK="assembleOpensourceRelease"
+          fi
+          if [ "${{ matrix.abi }}" = "universal" ]; then
+            # universal = 不做 ndk 过滤，走 splits 产出 universal 混合包
+            ./gradlew --no-daemon --stacktrace "$TASK" -PabiFilter=all
+          else
+            ./gradlew --no-daemon --stacktrace "$TASK" -PabiFilter=${{ matrix.abi }}
           fi
 
-      - name: Upload artifact
+      - name: Show produced APK(s)
+        run: |
+          find app/build/outputs/apk -maxdepth 4 -type f -name "*.apk" -print -exec ls -lh {} \;
+
+      - name: Collect artifact
+        run: |
+          BUILD_TYPE="${{ inputs.build_type }}"
+          mkdir -p release_artifacts
+          if [ "${{ matrix.abi }}" = "universal" ]; then
+            SRC=$(find app/build/outputs/apk/opensource -type f -name "*universal*.apk" | head -n1)
+          else
+            SRC=$(find app/build/outputs/apk/opensource -type f -name "*.apk" -not -name "*universal*" | head -n1)
+          fi
+          if [ -z "$SRC" ] || [ ! -f "$SRC" ]; then
+            echo "::error::未找到 ${{ matrix.abi }} 的 APK，实际产物："
+            find app/build/outputs/apk -type f -name "*.apk"
+            exit 1
+          fi
+          DST="release_artifacts/app-${matrix.abi}-opensource-${BUILD_TYPE}.apk"
+          cp "$SRC" "$DST"
+          echo "Collected: $SRC -> $DST"
+
+      - name: Verify APK signature
+        run: |
+          APK=$(find release_artifacts -type f -name "*.apk" | head -n1)
+          echo "APK: $APK"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n1)
+          "$APKSIGNER" verify --print-certs "$APK"
+
+      - name: Upload ${{ matrix.abi }} APK
         uses: actions/upload-artifact@v5
         with:
-          name: app-release-apk
+          name: app-release-apk-${{ matrix.abi }}
           path: release_artifacts/*.apk
+          if-no-files-found: error
           retention-days: 30
 
+      - name: Clean up signing material
+        if: ${{ always() }}
+        run: rm -f key.properties universal-installer-release.jks
+
+  # 仅 tag 触发时汇总发布（矩阵模式下集中发布，避免并发写同一 Release）
+  release:
+    name: Create GitHub Release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all APKs
+        uses: actions/download-artifact@v5
+        with:
+          pattern: app-release-apk-*
+          merge-multiple: true
+          path: release_artifacts
+
+      - name: List collected APKs
+        run: ls -la release_artifacts/
+
       - name: Create GitHub Release
-        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v1
         with:
           name: ${{ env.VERSION_NAME }}
