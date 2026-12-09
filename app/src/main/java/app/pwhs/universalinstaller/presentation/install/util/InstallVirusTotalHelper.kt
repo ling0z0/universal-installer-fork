@@ -42,64 +42,27 @@ object InstallVirusTotalHelper {
     }
 
     /**
-     * 计算 SHA-256：
-     *  1) 先走 ContentResolver 直接读流（普通目录 / 已授权 URI），零额外开销；
-     *  2) 失败（受限目录 / 外部分享 content:// 被拦）时回落到
-     *     [SignatureCheck.calcWholeFileSha256AutoFallback]，内部按
-     *     真实路径 → SuFileInputStream → sha256sum → cp-cache 四级降级读取。
-     * 两路都失败返回 ""，由上层显示 "Could not hash file"。
+     * 计算 APK 完整 SHA-256 —— 零磁盘副本。
+     *
+     * 优先走 content:// + 已授予的 URI 权限（SAF / 系统选择器 / 外部 App 分享 /
+     * MediaStore），由 provider 代开 fd，可绕过 Android/data 的路径权限限制；
+     * 若是 file://，则尝试进程内直读，不可读时在有 root 的情况下用 SuFileInputStream
+     * 管道流读取原路径。两者都读不到时返回 ""，由上层显示"无法读取"。
+     *
+     * 注意：应用主动扫描磁盘时请尽量产出 content://（SAF / MediaStore），
+     * 而不是自己拼 Uri.fromFile(...) 的 file://，否则受限目录必然读不到。
      */
     suspend fun computeSha256(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
-        // 1) 常规 ContentResolver 读取
-        val normal = try {
-            computeSha256ViaResolver(context, uri)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            ""
-        }
-        if (normal.isNotBlank()) return@withContext normal
-
-        // 2) 受限目录兜底（可取消）
-        ensureActive()
-        val fallback = try {
-            SignatureCheck.calcWholeFileSha256AutoFallback(context, uri)
+        try {
+            ensureActive()
+            SignatureCheck.calcWholeFileSha256(context, uri) ?: ""
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Timber.w(e, "computeSha256 root fallback failed uri=$uri")
-            null
+            Timber.w(e, "computeSha256 failed uri=$uri")
+            ""
         }
-        if (!fallback.isNullOrBlank()) {
-            Timber.d("computeSha256 via SignatureCheck fallback ok uri=$uri")
-            return@withContext fallback
-        }
-
-        Timber.w("computeSha256 failed (resolver + root fallback) uri=$uri")
-        ""
     }
-
-    /** 原 computeSha256 实现，行为不变：仅用 ContentResolver 打开流计算 */
-    private suspend fun computeSha256ViaResolver(context: Context, uri: Uri): String =
-        withContext(Dispatchers.IO) {
-            try {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    val digest = java.security.MessageDigest.getInstance("SHA-256")
-                    val buffer = ByteArray(8192)
-                    var read = input.read(buffer)
-                    while (read >= 0) {
-                        ensureActive()
-                        digest.update(buffer, 0, read)
-                        read = input.read(buffer)
-                    }
-                    digest.digest().joinToString("") { "%02x".format(it) }
-                } ?: ""
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                ""
-            }
-        }
 
     suspend fun launchHashLookupOnly(
         context: Context,
