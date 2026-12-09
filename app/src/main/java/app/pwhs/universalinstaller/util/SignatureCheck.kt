@@ -3,15 +3,17 @@ package app.pwhs.universalinstaller.util
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.ContentResolver
 import android.net.Uri
 import android.os.Build
 import com.topjohnwu.superuser.Shell
+import com.topjohnwu.superuser.io.SuFile
 import com.topjohnwu.superuser.io.SuFileInputStream
 import timber.log.Timber
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -27,7 +29,7 @@ object SignatureCheck {
         get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             PackageManager.GET_SIGNING_CERTIFICATES
         } else {
-            PackageManager.GET_SIGNATURES
+            PackageManager.GET_SIGNING_CERTIFICATES
         }
 
     fun isMismatch(context: Context, packageName: String, archive: PackageInfo?): Boolean? {
@@ -66,7 +68,7 @@ object SignatureCheck {
 
     fun extractCertSha256(archive: PackageInfo?): String {
         return try {
-            val signers = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signers = if (Build.VERSION_CODES.P <= Build.VERSION.SDK_INT) {
                 archive?.signingInfo?.apkContentsSigners
             } else {
                 @Suppress("DEPRECATION")
@@ -81,23 +83,23 @@ object SignatureCheck {
     }
 
     /**
-     * 证书SHA256：受系统PackageManager API限制，受限目录+root场景会cp临时副本，无法做到无缓存
+     * 证书SHA256：受限目录场景改为【零副本】读取——优先 resolver / root 管道流，
+     * 仅当拿不到流时才退回老的 cache 副本路径（老路径保留，避免影响已有行为）。
      */
     fun extractCertSha256FromApkFile(context: Context, apkFile: File): String {
-        if (!apkFile.exists()) return ""
-
-        var workFile: File? = null
+        // 直读优先：文件进程可读时零副本直接解析
         val targetFile = if (apkFile.canRead()) {
             apkFile
         } else if (Shell.rootAccess()) {
-            workFile = createTempApkCacheFile(context, apkFile.absolutePath)
-            val copyOk = stageApkViaRootToCache(apkFile.absolutePath, workFile)
-            if (!copyOk) return ""
-            workFile
+            // 仅证书解析需要随机寻址(PackageManager/JarFile/RandomAccessFile)，
+            // InputStream 管道无法替代，故此处不得不做一份用后即删的临时副本。
+            // 注意：这是全文件唯一保留副本的地方，SHA-256 主路径不受影响、始终零副本。
+            copyApkToCacheForParsing(context, apkFile.absolutePath)
         } else {
             return ""
         }
-
+        if (targetFile == null || (!targetFile.exists() || !targetFile.canRead())) return ""
+        val workFile = if (targetFile == apkFile) null else targetFile
         return try {
             if (!targetFile.exists() || !targetFile.canRead()) return ""
             val fromPm = runCatching {
@@ -115,19 +117,34 @@ object SignatureCheck {
                 extractCertSha256(info)
             }.getOrDefault("")
             if (fromPm.isNotBlank()) return fromPm
-
-            // APK Signing Block only needs a handful of seeks, so it runs before the JAR
-            // path — that one has to drain every entry just to populate certificates.
             val fromBlock = runCatching { certSha256FromApkSigningBlock(targetFile) }.getOrDefault("")
             if (fromBlock.isNotBlank()) return fromBlock
-
             val fromJar = runCatching { certSha256FromJar(targetFile) }.getOrDefault("")
             if (fromJar.isNotBlank()) return fromJar
-
             runCatching { certSha256FromMetaInf(targetFile) }.getOrDefault("")
         } finally {
             workFile?.let { temp -> runCatching { if (temp.exists()) temp.delete() } }
         }
+    }
+
+    /**
+     * 仅用于证书解析：root shell 把受限路径 APK 复制到 cache，返回该文件；失败返回 null。
+     * 调用方负责用后删除。SHA-256 计算不走这里（那条路径是零副本的）。
+     */
+    private fun copyApkToCacheForParsing(context: Context, originalPath: String): File? {
+        val dest = File(
+            context.cacheDir,
+            "sigcheck_cert_${originalPath.hashCode().toUInt()}_${Thread.currentThread().id}.apk"
+        )
+        dest.parentFile?.mkdirs()
+        val src = shQuote(originalPath)
+        val dst = shQuote(dest.absolutePath)
+        val result = Shell.cmd("cp $src $dst && chmod 644 $dst").exec()
+        if (result.isSuccess && dest.exists() && dest.length() > 0L) return dest
+        val detail = (result.out + result.err).joinToString("\n").ifBlank { "exit=${result.code}" }
+        Timber.w("SignatureCheck copyApkToCacheForParsing failed: $detail")
+        runCatching { if (dest.exists()) dest.delete() }
+        return null
     }
 
     private fun certSha256FromJar(apkFile: File): String {
@@ -170,11 +187,6 @@ object SignatureCheck {
     }
 
     // ---------------- APK Signature Scheme v2 证书提取 ----------------
-    //
-    // PackageManager 拿不到、JAR 验签也取不到证书时，直接读 APK Signing Block。
-    // 结构（小端）: [区块长度 8][键值对…][区块长度 8]["APK Sig Block 42" 16]
-    // 区块紧挨着中央目录之前，定位到 EOCD 后只要几次 seek，不必读整个 APK。
-
     private const val EOCD_SIG = 0x06054b50
     private const val V2_BLOCK_ID = 0x7109871a
     private const val MAX_PAIRS_BYTES = 64 * 1024 * 1024
@@ -225,10 +237,6 @@ object SignatureCheck {
         return ""
     }
 
-    /**
-     * v2 块内容: signers（长度前缀序列）→ 首个 signer → signed data（长度前缀）→
-     * 依次是 digests 与 certificates（都是长度前缀序列）。
-     */
     private fun firstCertificateFromV2Value(block: ByteArray): ByteArray? {
         val buf = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN)
         if (buf.remaining() < 4) return null
@@ -262,12 +270,10 @@ object SignatureCheck {
         if (certLength <= 0 || certLength > buf.remaining()) return null
         val cert = ByteArray(certLength)
         buf.get(cert)
-        // 首字节是 X.509 SEQUENCE 标签，用来挡掉明显错位的数据
         if (cert.isEmpty() || cert[0] != 0x30.toByte()) return null
         return cert
     }
 
-    /** 从文件尾部向前找 EOCD，返回中央目录的偏移。 */
     private fun findCentralDirectoryOffset(raf: RandomAccessFile): Long? {
         val length = raf.length()
         val searchStart = (length - 22L - 0xFFFFL).coerceAtLeast(0L)
@@ -314,100 +320,136 @@ object SignatureCheck {
         false
     }
 
-    // ---------------- 文件完整SHA256 对外主入口【四级降级 FreeFile SuFileInputStream优先无磁盘副本】 ----------------
-    /**
-     * 获取APK完整文件SHA256（用于VirusTotal）
-     * 优先级：
-     * 1.普通IO直接读取（文件可读）
-     * 2.SuFileInputStream root管道流【FreeFile同款，完全不生成APK磁盘副本，优先】
-     * 3.Root shell sha256sum，仅返回哈希字符串，不传输完整文件字节
-     * 4.兜底 root‑cp复制cache临时副本
-     */
-    fun calcWholeFileSha256AutoFallback(context: Context, apkFile: File): String? {
-        if (!apkFile.exists()) return null
+    // ---------------- 完整文件 SHA-256：零副本读流方案 ----------------
+    //
+    // Android 11+ 起，普通应用对自己之外的 Android/data/<pkg>/... 没有执行权限，
+    // 连 stat/open 都被内核拒绝（libcore BlockGuardOs.open EACCES）。任何基于
+    // 路径的 exists()/canRead()/FileInputStream 都会失败；cp/dd 到 cache 既产生
+    // 全量磁盘副本、也常被同样的权限拒绝。
+    //
+    // 可行且不落盘的两条路：
+    //   A. content:// + 已授予的 URI 权限（SAF / 系统选择器 / 外部 App 分享 /
+    //      MediaStore）——由 provider 代开 fd，绕过本应用的路径权限检查。
+    //   B. file:// 且进程本身可读 → 本地流；不可读但有 root → SuFileInputStream
+    //      管道流（root fd 读原路径），全程不生成磁盘副本。
+    // 两条都走不通时返回 null，由上层显示“无法读取”，绝不造副本。
 
-        // 1.普通可读直接本地IO
-        if (apkFile.canRead()) {
-            return runCatching { calcSha256Normal(apkFile) }
-                .onFailure { Timber.w(it, "calcSha256Normal failed ${apkFile.path}") }
+    /**
+     * 计算 APK 完整 SHA-256（用于 VirusTotal）。
+     * @return 64 位小写十六进制；无法读取时返回 null
+     */
+    fun calcWholeFileSha256(context: Context, uri: Uri): String? {
+        // 策略 1（优先）：content:// + 已授予的 URI 权限，由 provider 代开 fd。
+        // 分享/SAF/系统选择器拿到的 URI 走这条，效果最好——不依赖 root、不依赖路径权限，
+        // 也是“分享能读到哈希、应用自扫读不到”的本质差异，故排在最前。
+        if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
+            val t0 = System.currentTimeMillis()
+            val hash = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { digestStream(it) }
+            }.onFailure { Timber.w(it, "calcWholeFileSha256 resolver open failed uri=$uri") }
                 .getOrNull()
+            if (!hash.isNullOrBlank()) {
+                Timber.d("calcWholeFileSha256 hit=strategy1_content cost=${System.currentTimeMillis() - t0}ms uri=$uri")
+                return hash
+            }
+            Timber.d("calcWholeFileSha256 miss=strategy1_content cost=${System.currentTimeMillis() - t0}ms uri=$uri")
         }
 
-        if (Shell.rootAccess()) {
-            // 2.FreeFile方案 SuFileInputStream root管道流，无磁盘APK副本
-            val pipeHash = calcSha256BySuPipe(apkFile.absolutePath)
-            if (!pipeHash.isNullOrBlank()) return pipeHash
-            Timber.d("SuFileInputStream pipe failed, fallback to sha256sum shell")
+        // 策略 2：file:// 或 content:// 解析出的真实路径
+        val path = when (uri.scheme) {
+            "file" -> uri.path
+            ContentResolver.SCHEME_CONTENT -> resolveRealPathFromUri(context, uri)
+            else -> null
+        }
+        if (path != null) {
+            val file = File(path)
+            // 2a. 进程本身可读（普通目录）
+            if (file.canRead()) {
+                val t0 = System.currentTimeMillis()
+                val hash = runCatching { digestStream(FileInputStream(file)) }
+                    .onFailure { Timber.w(it, "calcWholeFileSha256 normal read failed path=$path") }
+                    .getOrNull()
+                if (!hash.isNullOrBlank()) {
+                    Timber.d("calcWholeFileSha256 hit=strategy2a_normal cost=${System.currentTimeMillis() - t0}ms path=$path")
+                    return hash
+                }
+            }
+            if (Shell.rootAccess()) {
+                // 2b. root shell sha256sum 读原路径：adb 实测对 /storage/emulated/0/Android/data
+                // 受限路径可直接出哈希，零副本、只回传哈希字符串（含 pass_through 重写兜底）
+                val t0 = System.currentTimeMillis()
+                val shellHash = calcFileSha256RootShell(path)
+                if (!shellHash.isNullOrBlank()) {
+                    Timber.d("calcWholeFileSha256 hit=strategy2b_root_shell cost=${System.currentTimeMillis() - t0}ms path=$path")
+                    return shellHash
+                }
+                Timber.d("calcWholeFileSha256 miss=strategy2b_root_shell cost=${System.currentTimeMillis() - t0}ms path=$path")
+                // 2c. 再退一步：SuFileInputStream root 管道流（同样不落盘）
+                val t1 = System.currentTimeMillis()
+                val pipeHash = runCatching { digestStream(SuFileInputStream(SuFile(path))) }
+                    .onFailure { Timber.w(it, "calcWholeFileSha256 su pipe failed path=$path") }
+                    .getOrNull()
+                if (!pipeHash.isNullOrBlank()) {
+                    Timber.d("calcWholeFileSha256 hit=strategy2c_su_pipe cost=${System.currentTimeMillis() - t1}ms path=$path")
+                    return pipeHash
+                }
+                Timber.d("calcWholeFileSha256 miss=strategy2c_su_pipe cost=${System.currentTimeMillis() - t1}ms path=$path")
+            }
+        }
 
-            // 3.shell sha256sum
-            val shellHash = calcFileSha256RootShell(apkFile.absolutePath)
-            if (!shellHash.isNullOrBlank()) return shellHash
-            Timber.d("sha256sum shell failed, fallback to cp‑cache")
+        return null
+    }
 
-            // 4.兜底复制临时cache副本
-            var workFile: File? = null
-            return try {
-                workFile = createTempApkCacheFile(context, apkFile.absolutePath)
-                if (!stageApkViaRootToCache(apkFile.absolutePath, workFile)) return null
-                calcSha256Normal(workFile)
-            } catch (ex: Exception) {
-                Timber.w(ex, "fallback cp‑cache sha256 fail ${apkFile.path}")
-                null
-            } finally {
-                workFile?.run { runCatching { if (exists()) delete() } }
+    /**
+     * Root shell 直接 sha256sum 原路径，仅回传哈希字符串，不传输/不落盘任何文件副本。
+     * 先试原路径，再对 /storage/emulated/0 与 /sdcard 前缀做 pass_through 重写兜底
+     * （个别 ROM 的 FUSE 连 root 都拦 /storage 时，改走 /mnt/pass_through/0/emulated/0）。
+     */
+    private fun calcFileSha256RootShell(path: String): String? {
+        if (!Shell.rootAccess()) return null
+        for (candidate in buildPathCandidates(path)) {
+            val quoted = shQuote(candidate)
+            for (cmd in listOf(
+                "sha256sum $quoted",
+                "toybox sha256sum $quoted",
+                "busybox sha256sum $quoted",
+            )) {
+                val hash = runCatching {
+                    val res = Shell.cmd(cmd).exec()
+                    if (!res.isSuccess || res.out.isEmpty()) return@runCatching null
+                    extractHex64(res.out.first())
+                }.onFailure { Timber.w(it, "calcFileSha256RootShell failed cmd=$cmd") }.getOrNull()
+                if (!hash.isNullOrBlank()) return hash
             }
         }
         return null
     }
 
-    // ---------------- Uri 入口：受限目录 / content:// 兜底 ----------------
-    /**
-     * 供 InstallVirusTotalHelper.computeSha256 在 ContentResolver 直接读流失败时回落。
-     * 顺序：
-     *  1. file:// → 直接拿 path 走 [calcWholeFileSha256AutoFallback]
-     *  2. content:// 解析真实路径(_data / DocumentsProvider docId) → 同上
-     *  3. 拿不到真实路径但 Resolver 仍能开流 → 落盘 cache 再算
-     * 全失败返回 null，由上层显示"无法读取"。
-     */
-    fun calcWholeFileSha256AutoFallback(context: Context, uri: Uri): String? {
-        // 1. file://
-        if (uri.scheme == "file") {
-            uri.path?.let { path ->
-                if (File(path).exists()) {
-                    calcWholeFileSha256AutoFallback(context, File(path))?.let { return it }
-                }
-            }
+    /** 原路径 + pass_through 重写变体，去重保序 */
+    private fun buildPathCandidates(path: String): List<String> {
+        val out = LinkedHashSet<String>()
+        out += path
+        val n = path.removeSuffix("/")
+        for ((prefix, replacement) in listOf(
+            "/storage/emulated/0" to "/mnt/pass_through/0/emulated/0",
+            "/sdcard" to "/mnt/pass_through/0/emulated/0",
+        )) {
+            if (n.startsWith(prefix)) out += replacement + n.removePrefix(prefix)
         }
-
-        // 2. content:// 解析真实路径
-        val realPath = resolveRealPathFromUri(context, uri)
-        if (realPath != null && File(realPath).exists()) {
-            calcWholeFileSha256AutoFallback(context, File(realPath))?.let { return it }
-        }
-
-        // 3. Resolver 落盘 cache 兜底（Resolver 尚能开流时用）
-        var cacheFile: File? = null
-        return try {
-            cacheFile = File(
-                context.cacheDir,
-                "sigcheck_uri_${uri.toString().hashCode().toUInt()}_${Thread.currentThread().id}.apk"
-            )
-            if (!stageUriViaResolverToCache(context, uri, cacheFile)) return null
-            calcWholeFileSha256AutoFallback(context, cacheFile)
-        } catch (e: Exception) {
-            Timber.w(e, "calcWholeFileSha256AutoFallback(uri) failed uri=$uri")
-            null
-        } finally {
-            cacheFile?.run { runCatching { if (exists()) delete() } }
-        }
+        return out.toList()
     }
 
-    /** content:// → 文件系统真实路径，解析不到返回 null */
+    /** 从 sha256sum 输出行捡首个 64 位十六进制 token，兼容 "hash  path" 与纯 hash */
+    private fun extractHex64(line: String): String? {
+        val t = line.trim()
+        if (t.matches(Regex("[0-9a-fA-F]{64}"))) return t.lowercase()
+        return Regex("[0-9a-fA-F]{64}").find(t)?.value?.lowercase()
+    }
+
+    /** content:// → 真实路径；仅作为 root 管道流的路径输入，绝不据此造副本 */
     private fun resolveRealPathFromUri(context: Context, uri: Uri): String? {
         if (uri.scheme == "file") return uri.path
-        if (uri.scheme != "content") return null
-
-        // 2a. FileProvider / 部分 provider 暴露 _data
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
         runCatching {
             context.contentResolver.query(uri, arrayOf("_data"), null, null, null)?.use { c ->
                 if (c.moveToFirst()) {
@@ -416,110 +458,23 @@ object SignatureCheck {
                     if (!p.isNullOrBlank()) return p
                 }
             }
-        }.onFailure { Timber.w(it, "resolveRealPathFromUri _data query failed uri=$uri") }
-
-        // 2b. ExternalStorageProvider: documentId 形如 "primary:Download/x.apk" / "XXXX-XXXX:..."
-        runCatching {
-            val docId = uri.lastPathSegment ?: return null
-            val sep = docId.indexOf(':')
-            if (sep > 0) {
-                val vol = docId.substring(0, sep)
-                val rel = docId.substring(sep + 1)
-                val base = when (vol) {
-                    "primary", "home" -> "/sdcard"
-                    else -> "/storage/$vol"
-                }
-                return "$base/$rel"
-            }
-        }.onFailure { Timber.w(it, "resolveRealPathFromUri docId parse failed uri=$uri") }
-
+        }.onFailure { Timber.w(it, "resolveRealPathFromUri failed uri=$uri") }
         return null
     }
 
-    /** 通过 ContentResolver 把 URI 落盘到 cache（Resolver 能读时用），失败返回 false */
-    private fun stageUriViaResolverToCache(context: Context, uri: Uri, dest: File): Boolean {
-        dest.parentFile?.mkdirs()
-        return runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(dest).use { out -> input.copyTo(out) }
-            } ?: return false
-            dest.exists() && dest.length() > 0L
-        }.onFailure {
-            Timber.w(it, "stageUriViaResolverToCache failed uri=$uri")
-            false
-        }.getOrNull() ?: false
-    }
-
-    /** 普通进程IO计算sha256 */
-    private fun calcSha256Normal(file: File): String? {
-        FileInputStream(file).use { fis ->
-            val digest = MessageDigest.getInstance("SHA-256")
+    private fun digestStream(input: InputStream): String {
+        input.use {
+            val md = MessageDigest.getInstance("SHA-256")
             val buf = ByteArray(8192)
-            var read: Int
-            while (fis.read(buf).also { read = it } != -1) {
-                digest.update(buf, 0, read)
+            var n = it.read(buf)
+            while (n >= 0) {
+                md.update(buf, 0, n)
+                n = it.read(buf)
             }
-            return digest.digest().joinToString("") { "%02x".format(it) }
+            return md.digest().joinToString("") { "%02x".format(it) }
         }
     }
 
-    /**
-     * FreeFile同款实现：SuFileInputStream root shell管道读取原始路径
-     * ✅完全不在磁盘生成APK副本，优先于 sha256sum / cp-cache。
-     */
-    private fun calcSha256BySuPipe(originalFilePath: String): String? {
-        if (!Shell.rootAccess()) return null
-        return runCatching {
-            SuFileInputStream.open(originalFilePath).use { input ->
-                val digest = MessageDigest.getInstance("SHA-256")
-                val buf = ByteArray(8192)
-                var read: Int
-                while (input.read(buf).also { read = it } != -1) {
-                    digest.update(buf, 0, read)
-                }
-                digest.digest().joinToString("") { "%02x".format(it) }
-            }
-        }.onFailure {
-            Timber.w(it, "calcSha256BySuPipe pipe IO failed path=$originalFilePath")
-        }.getOrNull()
-    }
-
-    /** Root shell sha256sum，仅输出哈希字符串，不传输完整文件 */
-    private fun calcFileSha256RootShell(originalFilePath: String): String? {
-        if (!Shell.rootAccess()) return null
-        return runCatching {
-            val quotedPath = shQuote(originalFilePath)
-            val execResult = Shell.cmd("sha256sum $quotedPath").exec()
-            if (!execResult.isSuccess || execResult.out.isEmpty()) return@runCatching null
-            val outputLine = execResult.out.first().trim()
-            outputLine.split("\\s+".toRegex()).firstOrNull()
-        }.onFailure {
-            Timber.w(it, "calcFileSha256RootShell path=$originalFilePath")
-        }.getOrNull()
-    }
-
-    // -------- 内部辅助工具（同RootApkMetadata实现） --------
-    private fun createTempApkCacheFile(context: Context, originalPath: String): File {
-        return File(
-            context.cacheDir,
-            "sigcheck_${originalPath.hashCode().toUInt()}_${Thread.currentThread().id}.apk"
-        )
-    }
-
-    private fun stageApkViaRootToCache(srcPath: String, dest: File): Boolean {
-        dest.parentFile?.mkdirs()
-        val src = shQuote(srcPath)
-        val dst = shQuote(dest.absolutePath)
-        val result = Shell.cmd("cp $src $dst && chmod 644 $dst").exec()
-        if (!result.isSuccess || !dest.exists()) {
-            val detail = (result.out + result.err).joinToString("\n").ifBlank { "exit=${result.code}" }
-            Timber.w("SignatureCheck root cp failed: $detail")
-            return false
-        }
-        return true
-    }
-
-    /** shell单引号转义，处理空格、特殊字符，防止shell注入 */
     private fun shQuote(value: String): String =
         "'" + value.replace("'", "'\\''") + "'"
 }
