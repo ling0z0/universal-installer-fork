@@ -130,7 +130,11 @@ object SignatureCheck {
         val fromJar = runCatching { certSha256FromJar(apkFile) }.getOrDefault("")
         if (fromJar.isNotBlank()) return fromJar
 
-        return runCatching { certSha256FromMetaInf(apkFile) }.getOrDefault("")
+        val fromMeta = runCatching { certSha256FromMetaInf(apkFile) }.getOrDefault("")
+        if (fromMeta.isNotBlank()) return fromMeta
+
+        // v2 signing block (most modern APKs); does not need PackageManager.
+        return runCatching { ApkCertSha256.fromFile(apkFile) }.getOrDefault("")
     }
 
     private fun certSha256FromJar(apkFile: File): String {
