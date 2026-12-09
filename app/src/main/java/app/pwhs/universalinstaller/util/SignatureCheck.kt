@@ -7,6 +7,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.os.Build
 import com.topjohnwu.superuser.Shell
+import com.topjohnwu.superuser.nio.SuPath
 import timber.log.Timber
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -15,6 +16,7 @@ import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -375,7 +377,7 @@ object SignatureCheck {
             if (Shell.rootAccess()) {
                 // 2b. root shell sha256sum 读原路径：adb 实测对 /storage/emulated/0/Android/data
                 // 受限路径可直接出哈希，零副本、只回传哈希字符串（含 pass_through 重写兜底）。
-                // 只依赖 Shell.cmd（libsu 6.0.0 稳定 API），是受限目录唯一确定可行的零副本路径。
+                // 只依赖 Shell.cmd（libsu 6.0.0 稳定 API），是受限目录确定可行的零副本主路径。
                 val t0 = System.currentTimeMillis()
                 val shellHash = calcFileSha256RootShell(path)
                 if (!shellHash.isNullOrBlank()) {
@@ -383,6 +385,24 @@ object SignatureCheck {
                     return shellHash
                 }
                 Timber.d("calcWholeFileSha256 miss=strategy2b_root_shell cost=${System.currentTimeMillis() - t0}ms path=$path")
+
+                // 2c. libsu nio 远程文件系统（SuPath）：SuFileSystemProvider 内部基于
+                // Shell 单例的 RootService 连接（binder 由 libsu 自己持有，无需手动传入）
+                // 打开 root 侧 fd 回传字节，零副本、不落盘。2b 不可用时兜底。
+                for (candidate in buildPathCandidates(path)) {
+                    val t1 = System.currentTimeMillis()
+                    val nioHash: String? = runCatching {
+                        val remote = SuPath.get(candidate)
+                        Files.newInputStream(remote).use { digestStream(it) }
+                    }.onFailure {
+                        Timber.w(it, "calcWholeFileSha256 nio remote read failed path=$candidate")
+                    }.getOrNull()
+                    if (!nioHash.isNullOrBlank()) {
+                        Timber.d("calcWholeFileSha256 hit=strategy2c_nio_remote cost=${System.currentTimeMillis() - t1}ms path=$candidate")
+                        return nioHash
+                    }
+                    Timber.d("calcWholeFileSha256 miss=strategy2c_nio_remote cost=${System.currentTimeMillis() - t1}ms path=$candidate")
+                }
             }
         }
 
