@@ -98,24 +98,27 @@ object SignatureCheck {
     }
 
     /**
-     * SHA-256 of the APK signing cert from a real file path.
+     * SHA-256 of the APK signing cert from a real file on disk.
      *
-     * Order:
-     * 1. [PackageManager.getPackageArchiveInfo] + [extractCertSha256] (same as readable installs)
-     * 2. JAR/v1 certificates via [JarFile]
-     * 3. `META-INF/*.RSA|DSA|EC` PKCS#7 blob (v1 block still present on many v2/v3 APKs)
+     * Tries in order:
+     * 1) PackageManager.getPackageArchiveInfo
+     * 2) JarFile v1 certificates
+     * 3) META-INF RSA/DSA/EC PKCS#7 entry
      *
-     * Restricted-path installs only have a short-lived staged copy; call this on that file before
-     * it is deleted. Pure v2/v3 APKs with no v1 META-INF may still return empty without apksig.
+     * Call this on a readable staged copy before deleting it. Pure v2/v3 APKs with no v1
+     * META-INF entry may still return empty without an apksig dependency.
      */
     fun extractCertSha256FromApkFile(context: Context, apkFile: File): String {
         if (!apkFile.exists() || !apkFile.canRead()) return ""
-        // 1. PackageManager
+
         val fromPm = runCatching {
             val pm = context.packageManager
             val flags = (PackageManager.GET_META_DATA or archiveFlag).toLong()
             val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(flags))
+                pm.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.PackageInfoFlags.of(flags),
+                )
             } else {
                 @Suppress("DEPRECATION")
                 pm.getPackageArchiveInfo(apkFile.absolutePath, flags.toInt())
@@ -124,11 +127,9 @@ object SignatureCheck {
         }.getOrDefault("")
         if (fromPm.isNotBlank()) return fromPm
 
-        // 2. JarFile (v1)
         val fromJar = runCatching { certSha256FromJar(apkFile) }.getOrDefault("")
         if (fromJar.isNotBlank()) return fromJar
 
-        // 3. META-INF PKCS#7
         return runCatching { certSha256FromMetaInf(apkFile) }.getOrDefault("")
     }
 
@@ -141,16 +142,12 @@ object SignatureCheck {
                 jar.getInputStream(entry).use { input ->
                     val buf = ByteArray(8192)
                     while (input.read(buf) != -1) {
-                        // Must drain the stream for certs to be populated.
+                        // Drain stream so JAR certs are populated.
                     }
                 }
                 val certs = entry.certificates ?: continue
                 if (certs.isEmpty()) continue
-                val encoded = when (val c = certs[0]) {
-                    is X509Certificate -> c.encoded
-                    else -> c.encoded
-                }
-                return sha256Hex(encoded)
+                return sha256Hex(certs[0].encoded)
             }
         }
         return ""
@@ -158,14 +155,15 @@ object SignatureCheck {
 
     private fun certSha256FromMetaInf(apkFile: File): String {
         ZipFile(apkFile).use { zip ->
-            val certEntry = zip.entries().asSequence()
-                .firstOrNull { e ->
-                    val n = e.name
-                    n.startsWith("META-INF/", ignoreCase = true) &&
-                        (n.endsWith(".RSA", ignoreCase = true) ||
+            val certEntry = zip.entries().asSequence().firstOrNull { e ->
+                val n = e.name
+                n.startsWith("META-INF/", ignoreCase = true) &&
+                    (
+                        n.endsWith(".RSA", ignoreCase = true) ||
                             n.endsWith(".DSA", ignoreCase = true) ||
-                            n.endsWith(".EC", ignoreCase = true))
-                } ?: return ""
+                            n.endsWith(".EC", ignoreCase = true)
+                        )
+            } ?: return ""
             val bytes = zip.getInputStream(certEntry).use { it.readBytes() }
             val factory = CertificateFactory.getInstance("X.509")
             val certs = factory.generateCertificates(ByteArrayInputStream(bytes))
@@ -176,14 +174,15 @@ object SignatureCheck {
 
     private fun sha256Hex(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-        return digest.joinToString("") { "%02x".format(it) }
+        return digest.joinToString("") { b -> "%02x".format(b) }
     }
 
     private fun isInstalled(pm: PackageManager, packageName: String): Boolean = try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
         } else {
-            @Suppress("DEPRECATION") pm.getPackageInfo(packageName, 0)
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(packageName, 0)
         }
         true
     } catch (_: PackageManager.NameNotFoundException) {
