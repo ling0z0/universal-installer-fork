@@ -35,7 +35,7 @@ if (hasFirebaseConfig) {
 }
 
 android {
-    namespace = "app.tv"
+    namespace = "app.pwhs.tv"
     compileSdk {
         version = release(libs.versions.compileSdk.get().toInt()) {
             minorApiLevel = 0
