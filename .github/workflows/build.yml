@@ -1,21 +1,69 @@
-name: Build APK
+name: abi Build
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
+    inputs:
+      modules:
+        description: "要构建的 APK 模块，逗号分隔；all = 全部（可选: app,tv,wearos）"
+        required: false
+        default: "app,tv"
+      build_type:
+        description: "release / debug"
+        required: false
+        default: "release"
+
+permissions:
+  contents: write
 
 concurrency:
-  group: build-apk-${{ github.ref }}
-  cancel-in-progress: false
+  group: android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  # 把输入的 modules 拆成 matrix 列表（纯 Bash）
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      modules: ${{ steps.set.outputs.modules }}
+    steps:
+      - id: set
+        run: |
+          INPUT="${{ inputs.modules }}"
+          if [ -z "$INPUT" ] || [ "$INPUT" = "all" ]; then
+            echo 'modules=["app","tv","wearos"]' >> "$GITHUB_OUTPUT"
+          else
+            JSON=""
+            IFS=',' read -ra MODS <<< "$INPUT"
+            for m in "${MODS[@]}"; do
+              m=$(echo "$m" | xargs)  # trim 前后空格
+              case "$m" in
+                app|tv|wearos)
+                  if [ -n "$JSON" ]; then JSON="$JSON,\"$m\""; else JSON="\"$m\""; fi
+                  ;;
+                "")
+                  ;;
+                *)
+                  echo "::warning::Unknown module '$m', skipping (valid: app,tv,wearos)"
+                  ;;
+              esac
+            done
+            if [ -z "$JSON" ]; then
+              echo "::error::No valid module parsed from input '$INPUT'"
+              exit 1
+            fi
+            echo "modules=[$JSON]" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
-    name: Build app-release.apk
+    name: Build ${{ matrix.module }} (${{ inputs.build_type }})
+    needs: plan
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.plan.outputs.modules) }}
 
     steps:
       - name: Checkout
@@ -39,11 +87,15 @@ jobs:
             ~/.gradle/wrapper
             ~/.gradle/caches
             ~/.gradle/daemon
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', '**/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          key: gradle-${{ runner.os }}-${{ matrix.module }}-${{ hashFiles('**/*.gradle.kts', '**/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
+            gradle-${{ runner.os }}-${{ matrix.module }}-
             gradle-${{ runner.os }}-
 
-      # 签名：解码 keystore + 生成 key.properties
+      - name: Remove machine-specific Gradle Java home
+        run: sed -i '/^org\.gradle\.java\.home=/d' gradle.properties || true
+
+      # ---------- 签名配置（沿用原 secrets / key.properties） ----------
       - name: Decode keystore
         run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > universal-installer-release.jks
 
@@ -56,40 +108,137 @@ jobs:
           keyPassword=${{ secrets.KEY_PASSWORD }}
           EOF
 
+      - name: Verify keystore and passwords
+        run: |
+          SIZE=$(stat -c%s universal-installer-release.jks)
+          echo "keystore size: $SIZE bytes"
+          if [ "$SIZE" -eq 0 ]; then echo "::error::KEYSTORE_BASE64 为空或无效"; exit 1; fi
+          keytool -list -keystore universal-installer-release.jks \
+            -storepass "${{ secrets.STORE_PASSWORD }}" \
+            -alias "${{ secrets.KEY_ALIAS }}" > /dev/null \
+            && echo "✅ keystore 与 STORE_PASSWORD / KEY_ALIAS 匹配" \
+            || { echo "::error::keystore 或 STORE_PASSWORD / KEY_ALIAS 有问题"; exit 1; }
+      # ---------- 签名配置结束 ----------
+
       - name: Grant execute permission
         run: chmod +x gradlew
 
-      # 只构建 opensource flavor 的 release APK
-      - name: Build release APK
-        run: ./gradlew :app:assembleOpensourceRelease
+      # 只构建当前 matrix.module 对应的产物
+      - name: Build ${{ matrix.module }} APK
+        run: |
+          BUILD_TYPE="${{ inputs.build_type }}"
+          case "${{ matrix.module }}" in
+            app)
+              if [ "$BUILD_TYPE" = "debug" ]; then TASK=":app:assembleOpensourceDebug"; else TASK=":app:assembleOpensourceRelease"; fi
+              ;;
+            tv)
+              if [ "$BUILD_TYPE" = "debug" ]; then TASK=":tv:assembleOpensourceDebug"; else TASK=":tv:assembleOpensourceRelease"; fi
+              ;;
+            wearos)
+              if [ "$BUILD_TYPE" = "debug" ]; then TASK=":wearos:assembleDebug"; else TASK=":wearos:assembleRelease"; fi
+              ;;
+          esac
+          echo "Executing: ./gradlew $TASK"
+          ./gradlew --no-daemon --stacktrace "$TASK"
 
-      # 改回下游消费者期望的文件名 app-release.apk（F-Droid / IzzyOnDroid 按此名取件）
+      # 与 deploy.yml 保持一致：app / tv 的 APK 需要恢复为 F-Droid / IzzyOnDroid 期望的文件名
       - name: Restore the published artifact name
         run: |
-          if [ -f app/build/outputs/apk/opensource/release/app-opensource-release.apk ]; then
-            mv app/build/outputs/apk/opensource/release/app-opensource-release.apk \
-               app/build/outputs/apk/opensource/release/app-release.apk
+          BUILD_TYPE="${{ inputs.build_type }}"
+          MOD="${{ matrix.module }}"
+          if [ "$MOD" = "app" ] && [ -f "app/build/outputs/apk/opensource/${BUILD_TYPE}/app-opensource-${BUILD_TYPE}.apk" ]; then
+            mv "app/build/outputs/apk/opensource/${BUILD_TYPE}/app-opensource-${BUILD_TYPE}.apk" \
+               "app/build/outputs/apk/opensource/${BUILD_TYPE}/app-${BUILD_TYPE}.apk"
+          fi
+          if [ "$MOD" = "tv" ] && [ -f "tv/build/outputs/apk/opensource/${BUILD_TYPE}/tv-opensource-${BUILD_TYPE}.apk" ]; then
+            mv "tv/build/outputs/apk/opensource/${BUILD_TYPE}/tv-opensource-${BUILD_TYPE}.apk" \
+               "tv/build/outputs/apk/opensource/${BUILD_TYPE}/tv-${BUILD_TYPE}.apk"
           fi
 
-      - name: Collect release artifact
+      - name: Show produced APK(s)
         run: |
+          case "${{ matrix.module }}" in
+            app) DIR="app/build/outputs/apk" ;;
+            tv) DIR="tv/build/outputs/apk" ;;
+            wearos) DIR="wearos/build/outputs/apk" ;;
+          esac
+          if [ -d "$DIR" ]; then
+            find "$DIR" -maxdepth 5 -type f -name "*.apk" -print -exec ls -lh {} \;
+          else
+            echo "::warning::$DIR 不存在"
+          fi
+
+      - name: Collect artifacts
+        run: |
+          BUILD_TYPE="${{ inputs.build_type }}"
+          MOD="${{ matrix.module }}"
+          case "$MOD" in
+            app) DIR="app/build/outputs/apk/opensource/${BUILD_TYPE}" ;;
+            tv) DIR="tv/build/outputs/apk/opensource/${BUILD_TYPE}" ;;
+            wearos) DIR="wearos/build/outputs/apk/${BUILD_TYPE}" ;;
+          esac
           mkdir -p release_artifacts
-          cp app/build/outputs/apk/opensource/release/app-release.apk release_artifacts/
-          echo "Collected:"
+          if [ ! -d "$DIR" ]; then
+            echo "::error::输出目录不存在: $DIR"
+            exit 1
+          fi
+          COUNT=0
+          while IFS= read -r -d '' apk; do
+            cp "$apk" "release_artifacts/"
+            echo "Collected: $apk"
+            COUNT=$((COUNT + 1))
+          done < <(find "$DIR" -maxdepth 2 -type f -name "*.apk" -print0)
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::error::未找到 $MOD 的 APK，实际产物："
+            find "$DIR" -type f -name "*.apk" || true
+            exit 1
+          fi
           ls -la release_artifacts/
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v5
+      - name: Verify APK signature
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n1)
+          for apk in release_artifacts/*.apk; do
+            echo "APK: $apk"
+            "$APKSIGNER" verify --print-certs "$apk"
+          done
+
+      - name: Upload ${{ matrix.module }} APK
+        uses: actions/upload-artifact@v7
         with:
-          name: app-release-apk
-          path: release_artifacts/app-release.apk
+          name: ${{ matrix.module }}-release-apk
+          path: release_artifacts/*.apk
+          if-no-files-found: error
           retention-days: 30
+
+      - name: Clean up signing material
+        if: ${{ always() }}
+        run: rm -f key.properties universal-installer-release.jks
+
+  # 仅 tag 触发时汇总发布（矩阵模式下集中发布，避免并发写同一 Release）
+  release:
+    name: Create GitHub Release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all APKs
+        uses: actions/download-artifact@v7
+        with:
+          pattern: '*-release-apk'
+          merge-multiple: true
+          path: release_artifacts
+
+      - name: List collected APKs
+        run: ls -la release_artifacts/
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v1
         with:
-          name: ${{ env.VERSION_NAME }}
+          name: ${{ github.ref_name }}
           draft: false
           prerelease: false
-          files: release_artifacts/app-release.apk
+          files: release_artifacts/*.apk
           token: ${{ secrets.GITHUB_TOKEN }}
