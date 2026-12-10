@@ -6,7 +6,7 @@ on:
       modules:
         description: "要构建的 APK 模块，逗号分隔；all = 全部（可选: app,tv,wearos）"
         required: false
-        default: "app,tv,wearos"
+        default: "app,tv"
       build_type:
         description: "release / debug"
         required: false
