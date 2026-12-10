@@ -1,4 +1,4 @@
-name: abi Build
+name: Build apk
 
 on:
   workflow_dispatch:
