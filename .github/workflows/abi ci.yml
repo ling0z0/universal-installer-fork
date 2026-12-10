@@ -3,10 +3,10 @@ name: abi Build
 on:
   workflow_dispatch:
     inputs:
-      abis:
-        description: "要构建的 ABI，逗号分隔；all = 全部（可选: arm64-v8a,armeabi-v7a,x86_64,universal）"
+      modules:
+        description: "要构建的 APK 模块，逗号分隔；all = 全部（可选: app,tv,wearos）"
         required: false
-        default: "arm64-v8a,armeabi-v7a,x86_64"
+        default: "app,tv,wearos"
       build_type:
         description: "release / debug"
         required: false
@@ -20,35 +20,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 把输入的 abis 拆成 matrix 列表（纯 Bash）
+  # 把输入的 modules 拆成 matrix 列表（纯 Bash）
   plan:
     runs-on: ubuntu-latest
     outputs:
-      abis: ${{ steps.set.outputs.abis }}
+      modules: ${{ steps.set.outputs.modules }}
     steps:
       - id: set
         run: |
-          INPUT="${{ inputs.abis }}"
+          INPUT="${{ inputs.modules }}"
           if [ -z "$INPUT" ] || [ "$INPUT" = "all" ]; then
-            echo 'abis=["arm64-v8a","armeabi-v7a","x86_64","universal"]' >> "$GITHUB_OUTPUT"
+            echo 'modules=["app","tv","wearos"]' >> "$GITHUB_OUTPUT"
           else
             JSON=""
-            IFS=',' read -ra ABIS <<< "$INPUT"
-            for abi in "${ABIS[@]}"; do
-              abi=$(echo "$abi" | xargs)  # trim 前后空格
-              if [ -n "$abi" ]; then
-                if [ -n "$JSON" ]; then JSON="$JSON,\"$abi\""; else JSON="\"$abi\""; fi
-              fi
+            IFS=',' read -ra MODS <<< "$INPUT"
+            for m in "${MODS[@]}"; do
+              m=$(echo "$m" | xargs)  # trim 前后空格
+              case "$m" in
+                app|tv|wearos)
+                  if [ -n "$JSON" ]; then JSON="$JSON,\"$m\""; else JSON="\"$m\""; fi
+                  ;;
+                "")
+                  ;;
+                *)
+                  echo "::warning::Unknown module '$m', skipping (valid: app,tv,wearos)"
+                  ;;
+              esac
             done
             if [ -z "$JSON" ]; then
-              echo "::error::No valid ABI parsed from input '$INPUT'"
+              echo "::error::No valid module parsed from input '$INPUT'"
               exit 1
             fi
-            echo "abis=[$JSON]" >> "$GITHUB_OUTPUT"
+            echo "modules=[$JSON]" >> "$GITHUB_OUTPUT"
           fi
 
   build:
-    name: Build ${{ matrix.abi }} (${{ inputs.build_type }})
+    name: Build ${{ matrix.module }} (${{ inputs.build_type }})
     needs: plan
     runs-on: ubuntu-latest
     permissions:
@@ -56,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        abi: ${{ fromJSON(needs.plan.outputs.abis) }}
+        module: ${{ fromJSON(needs.plan.outputs.modules) }}
 
     steps:
       - name: Checkout
@@ -80,20 +87,33 @@ jobs:
             ~/.gradle/wrapper
             ~/.gradle/caches
             ~/.gradle/daemon
-          key: gradle-${{ runner.os }}-${{ matrix.abi }}-${{ hashFiles('**/*.gradle.kts', '**/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          key: gradle-${{ runner.os }}-${{ matrix.module }}-${{ hashFiles('**/*.gradle.kts', '**/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
-            gradle-${{ runner.os }}-${{ matrix.abi }}-
+            gradle-${{ runner.os }}-${{ matrix.module }}-
             gradle-${{ runner.os }}-
 
       - name: Remove machine-specific Gradle Java home
         run: sed -i '/^org\.gradle\.java\.home=/d' gradle.properties || true
 
-      - name: Verify build.gradle.kts has abiFilter support
+      - name: Verify module build.gradle.kts has abiFilter support
         run: |
-          grep -n "abiFilter" app/build.gradle.kts || {
-            echo "::error::app/build.gradle.kts 缺少 abiFilter 逻辑，请确认改动的 kts 已推送到分支 $GITHUB_REF"
+          case "${{ matrix.module }}" in
+            app) F="app/build.gradle.kts" ;;
+            tv) F="tv/build.gradle.kts" ;;
+            wearos) F="wearos/build.gradle.kts" ;;
+          esac
+          if [ ! -f "$F" ]; then
+            echo "::error::找不到 $F"
             exit 1
-          }
+          fi
+          if ! grep -q "abiFilter" "$F"; then
+            if [ "${{ matrix.module }}" = "wearos" ]; then
+              echo "::warning::$F 未检测到 abiFilter，wearos 产物可能包含全部 ABI"
+            else
+              echo "::error::$F 缺少 abiFilter 逻辑，请确认改动的 kts 已推送到分支 $GITHUB_REF"
+              exit 1
+            fi
+          fi
 
       # ---------- 签名配置（沿用原 secrets / key.properties） ----------
       - name: Decode keystore
@@ -123,56 +143,90 @@ jobs:
       - name: Grant execute permission
         run: chmod +x gradlew
 
-      # 关键：只构建当前 matrix.abi 对应的产物
-      - name: Build APK for ${{ matrix.abi }}
+      # 关键：只构建当前 matrix.module 对应的产物，一次产出该模块所有 ABI 的 split
+      - name: Build ${{ matrix.module }} APK
         run: |
           BUILD_TYPE="${{ inputs.build_type }}"
-          if [ "$BUILD_TYPE" = "debug" ]; then
-            TASK=":tv:assembleOpensourceDebug"
-          else
-            TASK=":tv:assembleOpensourceRelease"
+          case "${{ matrix.module }}" in
+            app)
+              if [ "$BUILD_TYPE" = "debug" ]; then TASK=":app:assembleOpensourceDebug"; else TASK=":app:assembleOpensourceRelease"; fi
+              ;;
+            tv)
+              if [ "$BUILD_TYPE" = "debug" ]; then TASK=":tv:assembleOpensourceDebug"; else TASK=":tv:assembleOpensourceRelease"; fi
+              ;;
+            wearos)
+              if [ "$BUILD_TYPE" = "debug" ]; then TASK=":wearos:assembleDebug"; else TASK=":wearos:assembleRelease"; fi
+              ;;
+          esac
+          echo "Executing: ./gradlew $TASK -PabiFilter=all"
+          ./gradlew --no-daemon --stacktrace "$TASK" -PabiFilter=all
+
+      # 与 deploy.yml 保持一致：app / tv 的 APK 需要恢复为 F-Droid / IzzyOnDroid 期望的文件名
+      - name: Restore the published artifact name
+        run: |
+          BUILD_TYPE="${{ inputs.build_type }}"
+          MOD="${{ matrix.module }}"
+          if [ "$MOD" = "app" ] && [ -f "app/build/outputs/apk/opensource/${BUILD_TYPE}/app-opensource-${BUILD_TYPE}.apk" ]; then
+            mv "app/build/outputs/apk/opensource/${BUILD_TYPE}/app-opensource-${BUILD_TYPE}.apk" \
+               "app/build/outputs/apk/opensource/${BUILD_TYPE}/app-${BUILD_TYPE}.apk"
           fi
-          if [ "${{ matrix.abi }}" = "universal" ]; then
-            # universal = 不做 ndk 过滤，走 splits 产出 universal 混合包
-            ./gradlew --no-daemon --stacktrace "$TASK" -PabiFilter=all
-          else
-            ./gradlew --no-daemon --stacktrace "$TASK" -PabiFilter=${{ matrix.abi }}
+          if [ "$MOD" = "tv" ] && [ -f "tv/build/outputs/apk/opensource/${BUILD_TYPE}/tv-opensource-${BUILD_TYPE}.apk" ]; then
+            mv "tv/build/outputs/apk/opensource/${BUILD_TYPE}/tv-opensource-${BUILD_TYPE}.apk" \
+               "tv/build/outputs/apk/opensource/${BUILD_TYPE}/tv-${BUILD_TYPE}.apk"
           fi
 
       - name: Show produced APK(s)
         run: |
-          find app/build/outputs/apk -maxdepth 4 -type f -name "*.apk" -print -exec ls -lh {} \;
+          case "${{ matrix.module }}" in
+            app) DIR="app/build/outputs/apk" ;;
+            tv) DIR="tv/build/outputs/apk" ;;
+            wearos) DIR="wearos/build/outputs/apk" ;;
+          esac
+          if [ -d "$DIR" ]; then
+            find "$DIR" -maxdepth 5 -type f -name "*.apk" -print -exec ls -lh {} \;
+          else
+            echo "::warning::$DIR 不存在"
+          fi
 
-      - name: Collect artifact
+      - name: Collect artifacts
         run: |
           BUILD_TYPE="${{ inputs.build_type }}"
-          ABI="${{ matrix.abi }}"
+          MOD="${{ matrix.module }}"
+          case "$MOD" in
+            app) DIR="app/build/outputs/apk/opensource/${BUILD_TYPE}" ;;
+            tv) DIR="tv/build/outputs/apk/opensource/${BUILD_TYPE}" ;;
+            wearos) DIR="wearos/build/outputs/apk/${BUILD_TYPE}" ;;
+          esac
           mkdir -p release_artifacts
-          if [ "$ABI" = "universal" ]; then
-            SRC=$(find app/build/outputs/apk/opensource -type f -name "*universal*.apk" | head -n1)
-          else
-            SRC=$(find app/build/outputs/apk/opensource -type f -name "*.apk" -not -name "*universal*" | head -n1)
-          fi
-          if [ -z "$SRC" ] || [ ! -f "$SRC" ]; then
-            echo "::error::未找到 $ABI 的 APK，实际产物："
-            find app/build/outputs/apk -type f -name "*.apk"
+          if [ ! -d "$DIR" ]; then
+            echo "::error::输出目录不存在: $DIR"
             exit 1
           fi
-          DST="release_artifacts/app-${ABI}-opensource-${BUILD_TYPE}.apk"
-          cp "$SRC" "$DST"
-          echo "Collected: $SRC -> $DST"
+          COUNT=0
+          while IFS= read -r -d '' apk; do
+            cp "$apk" "release_artifacts/"
+            echo "Collected: $apk"
+            COUNT=$((COUNT + 1))
+          done < <(find "$DIR" -maxdepth 2 -type f -name "*.apk" -print0)
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::error::未找到 $MOD 的 APK，实际产物："
+            find "$DIR" -type f -name "*.apk" || true
+            exit 1
+          fi
+          ls -la release_artifacts/
 
       - name: Verify APK signature
         run: |
-          APK=$(find release_artifacts -type f -name "*.apk" | head -n1)
-          echo "APK: $APK"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n1)
-          "$APKSIGNER" verify --print-certs "$APK"
+          for apk in release_artifacts/*.apk; do
+            echo "APK: $apk"
+            "$APKSIGNER" verify --print-certs "$apk"
+          done
 
-      - name: Upload ${{ matrix.abi }} APK
+      - name: Upload ${{ matrix.module }} APK
         uses: actions/upload-artifact@v5
         with:
-          name: app-release-apk-${{ matrix.abi }}
+          name: ${{ matrix.module }}-release-apk
           path: release_artifacts/*.apk
           if-no-files-found: error
           retention-days: 30
@@ -193,7 +247,7 @@ jobs:
       - name: Download all APKs
         uses: actions/download-artifact@v5
         with:
-          pattern: app-release-apk-*
+          pattern: '*-release-apk'
           merge-multiple: true
           path: release_artifacts
 
