@@ -4,6 +4,7 @@ package app.pwhs.universalinstaller.privileged;
 
 import android.content.ComponentName;
 import android.os.Bundle;
+import android.os.IBinder;
 
 interface IPrivilegedService {
     /**
@@ -30,4 +31,11 @@ interface IPrivilegedService {
      * `iconSizePx` is the square edge the icon is rasterised to before PNG compression.
      */
     Bundle readArchiveMeta(String path, int iconSizePx);
+
+    /**
+     * Return the Binder of the root process' FileSystemManager (libsu nio module).
+     * The app process wraps it with FileSystemManager.getRemote(binder) to perform
+     * remote root file I/O (e.g. streaming an APK for SHA-256 without any local copy).
+     */
+    IBinder getFileSystemService();
 }
