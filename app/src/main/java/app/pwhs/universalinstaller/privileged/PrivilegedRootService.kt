@@ -14,24 +14,15 @@ import android.os.IBinder
 import android.os.ServiceManager
 import app.pwhs.universalinstaller.util.DefaultInstallerLogic
 import com.topjohnwu.superuser.ipc.RootService
+import com.topjohnwu.superuser.nio.FileSystemManager
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 
-/**
- * libsu-spawned process running as UID 0. We hand back a Binder implementing
- * [IPrivilegedService]; calls into it execute with root authority, which is the only way
- * to reach hidden `IPackageManager.addPreferredActivity` & friends — those reject shell
- * UID 2000 and certainly reject the app's own UID.
- *
- * It also parses root-only APK archives in place ([readArchiveMeta]): PackageParser reads
- * the file with this process' UID 0 credentials, so nothing has to be staged into the app
- * cache first.
- */
 class PrivilegedRootService : RootService() {
 
     override fun onBind(intent: Intent): IBinder {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             org.lsposed.hiddenapibypass.HiddenApiBypass.addHiddenApiExemptions(
                 "Landroid/content/pm/IPackageManager",
                 "Landroid/os/ServiceManager",
@@ -43,9 +34,13 @@ class PrivilegedRootService : RootService() {
     }
 
     private inner class ServiceBinder : IPrivilegedService.Stub() {
+
+        /** 新增：将 root 进程的文件系统服务暴露给客户端 */
+        override fun getFileSystemService(): IBinder {
+            return FileSystemManager.getService()
+        }
+
         override fun setDefaultInstaller(component: ComponentName, lock: Boolean) {
-            // ServiceManager.getService runs in this root process so the returned binder is
-            // not wrapped — direct calls land at PackageManagerService with caller UID = 0.
             val pmBinder = ServiceManager.getService("package")
                 ?: error("system_service 'package' returned null in root process")
             val iPm = IPackageManager.Stub.asInterface(pmBinder)
@@ -75,9 +70,9 @@ class PrivilegedRootService : RootService() {
 
             val pm = packageManager
             val flags = PackageManager.GET_META_DATA or
-                PackageManager.GET_PERMISSIONS or
-                PackageManager.GET_CONFIGURATIONS or
-                archiveFlag
+                    PackageManager.GET_PERMISSIONS or
+                    PackageManager.GET_CONFIGURATIONS or
+                    archiveFlag
             val archive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageArchiveInfo(path, PackageManager.PackageInfoFlags.of(flags.toLong()))
             } else {
@@ -103,8 +98,6 @@ class PrivilegedRootService : RootService() {
             out.putLong("sizeBytes", File(path).length())
             out.putString("certSha256", certSha256Of(archive))
 
-            // loadIcon resolves resources straight out of this archive; sourceDir must point
-            // at the real file for ResourcesManager to open it (root can).
             appInfo.sourceDir = path
             appInfo.publicSourceDir = path
             val icon = runCatching {
@@ -148,7 +141,6 @@ class PrivilegedRootService : RootService() {
         return bitmap
     }
 
-    /** Keep well under the ~1 MB binder transaction limit. */
     private fun Bitmap.toPngBytes(maxBytes: Int = 256 * 1024): ByteArray? {
         val out = ByteArrayOutputStream()
         compress(Bitmap.CompressFormat.PNG, 100, out)
