@@ -1,279 +1,553 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import java.util.Properties
+package app.pwhs.universalinstaller.util
 
-plugins {
-    alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.kotlin.ksp)
-    alias(libs.plugins.kotlinx.serialization)
-    id("kotlin-parcelize")
-}
+import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.ContentResolver
+import android.net.Uri
+import android.os.Build
+import com.topjohnwu.superuser.Shell
+import com.topjohnwu.superuser.io.SuFile
+import com.topjohnwu.superuser.io.SuFileInputStream
+import timber.log.Timber
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.InputStream
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import java.util.jar.JarFile
+import java.util.zip.ZipFile
 
-// Firebase (Analytics + Crashlytics) ships in the `play` flavor only. Its config file carries
-// our Firebase project's keys, so it is deliberately untracked — see docs/FIREBASE.md. Without
-// it the `play` variants are switched off entirely and the Firebase plugins are never applied,
-// which is what keeps a fresh open-source checkout building exactly as it did before.
-val firebaseConfig = file("src/play/google-services.json")
-val hasFirebaseConfig = firebaseConfig.exists()
+object SignatureCheck {
+    val archiveFlag: Int
+        @Suppress("DEPRECATION")
+        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        }
 
-// The module root is also on the plugin's search path, and a file there applies to *every*
-// flavor — the `opensource` APK silently gains the Firebase app id and API key as string
-// resources. Android Studio's Firebase assistant puts one here given half a chance, and it is
-// gitignored, so nothing else would ever tell us. Fail loudly instead.
-val strayFirebaseConfig = file("google-services.json")
-require(!strayFirebaseConfig.exists()) {
-    "$strayFirebaseConfig applies to every flavor, including the open-source build. " +
-        "Move it to $firebaseConfig — that is the only location the `play` flavor reads."
-}
-
-if (hasFirebaseConfig) {
-    apply(plugin = "com.google.gms.google-services")
-    apply(plugin = "com.google.firebase.crashlytics")
-
-    extensions.findByName("googleServices")?.let { ext ->
-        try {
-            val strategyClass = Class.forName("com.google.gms.googleservices.GoogleServicesPlugin\$MissingGoogleServicesStrategy")
-            val ignoreStrategy = strategyClass.enumConstants?.firstOrNull { (it as Enum<*>).name == "IGNORE" }
-            if (ignoreStrategy != null) {
-                ext.javaClass.getMethod("setMissingGoogleServicesStrategy", strategyClass)
-                    .invoke(ext, ignoreStrategy)
+    fun isMismatch(context: Context, packageName: String, archive: PackageInfo?): Boolean? {
+        if (packageName.isBlank() || archive == null) return null
+        val pm = context.packageManager
+        if (!isInstalled(pm, packageName)) return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val signers = archive.signingInfo?.apkContentsSigners
+                if (signers.isNullOrEmpty()) return null
+                val accepted = signers.any { signature ->
+                    pm.hasSigningCertificate(
+                        packageName,
+                        signature.toByteArray(),
+                        PackageManager.CERT_INPUT_RAW_X509,
+                    )
+                }
+                !accepted
+            } else {
+                @Suppress("DEPRECATION")
+                val archiveSigs = archive.signatures?.map { it.toCharsString() }?.toSet()
+                @Suppress("DEPRECATION")
+                val installedSigs = pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+                    .signatures?.map { it.toCharsString() }?.toSet()
+                if (archiveSigs.isNullOrEmpty() || installedSigs.isNullOrEmpty()) return null
+                archiveSigs != installedSigs
             }
-        } catch (_: Throwable) {}
-    }
-}
-
-android {
-    namespace = "app.pwhs.universalinstaller"
-    compileSdk {
-        version = release(libs.versions.compileSdk.get().toInt()) {
-            minorApiLevel = 0
+        } catch (e: Exception) {
+            Timber.w(e, "Could not compare signatures for $packageName")
+            null
         }
     }
 
-    defaultConfig {
-        applicationId = "app.universalinstaller"
-        minSdk = libs.versions.minSdk.get().toInt()
-        targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 51
-        versionName = "2.1.0"
+    fun isInstalled(context: Context, packageName: String): Boolean =
+        packageName.isNotBlank() && isInstalled(context.packageManager, packageName)
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        // 固定产出 universal APK：一次性包含所有受支持的 ABI，不再按 -PabiFilter 切换。
-        // 即使 CI 仍传 -PabiFilter=all，也会被这里的 abiFilters 覆盖，结果始终是同一个全架构包。
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+    fun extractCertSha256(archive: PackageInfo?): String {
+        return try {
+            val signers = if (Build.VERSION_CODES.P <= Build.VERSION.SDK_INT) {
+                archive?.signingInfo?.apkContentsSigners
+            } else {
+                @Suppress("DEPRECATION")
+                archive?.signatures
+            }
+            val rawCert = signers?.firstOrNull()?.toByteArray() ?: return ""
+            sha256Hex(rawCert)
+        } catch (e: Exception) {
+            Timber.w(e, "Could not extract cert SHA-256")
+            ""
         }
     }
 
-    // 不再按 ABI 拆分 APK：关闭 splits，只产出一个包含全部 ABI 的 universal 包。
-    // 若以后想恢复“单架构 + universal”双产物，把 isEnable 改回 true 并保留 include/isUniversalApk。
-    splits {
-        abi {
-            isEnable = false
+    /**
+     * 证书SHA256：受限目录场景优先【零副本】——root 精确区间读取 APK Signing Block
+     * 解析 v2 证书；仅 v1 / getPackageArchiveInfo 这类只能吃 File 的兜底路径才做
+     * 一份用后即删的临时副本。整文件 SHA-256 主路径完全不走这里。
+     */
+    fun extractCertSha256FromApkFile(context: Context, apkFile: File): String {
+        if (apkFile.canRead()) {
+            return extractCertSha256FromLocalFile(context, apkFile)
         }
-    }
 
-    // Load signing config from key.properties (CI/CD)
-    val keyPropertiesFile = rootProject.file("key.properties")
-    val useReleaseKeystore = keyPropertiesFile.exists()
+        if (Shell.rootAccess()) {
+            val fromBlockRoot = runCatching {
+                certSha256FromApkSigningBlockRoot(apkFile.absolutePath)
+            }.getOrDefault("")
+            if (fromBlockRoot.isNotBlank()) return fromBlockRoot
 
-    if (useReleaseKeystore) {
-        val keyProperties = Properties().apply {
-            load(keyPropertiesFile.inputStream())
-        }
-        signingConfigs {
-            create("release") {
-                storeFile = rootProject.file(keyProperties["storeFile"] as String)
-                storePassword = keyProperties["storePassword"] as String
-                keyAlias = keyProperties["keyAlias"] as String
-                keyPassword = keyProperties["keyPassword"] as String
+            val temp = copyApkToCacheForParsing(context, apkFile.absolutePath) ?: return ""
+            return try {
+                extractCertSha256FromLocalFile(context, temp)
+            } finally {
+                runCatching { if (temp.exists()) temp.delete() }
             }
         }
+
+        return ""
     }
 
-    buildTypes {
-        release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-            if (useReleaseKeystore) {
-                signingConfig = signingConfigs.getByName("release")
+    /** 本地可读文件的证书提取：PM → v2 → v1(Jar) → v1(META-INF) */
+    private fun extractCertSha256FromLocalFile(context: Context, file: File): String {
+        if (!file.exists() || !file.canRead()) return ""
+        val fromPm = runCatching {
+            val pm = context.packageManager
+            val flags = (PackageManager.GET_META_DATA or archiveFlag).toLong()
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(
+                    file.absolutePath,
+                    PackageManager.PackageInfoFlags.of(flags),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(file.absolutePath, flags.toInt())
+            }
+            extractCertSha256(info)
+        }.getOrDefault("")
+        if (fromPm.isNotBlank()) return fromPm
+
+        val fromBlock = runCatching { certSha256FromApkSigningBlock(file) }.getOrDefault("")
+        if (fromBlock.isNotBlank()) return fromBlock
+
+        val fromJar = runCatching { certSha256FromJar(file) }.getOrDefault("")
+        if (fromJar.isNotBlank()) return fromJar
+
+        return runCatching { certSha256FromMetaInf(file) }.getOrDefault("")
+    }
+
+    /**
+     * 仅用于证书解析：root shell 把受限路径 APK 复制到 cache，返回该文件；失败返回 null。
+     * 调用方负责用后删除。SHA-256 计算不走这里（那条路径是零副本的）。
+     */
+    private fun copyApkToCacheForParsing(context: Context, originalPath: String): File? {
+        val dest = File(
+            context.cacheDir,
+            "sigcheck_cert_${originalPath.hashCode().toUInt()}_${Thread.currentThread().id}.apk"
+        )
+        dest.parentFile?.mkdirs()
+        val src = shQuote(originalPath)
+        val dst = shQuote(dest.absolutePath)
+        // 修正：不再依赖 Shell.cmd(...).exec() 在管道/多命令下的返回类型，
+        // 拆成两条独立同步命令，逐条检查 Shell.Result。
+        val cpResult = Shell.cmd("cp $src $dst").exec()
+        if (!cpResult.isSuccess) {
+            Timber.w("SignatureCheck copyApkToCacheForParsing cp failed: ${(cpResult.out + cpResult.err).joinToString("\n")}")
+            runCatching { if (dest.exists()) dest.delete() }
+            return null
+        }
+        val chmodResult = Shell.cmd("chmod 644 $dst").exec()
+        if (!chmodResult.isSuccess) {
+            Timber.w("SignatureCheck copyApkToCacheForParsing chmod failed: ${(chmodResult.out + chmodResult.err).joinToString("\n")}")
+            runCatching { if (dest.exists()) dest.delete() }
+            return null
+        }
+        if (dest.exists() && dest.length() > 0L) return dest
+        runCatching { if (dest.exists()) dest.delete() }
+        return null
+    }
+
+    // ---------------- v2 证书：root 精确区间读取（零副本） ----------------
+
+    private fun fileSizeRootShell(path: String): Long? {
+        if (!Shell.rootAccess()) return null
+        return runCatching {
+            val res = Shell.cmd("stat -c %s ${shQuote(path)}").exec()
+            if (!res.isSuccess) return null
+            res.out.firstOrNull()?.trim()?.toLongOrNull()
+        }.getOrNull()
+    }
+
+    /**
+     * 读取 [offset, offset + length) 的原始字节；不落盘、不整文件传输。
+     * 修正：用 dd 单独完成精确区间读取，不再把 tail | head 管道塞进 Shell.cmd，
+     * 避免管道命令导致 .exec() 返回类型不符合预期。
+     */
+    private fun readRangeRootShell(path: String, offset: Long, length: Int): ByteArray? {
+        if (!Shell.rootAccess() || offset < 0L || length <= 0) return null
+        val cmd = "dd if=${shQuote(path)} bs=1 skip=$offset count=$length 2>/dev/null"
+        return runCatching {
+            val bos = ByteArrayOutputStream()
+            Shell.cmd(cmd).to(bos).exec()
+            bos.toByteArray().takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
+    /** 受限目录下零副本解析 v2 证书；不生成任何磁盘副本 */
+    private fun certSha256FromApkSigningBlockRoot(path: String): String {
+        val size = fileSizeRootShell(path) ?: return ""
+        if (size < 32L) return ""
+
+        val tailLen = minOf(size, 0xFFFFL + 22L).toInt()
+        val tail = readRangeRootShell(path, size - tailLen, tailLen) ?: return ""
+        val cdOffset = findEocdCdOffset(tail) ?: return ""
+        if (cdOffset < 32L || cdOffset > size) return ""
+
+        val trailer = readRangeRootShell(path, cdOffset - 24L, 24) ?: return ""
+        if (trailer.size < 24) return ""
+        val tb = ByteBuffer.wrap(trailer).order(ByteOrder.LITTLE_ENDIAN)
+        val sizeOfBlock = tb.long
+        if (sizeOfBlock < 32L || sizeOfBlock > size) return ""
+        val magic = ByteArray(16)
+        tb.get(magic)
+        if (!magic.contentEquals(apkSigMagic)) return ""
+
+        val blockStart = cdOffset - sizeOfBlock - 8L
+        if (blockStart < 0L) return ""
+        val total = sizeOfBlock + 8L
+        if (total > Int.MAX_VALUE || total > MAX_PAIRS_BYTES + 32L) return ""
+        val block = readRangeRootShell(path, blockStart, total.toInt()) ?: return ""
+        if (block.size.toLong() < total) return ""
+
+        val bb = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN)
+        if (bb.long != sizeOfBlock) return ""
+        val pairsLength = (sizeOfBlock - 24L).toInt()
+        if (pairsLength <= 0 || pairsLength > MAX_PAIRS_BYTES) return ""
+        if (bb.remaining() < pairsLength) return ""
+        val pairs = ByteArray(pairsLength)
+        bb.get(pairs)
+        return parseSigningBlockPairs(pairs)
+    }
+
+    private fun findEocdCdOffset(buf: ByteArray): Long? {
+        var i = buf.size - 22
+        while (i >= 0) {
+            if (buf[i] == 0x50.toByte() && buf[i + 1] == 0x4b.toByte() &&
+                buf[i + 2] == 0x05.toByte() && buf[i + 3] == 0x06.toByte()
+            ) {
+                val p = i + 16
+                if (p + 4 <= buf.size) {
+                    return (buf[p].toLong() and 0xff) or
+                            ((buf[p + 1].toLong() and 0xff) shl 8) or
+                            ((buf[p + 2].toLong() and 0xff) shl 16) or
+                            ((buf[p + 3].toLong() and 0xff) shl 24)
+                }
+            }
+            i--
+        }
+        return null
+    }
+
+    private fun certSha256FromJar(apkFile: File): String {
+        JarFile(apkFile, true).use { jar ->
+            val entries = jar.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (entry.isDirectory) continue
+                jar.getInputStream(entry).use { input ->
+                    val buf = ByteArray(8192)
+                    while (input.read(buf) != -1) {
+                    }
+                }
+                val certs = entry.certificates ?: continue
+                if (certs.isEmpty()) continue
+                return sha256Hex(certs[0].encoded)
             }
         }
+        return ""
     }
 
-    // Both flavors ship the same installer backends — libsu for Root alongside Shizuku and the
-    // default system installer. The dimension exists purely to keep Google's proprietary
-    // Analytics/Crashlytics libraries out of the build we publish as open source. (An earlier
-    // store/full split over libsu was removed for unrelated reasons; this is not that split.)
-    flavorDimensions += "distribution"
-    productFlavors {
-        // What `assembleDebug` / `assembleRelease` and the IDE pick by default, and the build
-        // the GitHub release APK comes from. No Firebase, no Google Play Services.
-        create("opensource") {
-            dimension = "distribution"
-            isDefault = true
-        }
-        // The Play Store build: same app plus Firebase Analytics and Crashlytics.
-        create("play") {
-            dimension = "distribution"
-        }
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
-    }
-
-    buildFeatures {
-        compose = true
-        buildConfig = true
-        aidl = true
-    }
-
-    dependenciesInfo {
-        includeInApk = false
-        includeInBundle = false
-    }
-
-    packaging {
-        jniLibs {
-            keepDebugSymbols.add("**/*.so")
+    private fun certSha256FromMetaInf(apkFile: File): String {
+        ZipFile(apkFile).use { zip ->
+            val certEntry = zip.entries().asSequence().firstOrNull { e ->
+                val n = e.name
+                n.startsWith("META-INF/", ignoreCase = true) &&
+                        (
+                                n.endsWith(".RSA", ignoreCase = true) ||
+                                        n.endsWith(".DSA", ignoreCase = true) ||
+                                        n.endsWith(".EC", ignoreCase = true)
+                                )
+            } ?: return ""
+            val bytes = zip.getInputStream(certEntry).use { it.readBytes() }
+            val factory = CertificateFactory.getInstance("X.509")
+            val certs = factory.generateCertificates(ByteArrayInputStream(bytes))
+            val cert = certs.filterIsInstance<X509Certificate>().firstOrNull() ?: return ""
+            return sha256Hex(cert.encoded)
         }
     }
 
-    testOptions {
-        unitTests.isReturnDefaultValues = true
+    private const val EOCD_SIG = 0x06054b50
+    private const val V2_BLOCK_ID = 0x7109871a
+    private const val MAX_PAIRS_BYTES = 64 * 1024 * 1024
+    private val apkSigMagic = "APK Sig Block 42".toByteArray(Charsets.UTF_8)
+
+    private fun certSha256FromApkSigningBlock(apk: File): String {
+        RandomAccessFile(apk, "r").use { raf ->
+            val cdOffset = findCentralDirectoryOffset(raf) ?: return ""
+            if (cdOffset < 32L) return ""
+
+            raf.seek(cdOffset - 16L)
+            val magic = ByteArray(16)
+            raf.readFully(magic)
+            if (!magic.contentEquals(apkSigMagic)) return ""
+
+            raf.seek(cdOffset - 24L)
+            val sizeOfBlock = readUInt64LE(raf)
+            if (sizeOfBlock < 32L || sizeOfBlock > apk.length()) return ""
+
+            val blockStart = cdOffset - sizeOfBlock - 8L
+            if (blockStart < 0L) return ""
+            raf.seek(blockStart)
+            if (readUInt64LE(raf) != sizeOfBlock) return ""
+
+            val pairsLength = (sizeOfBlock - 24L).toInt()
+            if (pairsLength <= 0 || pairsLength > MAX_PAIRS_BYTES) return ""
+            val pairs = ByteArray(pairsLength)
+            raf.readFully(pairs)
+            return parseSigningBlockPairs(pairs)
+        }
     }
-}
 
-kotlin {
-    compilerOptions {
-        jvmTarget = JvmTarget.JVM_11
-        freeCompilerArgs = listOf("-XXLanguage:+PropertyParamAnnotationDefaultTargetMode")
+    private fun parseSigningBlockPairs(pairs: ByteArray): String {
+        val buf = ByteBuffer.wrap(pairs).order(ByteOrder.LITTLE_ENDIAN)
+        while (buf.remaining() >= 12) {
+            val pairLength = buf.long
+            if (pairLength < 4L || pairLength > buf.remaining()) break
+            val id = buf.int
+            val valueLength = (pairLength - 4L).toInt()
+            if (valueLength < 0 || valueLength > buf.remaining()) break
+            val value = ByteArray(valueLength)
+            buf.get(value)
+            if (id == V2_BLOCK_ID) {
+                val cert = firstCertificateFromV2Value(value) ?: continue
+                return sha256Hex(cert)
+            }
+        }
+        return ""
     }
-}
 
-// The Crashlytics plugin attaches to the project, not to a flavor, so it injects its
-// mapping_file_id and version_control_info string resources into *every* variant — opensource
-// included. Two extra resources shift every resource ID, which moves resources.arsc, the binary
-// manifest, all of res/, and classes.dex through inlined R constants.
-//
-// F-Droid rebuilds the opensource APK from a checkout that has no google-services.json and
-// requires a byte-for-byte match against the one we publish. Disabling these tasks makes the
-// artifact identical either way, so it no longer matters whether the config happens to be
-// present — on CI, or on the machine of whoever builds a release by hand.
-if (hasFirebaseConfig) {
-    tasks.matching {
-        (it.name.startsWith("injectCrashlytics") || it.name.startsWith("uploadCrashlyticsMappingFile")) &&
-            it.name.contains("Opensource")
-    }.configureEach {
-        enabled = false
+    private fun firstCertificateFromV2Value(block: ByteArray): ByteArray? {
+        val buf = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN)
+        if (buf.remaining() < 4) return null
+        val signersLength = buf.int
+        if (signersLength <= 0 || signersLength > buf.remaining()) return null
+
+        if (buf.remaining() < 4) return null
+        val signerLength = buf.int
+        if (signerLength <= 0 || signerLength > buf.remaining()) return null
+
+        if (buf.remaining() < 4) return null
+        val signedDataLength = buf.int
+        if (signedDataLength <= 0 || signedDataLength > buf.remaining()) return null
+        val signedData = ByteArray(signedDataLength)
+        buf.get(signedData)
+        return firstCertificateFromSignedData(signedData)
     }
-}
 
-androidComponents {
-    // Drop the `play` variants when there is no google-services.json to build them against.
-    // A contributor cloning the repo then sees exactly the task list they saw before this
-    // dimension existed, and `assemblePlayRelease` fails with "task not found" rather than
-    // producing a Play build with Firebase silently missing.
-    beforeVariants(selector().withFlavor("distribution" to "play")) { variant ->
-        variant.enable = hasFirebaseConfig
+    private fun firstCertificateFromSignedData(signedData: ByteArray): ByteArray? {
+        val buf = ByteBuffer.wrap(signedData).order(ByteOrder.LITTLE_ENDIAN)
+        if (buf.remaining() < 4) return null
+        val digestsLength = buf.int
+        if (digestsLength < 0 || digestsLength > buf.remaining()) return null
+        buf.position(buf.position() + digestsLength)
+
+        if (buf.remaining() < 4) return null
+        val certsLength = buf.int
+        if (certsLength <= 0 || certsLength > buf.remaining()) return null
+        if (buf.remaining() < 4) return null
+        val certLength = buf.int
+        if (certLength <= 0 || certLength > buf.remaining()) return null
+        val cert = ByteArray(certLength)
+        buf.get(cert)
+        if (cert.isEmpty() || cert[0] != 0x30.toByte()) return null
+        return cert
     }
-}
 
-dependencies {
-    implementation(project(":core"))
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(libs.androidx.activity.compose)
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.ui)
-    implementation(libs.androidx.ui.graphics)
-    implementation(libs.androidx.ui.tooling.preview)
-    implementation(libs.androidx.material3)
-    implementation(libs.androidx.material.icons.extended)
-    implementation(libs.androidx.datastore.preferences)
-    implementation(libs.androidx.documentfile)
-    implementation(libs.androidx.biometric)
-    implementation(libs.androidx.browser)
-    implementation(libs.androidx.work.runtime)
-    implementation(libs.androidx.core.splashscreen)
-    implementation(libs.coil.compose)
-    implementation(libs.coil.network.okhttp)
-    implementation(libs.room.runtime)
-    implementation(libs.room.ktx)
-    ksp(libs.room.compiler)
-    implementation(libs.androidx.appfunctions)
-    ksp(libs.androidx.appfunctions.compiler)
-    testImplementation(libs.junit)
-    testImplementation("org.json:json:20240303")
-    androidTestImplementation(libs.androidx.espresso.core)
-    androidTestImplementation(platform(libs.androidx.compose.bom))
-    androidTestImplementation(libs.androidx.ui.test.junit4)
-    debugImplementation(libs.androidx.ui.tooling)
-    debugImplementation(libs.androidx.ui.test.manifest)
+    private fun findCentralDirectoryOffset(raf: RandomAccessFile): Long? {
+        val length = raf.length()
+        val searchStart = (length - 22L - 0xFFFFL).coerceAtLeast(0L)
+        var pos = length - 22L
+        while (pos >= searchStart) {
+            raf.seek(pos)
+            if (readUInt32LE(raf) == EOCD_SIG) {
+                raf.seek(pos + 16L)
+                return readUInt32LE(raf).toLong() and 0xffffffffL
+            }
+            pos--
+        }
+        return null
+    }
 
-    implementation(libs.bundles.ackpine)
-    // Kept out of the shared ackpine bundle: :tv consumes that bundle too, and these declare
-    // minSdk 26 against the modules' minSdk 24. Only the phone app offers Dhizuku.
-    implementation(libs.ackpine.dhizuku)
-    implementation(libs.ackpine.dhizuku.ktx)
-    implementation(libs.dhizuku.api)
-    implementation(project.dependencies.platform(libs.koin.bom))
-    implementation(libs.koin.core)
-    implementation(libs.koin.android)
-    implementation(libs.koin.compose)
+    private fun readUInt32LE(raf: RandomAccessFile): Int {
+        val b0 = raf.read() and 0xff
+        val b1 = raf.read() and 0xff
+        val b2 = raf.read() and 0xff
+        val b3 = raf.read() and 0xff
+        return b0 or (b1 shl 8) or (b2 shl 16) or (b3 shl 24)
+    }
 
+    private fun readUInt64LE(raf: RandomAccessFile): Long {
+        val lo = readUInt32LE(raf).toLong() and 0xffffffffL
+        val hi = readUInt32LE(raf).toLong() and 0xffffffffL
+        return lo or (hi shl 32)
+    }
 
-    implementation(libs.bottom.sheet)
+    private fun sha256Hex(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString("") { b -> "%02x".format(b) }
+    }
 
-    implementation(libs.timber)
-    compileOnly(libs.rikka.stub)
-    implementation(libs.hiddenapibypass)
-    implementation(libs.kotlinx.serialization.json)
+    private fun isInstalled(pm: PackageManager, packageName: String): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(packageName, 0)
+        }
+        true
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
 
-    implementation(libs.ktor.client.core)
-    implementation(libs.ktor.client.cio)
-    implementation(libs.ktor.client.logging)
+    // ---------------- 完整文件 SHA-256：零副本读流方案 ----------------
 
-    implementation(libs.shizuku.api)
-    implementation(libs.shizuku.provider)
-    implementation(libs.porter.shizuku.bridge)
+    fun calcWholeFileSha256(context: Context, uri: Uri): String? {
+        if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
+            val t0 = System.currentTimeMillis()
+            val hash = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { digestStream(it) }
+            }.onFailure { Timber.w(it, "calcWholeFileSha256 resolver open failed uri=$uri") }
+                .getOrNull()
+            if (!hash.isNullOrBlank()) {
+                Timber.d("calcWholeFileSha256 hit=strategy1_content cost=${System.currentTimeMillis() - t0}ms uri=$uri")
+                return hash
+            }
+            Timber.d("calcWholeFileSha256 miss=strategy1_content cost=${System.currentTimeMillis() - t0}ms uri=$uri")
+        }
 
-    implementation(libs.bundles.ackpine.libsu)
-    implementation(libs.libsu.core)
-    implementation(libs.libsu.service)
-    implementation(libs.libsu.io)
+        val path = when (uri.scheme) {
+            "file" -> uri.path
+            ContentResolver.SCHEME_CONTENT -> resolveRealPathFromUri(context, uri)
+            else -> null
+        }
+        if (path != null) {
+            val file = File(path)
+            if (file.canRead()) {
+                val t0 = System.currentTimeMillis()
+                val hash = runCatching { digestStream(FileInputStream(file)) }
+                    .onFailure { Timber.w(it, "calcWholeFileSha256 normal read failed path=$path") }
+                    .getOrNull()
+                if (!hash.isNullOrBlank()) {
+                    Timber.d("calcWholeFileSha256 hit=strategy2a_normal cost=${System.currentTimeMillis() - t0}ms path=$path")
+                    return hash
+                }
+            }
+            if (Shell.rootAccess()) {
+                val t0 = System.currentTimeMillis()
+                val shellHash = calcFileSha256RootShell(path)
+                if (!shellHash.isNullOrBlank()) {
+                    Timber.d("calcWholeFileSha256 hit=strategy2b_root_shell cost=${System.currentTimeMillis() - t0}ms path=$path")
+                    return shellHash
+                }
+                Timber.d("calcWholeFileSha256 miss=strategy2b_root_shell cost=${System.currentTimeMillis() - t0}ms path=$path")
 
-    // App Updater module — opensource flavor only. Keeps Google Play build free of self-updating code.
-    "opensourceImplementation"(project(":updater"))
+                // 修正：SuFileInputStream 构造函数在 libsu 6.0.0 已移除，
+                // 必须改用静态 open() 方法；它返回 InputStream，直接可用于 digestStream。
+                val t1 = System.currentTimeMillis()
+                val pipeHash = runCatching {
+                    SuFileInputStream.open(SuFile(path)).use { digestStream(it) }
+                }.onFailure { Timber.w(it, "calcWholeFileSha256 su pipe failed path=$path") }
+                    .getOrNull()
+                if (!pipeHash.isNullOrBlank()) {
+                    Timber.d("calcWholeFileSha256 hit=strategy2c_su_pipe cost=${System.currentTimeMillis() - t1}ms path=$path")
+                    return pipeHash
+                }
+                Timber.d("calcWholeFileSha256 miss=strategy2c_su_pipe cost=${System.currentTimeMillis() - t1}ms path=$path")
+            }
+        }
 
-    // Firebase, `play` flavor only. Quoted configuration names because type-safe accessors for
-    // flavor configurations aren't generated for the script that declares the flavor.
-    "playImplementation"(platform(libs.firebase.bom))
-    "playImplementation"(libs.firebase.analytics)
-    "playImplementation"(libs.firebase.crashlytics)
-    "playImplementation"(libs.firebase.config)
+        return null
+    }
 
-    // Play In-App Review, `play` flavor only for the same reason as Firebase: it is a closed
-    // Play Services library, and `opensource` ships none. See docs/REVIEW.md.
-    "playImplementation"(libs.play.review.ktx)
-    "playImplementation"(libs.play.billing)
+    private fun calcFileSha256RootShell(path: String): String? {
+        if (!Shell.rootAccess()) return null
+        for (candidate in buildPathCandidates(path)) {
+            val quoted = shQuote(candidate)
+            for (cmd in listOf(
+                "sha256sum $quoted",
+                "toybox sha256sum $quoted",
+                "busybox sha256sum $quoted",
+            )) {
+                val hash = runCatching {
+                    val res = Shell.cmd(cmd).exec()
+                    if (!res.isSuccess || res.out.isEmpty()) return@runCatching null
+                    extractHex64(res.out.first())
+                }.onFailure { Timber.w(it, "calcFileSha256RootShell failed cmd=$cmd") }.getOrNull()
+                if (!hash.isNullOrBlank()) return hash
+            }
+        }
+        return null
+    }
 
-    implementation(libs.nanohttpd)
-    implementation(libs.zxing.core)
-    // Open-source QR scanner (Apache-2.0) for "Send to TV" on F-Droid builds.
-    "opensourceImplementation"(libs.zxing.android.embedded)
+    private fun buildPathCandidates(path: String): List<String> {
+        val out = LinkedHashSet<String>()
+        out += path
+        val n = path.removeSuffix("/")
+        for ((prefix, replacement) in listOf(
+            "/storage/emulated/0" to "/mnt/pass_through/0/emulated/0",
+            "/sdcard" to "/mnt/pass_through/0/emulated/0",
+        )) {
+            if (n.startsWith(prefix)) out += replacement + n.removePrefix(prefix)
+        }
+        return out.toList()
+    }
 
-    // Google Code Scanner (ML Kit) for instant QR scanning without Camera permission (`play` only).
-    "playImplementation"(libs.play.services.code.scanner)
+    private fun extractHex64(line: String): String? {
+        val t = line.trim()
+        if (t.matches(Regex("[0-9a-fA-F]{64}"))) return t.lowercase()
+        return Regex("[0-9a-fA-F]{64}").find(t)?.value?.lowercase()
+    }
 
-    // Wear OS Data Layer client for sending APKs to paired watches (`play` flavor only).
-    // Proprietary Play Services library cannot be included in F-Droid `opensource` builds.
-    "playImplementation"(libs.play.services.wearable)
+    private fun resolveRealPathFromUri(context: Context, uri: Uri): String? {
+        if (uri.scheme == "file") return uri.path
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
+        runCatching {
+            context.contentResolver.query(uri, arrayOf("_data"), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndexOrThrow("_data")
+                    val p = c.getString(idx)
+                    if (!p.isNullOrBlank()) return p
+                }
+            }
+        }.onFailure { Timber.w(it, "resolveRealPathFromUri failed uri=$uri") }
+        return null
+    }
+
+    private fun digestStream(input: InputStream): String {
+        input.use {
+            val md = MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(8192)
+            var n = it.read(buf)
+            while (n >= 0) {
+                md.update(buf, 0, n)
+                n = it.read(buf)
+            }
+            return md.digest().joinToString("") { "%02x".format(it) }
+        }
+    }
+
+    private fun shQuote(value: String): String =
+        "'" + value.replace("'", "'\\''") + "'"
 }
