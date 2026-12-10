@@ -62,7 +62,7 @@ android {
         // 固定产出 universal APK：一次性包含所有受支持的 ABI，不再按 -PabiFilter 切换。
         // 即使 CI 仍传 -PabiFilter=all，也会被这里的 abiFilters 覆盖，结果始终是同一个全架构包。
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
         }
     }
 
