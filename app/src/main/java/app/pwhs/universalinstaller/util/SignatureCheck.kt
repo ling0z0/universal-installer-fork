@@ -385,17 +385,6 @@ object SignatureCheck {
                     return shellHash
                 }
                 Timber.d("calcWholeFileSha256 miss=strategy2b_root_shell cost=${System.currentTimeMillis() - t0}ms path=$path")
-                // 2c. 再退一步：SuFileInputStream root 管道流（同样不落盘）  ← 修正后
-                val t1 = System.currentTimeMillis()
-                val pipeHash = runCatching {
-                    SuFileInputStream.open(SuFile(path)).use { digestStream(it) }
-                }.onFailure { Timber.w(it, "calcWholeFileSha256 su pipe failed path=$path") }
-                .getOrNull()
-                if (!pipeHash.isNullOrBlank()) {
-                    Timber.d("calcWholeFileSha256 hit=strategy2c_su_pipe cost=${System.currentTimeMillis() - t1}ms path=$path")
-                    return pipeHash
-                }
-                Timber.d("calcWholeFileSha256 miss=strategy2c_su_pipe cost=${System.currentTimeMillis() - t1}ms path=$path")
             }
         }
         
