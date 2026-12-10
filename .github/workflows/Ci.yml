@@ -87,7 +87,7 @@ jobs:
           ls -la release_artifacts/
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: app-release-apk
           path: release_artifacts/app-release.apk
