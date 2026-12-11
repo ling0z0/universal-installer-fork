@@ -34,6 +34,7 @@ class InstallParseDelegate(
     private val obbDelegate: InstallObbDelegate,
     private val onProfileMatched: (String) -> Unit,
     private val onParseFailed: ((String) -> Unit)? = null,
+    private val contentAccessor: ApkContentAccessor? = null,   // 主 constructor 新增
 ) {
     constructor(
         application: Application,
@@ -43,6 +44,7 @@ class InstallParseDelegate(
         obbDelegate: InstallObbDelegate,
         onProfileMatched: (String) -> Unit,
         onParseFailed: ((String) -> Unit)? = null,
+        contentAccessor: ApkContentAccessor? = null,   // secondary 同步
     ) : this(
         application = application,
         scope = scope,
@@ -274,7 +276,8 @@ class InstallParseDelegate(
             if (InstallVirusTotalHelper.isDisabled(context, securityScannerOrchestrator)) {
                 // VirusTotal is off: still populate the SHA-256 (it is shown with a copy action
                 // in the APK info) but skip every VirusTotal lookup.
-                val sha256 = InstallVirusTotalHelper.computeSha256(context, originalUri)
+                val sha256 = contentAccessor?.sha256(context, originalUri)?.sha256
+                    ?: InstallVirusTotalHelper.computeSha256(context, originalUri)
                 if (sha256.isNotBlank() && isStillCurrent()) {
                     _pendingApkInfo.value = _pendingApkInfo.value?.copy(sha256 = sha256)
                 }
@@ -323,7 +326,7 @@ class InstallParseDelegate(
             val targetUri = splitUris?.firstOrNull { it.path?.contains("base", ignoreCase = true) == true }
                 ?: splitUris?.firstOrNull()
                 ?: uri
-            val detected = DexTrackerScanner.scanApk(context, targetUri)
+            val detected = DexTrackerScanner.scanApk(context, targetUri, contentAccessor)
             app.pwhs.universalinstaller.domain.stats.UserStatsTracker.recordTrackerScan(context, detected.size)
             withContext(Dispatchers.Main) {
                 updatePendingApkInfo {
