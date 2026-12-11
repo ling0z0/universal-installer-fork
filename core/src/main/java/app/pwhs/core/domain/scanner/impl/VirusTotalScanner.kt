@@ -30,8 +30,8 @@ import app.pwhs.core.util.ApkContentAccessor
 
 class VirusTotalScanner(
     private val service: VirusTotalService = VirusTotalService(),
-    private val keyManager: VirusTotalKeyManager = VirusTotalKeyManager,
-    private val connectionQuoteManager: ConnectionQuoteManager = ...,
+    private val keyManager: VirusTotalKeyManager = VirusTotalKeyManager.getInstance(),
+    private val connectionQuoteManager: ConnectionQuoteManager = ConnectionQuoteManager(),
     private val contentAccessor: ApkContentAccessor? = null,
 ) : ApkSecurityScanner {
 
