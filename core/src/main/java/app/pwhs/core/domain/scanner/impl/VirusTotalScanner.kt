@@ -30,6 +30,8 @@ import java.io.File
 class VirusTotalScanner(
     private val service: VirusTotalService = VirusTotalService(),
     private val keyManager: VirusTotalKeyManager = VirusTotalKeyManager,
+    private val connectionQuoteManager: ConnectionQuoteManager = ...,
+    private val contentAccessor: ApkContentAccessor? = null,
 ) : ApkSecurityScanner {
 
     override val providerId: ScannerProviderId = ScannerProviderId.VIRUSTOTAL
