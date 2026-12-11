@@ -17,6 +17,7 @@ import timber.log.Timber
 class SecurityScannerOrchestrator(
     private val scanners: Map<ScannerProviderId, ApkSecurityScanner>,
     private val preferencesDataSource: SecurityPreferencesDataSource? = null,
+    private val contentAccessor: ApkContentAccessor? = null,   // 新增，用于统一 hash
 ) {
     private val prefs: SecurityPreferencesDataSource = preferencesDataSource ?: DefaultSecurityPreferencesDataSource()
 
