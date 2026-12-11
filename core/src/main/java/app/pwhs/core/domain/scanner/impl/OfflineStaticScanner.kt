@@ -26,6 +26,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
+import app.pwhs.core.util.ApkContentAccessor
 
 class OfflineStaticScanner(
     private val customRulesStream: (() -> InputStream)? = null,
