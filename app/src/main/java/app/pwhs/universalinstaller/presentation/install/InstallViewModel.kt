@@ -52,6 +52,7 @@ import ru.solrudev.ackpine.uninstaller.PackageUninstaller
 import timber.log.Timber
 import java.io.File
 import java.util.UUID
+import app.pwhs.core.util.ApkContentAccessor
 
 class InstallViewModel(
     private val application: Application,
