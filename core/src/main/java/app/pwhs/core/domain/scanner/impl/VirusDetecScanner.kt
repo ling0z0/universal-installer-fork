@@ -34,6 +34,7 @@ import java.util.Locale
 
 class VirusDetecScanner(
     private val service: VirusDetecService = VirusDetecService(),
+    private val contentAccessor: ApkContentAccessor? = null,
 ) : ApkSecurityScanner {
 
     override val providerId: ScannerProviderId = ScannerProviderId.VIRUSDETEC
@@ -50,6 +51,9 @@ class VirusDetecScanner(
     companion object {
         const val MAX_FILE_SIZE_BYTES = 300L * 1024 * 1024 // 300 MB
     }
+
+) : ApkSecurityScanner
+
 
     override suspend fun isConfigured(context: Context): Boolean = true
 
