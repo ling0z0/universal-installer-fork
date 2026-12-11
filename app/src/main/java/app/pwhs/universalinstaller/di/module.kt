@@ -51,6 +51,7 @@ import ru.solrudev.ackpine.installer.PackageInstaller
 import ru.solrudev.ackpine.uninstaller.PackageUninstaller
 import timber.log.Timber
 import app.pwhs.core.util.ApkContentAccessor
+import app.pwhs.universalinstaller.util.LibsuApkContentAccessor
 
 val appModule = module {
     // Process-scoped coroutine scope for work that must outlive any single activity/VM —
@@ -116,9 +117,6 @@ val appModule = module {
         )
     }
     single { VirusTotalService(get()) }
-    single<app.pwhs.core.util.ApkContentAccessor> {
-    app.pwhs.universalinstaller.util.LibsuApkContentAccessor()
-}
     single { VirusDetecScanner(get<VirusDetecService>(), get()) }
     single { VirusTotalScanner(get<VirusTotalService>(), contentAccessor = get()) }
     single { OfflineStaticScanner(contentAccessor = get()) }   // ← 新增 accessor
@@ -167,5 +165,3 @@ val appModule = module {
     viewModelOf(::SecurityViewModel)
     viewModelOf(::StatsViewModel)
 }
-
-
