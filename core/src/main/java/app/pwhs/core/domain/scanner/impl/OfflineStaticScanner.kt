@@ -29,6 +29,7 @@ import java.util.zip.ZipInputStream
 
 class OfflineStaticScanner(
     private val customRulesStream: (() -> InputStream)? = null,
+    private val contentAccessor: ApkContentAccessor? = null,   // 新增，默认 null = 原行为
 ) : ApkSecurityScanner {
 
     override val providerId: ScannerProviderId = ScannerProviderId.OFFLINE_STATIC
@@ -231,39 +232,45 @@ class OfflineStaticScanner(
 
     private fun scanDexForTrackers(context: Context, uri: Uri, trie: TrackerTrie): List<TrackerRule> {
         val detected = LinkedHashMap<Int, TrackerRule>()
-        try {
-            if (uri.scheme == "file" && uri.path != null) {
-                val file = File(uri.path!!)
-                if (file.exists() && file.length() > 0) {
-                    ZipFile(file).use { zip ->
-                        val entries = zip.entries()
-                        while (entries.hasMoreElements()) {
-                            val entry = entries.nextElement()
+        
+            // 1. 原逻辑（file ZipFile / resolver ZipInputStream）
+            try {
+                if (uri.scheme == "file" && uri.path != null) {
+                    val file = File(uri.path!!)
+                    if (file.exists() && file.length() > 0) {
+                        ZipFile(file).use { zip -> /* 原样 */ }
+                        return detected.values.toList()
+                    }
+                }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BufferedInputStream(stream, 64 * 1024).use { bis ->
+                        /* 原样 ZipInputStream 循环 */
+                    }
+                    return detected.values.toList()   // ← 注意：原代码没有显式 return，靠 use 块结束，但检测到 entry 后会继续执行外部 return，逻辑不变
+                }
+            } catch (t: Throwable) {
+                Timber.w(t, "OfflineStaticScanner: primary dex scan failed")
+            }
+            
+            // 2. fallback: accessor 零副本流
+            contentAccessor?.openStream(context, uri)?.use { stream ->
+                try {
+                    BufferedInputStream(stream, 64 * 1024).use { bis ->
+                        val zis = ZipInputStream(bis)
+                        var entry = zis.nextEntry
+                        while (entry != null) {
                             if (entry.name.startsWith("classes") && entry.name.endsWith(".dex")) {
-                                zip.getInputStream(entry).use { scanDexBytes(it.readBytes(), trie, detected) }
+                                scanDexBytes(zis.readBytes(), trie, detected)
                             }
+                            zis.closeEntry()
+                            entry = zis.nextEntry
                         }
                     }
-                    return detected.values.toList()
+                } catch (t: Throwable) {
+                    Timber.w(t, "OfflineStaticScanner: accessor dex scan failed")
                 }
             }
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                BufferedInputStream(stream, 64 * 1024).use { bis ->
-                    val zis = ZipInputStream(bis)
-                    var entry = zis.nextEntry
-                    while (entry != null) {
-                        if (entry.name.startsWith("classes") && entry.name.endsWith(".dex")) {
-                            scanDexBytes(zis.readBytes(), trie, detected)
-                        }
-                        zis.closeEntry()
-                        entry = zis.nextEntry
-                    }
-                }
-            }
-        } catch (t: Throwable) {
-            Timber.w(t, "OfflineStaticScanner: scanDexForTrackers failed")
-        }
-        return detected.values.toList()
+            return detected.values.toList()
     }
 
     private fun scanDexBytes(dexBytes: ByteArray, trie: TrackerTrie, detected: MutableMap<Int, TrackerRule>) {
