@@ -114,8 +114,11 @@ val appModule = module {
         )
     }
     single { VirusTotalService(get()) }
-    single { VirusDetecScanner(get<VirusDetecService>()) }
-    single { VirusTotalScanner(get<VirusTotalService>()) }
+    single<app.pwhs.core.util.ApkContentAccessor> {
+    app.pwhs.universalinstaller.util.LibsuApkContentAccessor()
+}
+    single { VirusDetecScanner(get<VirusDetecService>(), get()) }
+    single { VirusTotalScanner(get<VirusTotalService>(), contentAccessor = get()) }
     single { OfflineStaticScanner() }
     single { MockSecurityScanner() }
     single<SecurityPreferencesDataSource> { DefaultSecurityPreferencesDataSource() }
@@ -161,5 +164,3 @@ val appModule = module {
     viewModelOf(::SecurityViewModel)
     viewModelOf(::StatsViewModel)
 }
-
-
