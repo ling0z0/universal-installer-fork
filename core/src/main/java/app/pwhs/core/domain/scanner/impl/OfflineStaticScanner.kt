@@ -239,15 +239,34 @@ class OfflineStaticScanner(
                 if (uri.scheme == "file" && uri.path != null) {
                     val file = File(uri.path!!)
                     if (file.exists() && file.length() > 0) {
-                        ZipFile(file).use { zip -> /* 原样 */ }
+                        ZipFile(file).use { zip ->
+                            val entries = zip.entries()
+                            while (entries.hasMoreElements()) {
+                                val entry = entries.nextElement()
+                                if (entry.name.startsWith("classes") && entry.name.endsWith(".dex")) {
+                                    zip.getInputStream(entry).use { scanDexBytes(it.readBytes(), trie, detected) }
+                                }
+                            }
+                        }
                         return detected.values.toList()
                     }
                 }
-                context.contentResolver.openInputStream(uri)?.use { stream ->
-                    BufferedInputStream(stream, 64 * 1024).use { bis ->
-                        /* 原样 ZipInputStream 循环 */
+                val stream = context.contentResolver.openInputStream(uri)
+                if (stream != null) {
+                    stream.use { s ->
+                        BufferedInputStream(s, 64 * 1024).use { bis ->
+                            val zis = ZipInputStream(bis)
+                            var entry = zis.nextEntry
+                            while (entry != null) {
+                                if (entry.name.startsWith("classes") && entry.name.endsWith(".dex")) {
+                                    scanDexBytes(zis.readBytes(), trie, detected)
+                                }
+                                zis.closeEntry()
+                                entry = zis.nextEntry
+                            }
+                        }
                     }
-                    return detected.values.toList()   // ← 注意：原代码没有显式 return，靠 use 块结束，但检测到 entry 后会继续执行外部 return，逻辑不变
+                    return detected.values.toList()
                 }
             } catch (t: Throwable) {
                 Timber.w(t, "OfflineStaticScanner: primary dex scan failed")
