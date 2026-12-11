@@ -53,9 +53,6 @@ class VirusDetecScanner(
         const val MAX_FILE_SIZE_BYTES = 300L * 1024 * 1024 // 300 MB
     }
 
-) : ApkSecurityScanner
-
-
     override suspend fun isConfigured(context: Context): Boolean = true
 
     private suspend fun isBuiltInQuotaAvailable(context: Context, sha256: String): Boolean {
