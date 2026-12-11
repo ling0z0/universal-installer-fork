@@ -58,6 +58,7 @@ val appModule = module {
     single<CoroutineScope>(qualifier = org.koin.core.qualifier.named("appScope")) {
         CoroutineScope(SupervisorJob() + Dispatchers.Default)
     }
+    single<ApkContentAccessor> { LibsuApkContentAccessor() }
     single { PackageInstaller.getInstance(get()) }
     single { PackageUninstaller.getInstance(get()) }
     factory { (handle: SavedStateHandle) -> SessionDataRepositoryImpl(handle) }
@@ -119,7 +120,7 @@ val appModule = module {
 }
     single { VirusDetecScanner(get<VirusDetecService>(), get()) }
     single { VirusTotalScanner(get<VirusTotalService>(), contentAccessor = get()) }
-    single { OfflineStaticScanner() }
+    single { OfflineStaticScanner(contentAccessor = get()) }   // ← 新增 accessor
     single { MockSecurityScanner() }
     single<SecurityPreferencesDataSource> { DefaultSecurityPreferencesDataSource() }
     single {
@@ -131,6 +132,7 @@ val appModule = module {
                 ScannerProviderId.MOCK to get<MockSecurityScanner>(),
             ),
             preferencesDataSource = get(),
+            contentAccessor = get(),  // ← 新增（为未来统一 hash 预留）
         )
     }
     single { VirusTotalNotifier(get()) }
@@ -164,3 +166,5 @@ val appModule = module {
     viewModelOf(::SecurityViewModel)
     viewModelOf(::StatsViewModel)
 }
+
+
