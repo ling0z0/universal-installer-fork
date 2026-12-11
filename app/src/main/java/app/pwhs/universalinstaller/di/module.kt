@@ -50,6 +50,7 @@ import org.koin.dsl.module
 import ru.solrudev.ackpine.installer.PackageInstaller
 import ru.solrudev.ackpine.uninstaller.PackageUninstaller
 import timber.log.Timber
+import app.pwhs.core.util.ApkContentAccessor
 
 val appModule = module {
     // Process-scoped coroutine scope for work that must outlive any single activity/VM —
