@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import app.pwhs.core.util.ApkContentAccessor
+import app.pwhs.core.network
 
 class VirusTotalScanner(
     private val service: VirusTotalService = VirusTotalService(),
