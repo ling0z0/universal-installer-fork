@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import timber.log.Timber
+import app.pwhs.core.util.ApkContentAccessor
 
 /**
  * Coordinates scanner execution, user preferences, and automatic fallback between
