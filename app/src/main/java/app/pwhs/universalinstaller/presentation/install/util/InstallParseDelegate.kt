@@ -3,325 +3,342 @@ package app.pwhs.universalinstaller.presentation.install.util
 import android.app.Application
 import android.content.Context
 import android.net.Uri
-import android.widget.Toast
-import app.pwhs.core.data.local.dataStore
-import app.pwhs.universalinstaller.R
-import app.pwhs.universalinstaller.data.local.DownloadHistoryDao
-import app.pwhs.universalinstaller.data.remote.DownloadSegment
-import app.pwhs.universalinstaller.data.remote.PackageDownloadService
-import app.pwhs.universalinstaller.data.remote.SegmentedDownloadEngine
-import app.pwhs.universalinstaller.presentation.setting.PreferencesKeys
-import app.pwhs.universalinstaller.presentation.install.ActiveDownloadItem
-import app.pwhs.universalinstaller.presentation.install.ActiveDownloadStatus
-import app.pwhs.universalinstaller.presentation.install.DownloadNotifier
-import app.pwhs.universalinstaller.presentation.install.DownloadPartProgress
-import app.pwhs.universalinstaller.presentation.install.DownloadState
-import app.pwhs.universalinstaller.presentation.install.FoundPackageFile
-import app.pwhs.universalinstaller.presentation.install.ScanState
+import app.pwhs.core.domain.scanner.SecurityScannerOrchestrator
+import app.pwhs.core.network.VirusDetecService
+import app.pwhs.universalinstaller.data.remote.VirusTotalNotifier
+import app.pwhs.universalinstaller.domain.model.ApkInfo
+import app.pwhs.universalinstaller.domain.model.InstallerProfile
+import app.pwhs.universalinstaller.domain.model.SplitType
+import app.pwhs.universalinstaller.domain.model.VtResult
+import app.pwhs.universalinstaller.domain.model.VtStatus
+import app.pwhs.universalinstaller.domain.scanner.DexTrackerScanner
+import app.pwhs.universalinstaller.presentation.install.PendingInstallStore
 import app.pwhs.universalinstaller.telemetry.Telemetry
 import app.pwhs.universalinstaller.telemetry.TelemetryEvents
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ru.solrudev.ackpine.splits.SplitPackage
-import java.io.File
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
+import timber.log.Timber
 import app.pwhs.core.util.ApkContentAccessor
 
-class InstallScanDelegate(
+class InstallParseDelegate(
     private val application: Application,
     private val scope: CoroutineScope,
-    private val packageDownloadService: PackageDownloadService,
-    private val downloadHistoryDao: DownloadHistoryDao,
-    private val downloadNotifier: DownloadNotifier,
-    private val onApkParsed: (Context, Uri, SplitPackage.Provider, String, Boolean?) -> Unit,
-    private val onBatchSelected: (Context, List<Uri>) -> Unit,
+    private val securityScannerOrchestrator: SecurityScannerOrchestrator,
+    private val virusTotalNotifier: VirusTotalNotifier,
+    private val obbDelegate: InstallObbDelegate,
+    private val onProfileMatched: (String) -> Unit,
+    private val onParseFailed: ((String) -> Unit)? = null,
+    private val contentAccessor: ApkContentAccessor? = null,   // 主 constructor 新增
 ) {
-    private class DownloadTaskRecord(
-        val id: String,
-        val url: String,
-        val destination: File,
-        val displayName: String,
-        @Volatile var totalBytes: Long = -1L,
-        @Volatile var segments: List<DownloadSegment> = emptyList(),
-        val paused: AtomicBoolean = AtomicBoolean(false),
-    )
+    constructor(
+        application: Application,
+        scope: CoroutineScope,
+        virusDetecService: VirusDetecService,
+        virusTotalNotifier: VirusTotalNotifier,
+        obbDelegate: InstallObbDelegate,
+        onProfileMatched: (String) -> Unit,
+        onParseFailed: ((String) -> Unit)? = null,
+        contentAccessor: ApkContentAccessor? = null,   // secondary 同步
+    ) : this(
+    application = application,
+    scope = scope,
+    securityScannerOrchestrator = SecurityScannerOrchestrator(
+        mapOf(
+            app.pwhs.core.domain.scanner.ScannerProviderId.VIRUSDETEC to
+            app.pwhs.core.domain.scanner.impl.VirusDetecScanner(virusDetecService, contentAccessor)
+        ),
+        contentAccessor = contentAccessor,
+    ),
+    contentAccessor = contentAccessor,
+    virusTotalNotifier = virusTotalNotifier,
+    obbDelegate = obbDelegate,
+    onProfileMatched = onProfileMatched,
+    onParseFailed = onParseFailed,
+)
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
-    private val _downloadState = MutableStateFlow<DownloadState>(DownloadState.Idle)
-    val downloadState: StateFlow<DownloadState> = _downloadState.asStateFlow()
+    private val _isApk = MutableStateFlow(false)
+    val isApk: StateFlow<Boolean> = _isApk.asStateFlow()
 
-    private val _activeDownloads = MutableStateFlow<List<ActiveDownloadItem>>(emptyList())
-    val activeDownloads: StateFlow<List<ActiveDownloadItem>> = _activeDownloads.asStateFlow()
+    private val _pendingApkInfo = MutableStateFlow<ApkInfo?>(null)
+    val pendingApkInfo: StateFlow<ApkInfo?> = _pendingApkInfo.asStateFlow()
 
-    private val _scanState = MutableStateFlow<ScanState>(ScanState.Idle)
-    val scanState: StateFlow<ScanState> = _scanState.asStateFlow()
+    var pendingApkUris: List<Uri>? = null
+        private set
 
-    private val downloadJobs = ConcurrentHashMap<String, Job>()
-    private val taskRecords = ConcurrentHashMap<String, DownloadTaskRecord>()
-    private var deviceScanJob: Job? = null
+    var pendingFileName: String? = null
+        private set
 
-    fun resetScanState() {
-        _scanState.value = ScanState.Idle
+    var pendingOriginalUri: Uri? = null
+        private set
+
+    fun setPendingOriginalUri(uri: Uri?) {
+        pendingOriginalUri = uri
     }
 
-    fun downloadFromUrl(context: Context, url: String) {
-        val trimmed = url.trim()
-        if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
-            _downloadState.value = DownloadState.Error(context.getString(R.string.remote_download_invalid_url))
-            return
-        }
-        // Ignore duplicate tap for an URL already actively downloading.
-        val alreadyRunning = _activeDownloads.value.any {
-            it.url == trimmed && (it.status == ActiveDownloadStatus.PREPARING || it.status == ActiveDownloadStatus.DOWNLOADING)
-        }
-        if (alreadyRunning) return
+    private var lastParsedApkInfo: ApkInfo? = null
+    private var lastParsedApkUris: List<Uri>? = null
+    private var lastParsedFileName: String? = null
+    private var lastParsedOriginalUri: Uri? = null
 
-        _downloadState.value = DownloadState.Idle
-        val (destination, displayName) = InstallDownloadHelper.prepareDestinationFile(context, trimmed)
-        val id = UUID.randomUUID().toString()
-        val record = DownloadTaskRecord(
-            id = id,
-            url = trimmed,
-            destination = destination,
-            displayName = displayName,
-        )
-        taskRecords[id] = record
-        upsertActiveItem(
-            ActiveDownloadItem(
-                id = id,
-                url = trimmed,
-                fileName = displayName,
-                status = ActiveDownloadStatus.PREPARING,
-            )
-        )
-        Telemetry.feature(TelemetryEvents.FEATURE_URL_DOWNLOAD)
-        launchDownloadTask(context, record)
-    }
-
-    fun pauseDownload(id: String) {
-        val record = taskRecords[id] ?: return
-        // Only pause if we have resumable segments; otherwise fall back to cancel.
-        if (record.segments.isEmpty() || record.totalBytes <= 0L) {
-            cancelDownload(id)
-            return
-        }
-        record.paused.set(true)
-        downloadJobs.remove(id)?.cancel()
-        updateActiveItem(id) {
-            it.copy(
-                status = ActiveDownloadStatus.PAUSED,
-                speedBytesPerSec = 0L,
-                etaSeconds = null,
-            )
+    fun stashCurrentParsed() {
+        _pendingApkInfo.value?.let {
+            lastParsedApkInfo = it
+            lastParsedApkUris = pendingApkUris
+            lastParsedFileName = pendingFileName
+            lastParsedOriginalUri = pendingOriginalUri
         }
     }
 
-    fun resumeDownload(context: Context, id: String) {
-        val record = taskRecords[id] ?: return
-        if (downloadJobs[id]?.isActive == true) return
-        record.paused.set(false)
-        updateActiveItem(id) { it.copy(status = ActiveDownloadStatus.DOWNLOADING, errorMessage = null) }
-        launchDownloadTask(context, record)
+    fun restoreLastParsedIfEmpty(): Boolean {
+        if (_pendingApkInfo.value != null) return true
+        val info = lastParsedApkInfo ?: return false
+        _pendingApkInfo.value = info
+        pendingApkUris = lastParsedApkUris
+        pendingFileName = lastParsedFileName
+        pendingOriginalUri = lastParsedOriginalUri
+        return true
     }
 
-    fun cancelDownload(id: String) {
-        val record = taskRecords.remove(id)
-        record?.paused?.set(false)
-        downloadJobs.remove(id)?.cancel()
-        record?.destination?.let { runCatching { it.delete() } }
-        removeActiveItem(id)
-        if (_activeDownloads.value.isEmpty()) {
-            _downloadState.value = DownloadState.Idle
-            downloadNotifier.cancel()
-        }
-    }
+    private var scanJob: Job? = null
+    private var parseJob: Job? = null
+    private var hashJob: Job? = null
+    private var trackerScanJob: Job? = null
 
-    fun cancelDownload() {
-        val ids = taskRecords.keys.toList()
-        ids.forEach { cancelDownload(it) }
-        _downloadState.value = DownloadState.Idle
-        downloadNotifier.cancel()
-    }
-
-    fun dismissDownloadError() {
-        if (_downloadState.value is DownloadState.Error) {
-            _downloadState.value = DownloadState.Idle
-            downloadNotifier.cancel()
-        }
-    }
-
-    private fun launchDownloadTask(context: Context, record: DownloadTaskRecord) {
-        val id = record.id
-        downloadJobs[id]?.cancel()
-        val job = scope.launch {
-            val unregister = DownloadCancellationManager.register { cancelDownload(id) }
+    fun parseApkInfo(
+        context: Context,
+        uri: Uri,
+        splitPackage: SplitPackage.Provider,
+        fileName: String,
+        isAndroidAuto: Boolean? = null,
+        blacklist: Set<String>,
+        currentProfiles: List<InstallerProfile>,
+        appProfileMapping: Map<String, String>,
+    ) {
+        scanJob?.cancel()
+        obbDelegate.setPendingEntries(emptyList())
+        parseJob?.cancel()
+        parseJob = scope.launch {
+            _isLoading.value = true
+            _isApk.value = fileName.substringAfterLast('.', "").lowercase() == "apk"
+            pendingFileName = fileName
+            pendingOriginalUri = uri
             try {
-                val maxConnections = runCatching {
-                    application.dataStore.data.first()[PreferencesKeys.DOWNLOAD_MAX_CONNECTIONS]
-                }.getOrNull()?.coerceIn(1, 8) ?: SegmentedDownloadEngine.DEFAULT_MAX_CONNECTIONS
-                InstallDownloadHelper.executeSegmentedDownload(
+                val result = InstallParseCoordinator.parseApkInfo(
                     context = context,
-                    url = record.url,
-                    destination = record.destination,
-                    displayName = record.displayName,
-                    packageDownloadService = packageDownloadService,
-                    downloadNotifier = downloadNotifier,
-                    downloadHistoryDao = downloadHistoryDao,
-                    maxConnections = maxConnections,
-                    initialSegments = record.segments,
-                    knownTotalBytes = record.totalBytes,
-                    shouldKeepPartialOnCancel = { record.paused.get() },
-                    onProgress = { read, total, speed, eta, segments, threads ->
-                        record.totalBytes = total
-                        if (segments.isNotEmpty()) {
-                            record.segments = segments
-                        }
-                        val uiParts = segments.map {
-                            DownloadPartProgress(it.startByte, it.currentByte, it.endByte)
-                        }
-                        updateActiveItem(id) {
-                            it.copy(
-                                bytesRead = read,
-                                totalBytes = total,
-                                speedBytesPerSec = speed,
-                                etaSeconds = eta,
-                                status = ActiveDownloadStatus.DOWNLOADING,
-                                threadCount = threads,
-                                parts = uiParts,
-                            )
-                        }
-                    },
-                    onError = { msg ->
-                        taskRecords.remove(id)
-                        removeActiveItem(id)
-                        _downloadState.value = DownloadState.Error(msg)
-                    },
-                    onSuccess = { file, name, ext ->
-                        taskRecords.remove(id)
-                        removeActiveItem(id)
-                        handleDownloadedFile(context, file, name, ext)
-                    },
+                    uri = uri,
+                    splitPackage = splitPackage,
+                    fileName = fileName,
+                    isAndroidAuto = isAndroidAuto,
+                    blacklist = blacklist,
+                    currentProfiles = currentProfiles,
+                    appProfileMapping = appProfileMapping,
                 )
-            } catch (e: CancellationException) {
-                throw e
-            } finally {
-                unregister()
-                if (!record.paused.get()) {
-                    downloadJobs.remove(id)
+
+                if (result.info.packageName.isEmpty() ||
+                    result.info.packageName == "Unknown" ||
+                    (result.splitUris.isNullOrEmpty() && result.info.versionCode == 0L)
+                ) {
+                    _isLoading.value = false
+                    _pendingApkInfo.value = null
+                    onParseFailed?.invoke(context.getString(app.pwhs.universalinstaller.R.string.dialog_parse_failed_text))
+                    return@launch
+                }
+
+                val status = if (result.info.packageName.isNotEmpty()) {
+                    app.pwhs.core.telemetry.TelemetryEvents.PARSE_SUCCESS
+                } else {
+                    app.pwhs.core.telemetry.TelemetryEvents.PARSE_CORRUPTED
+                }
+                app.pwhs.core.telemetry.AnalyticsHelper.logPackageParseResult(
+                    fileType = fileName.substringAfterLast('.', ""),
+                    status = status,
+                    hasObb = result.obbEntries.isNotEmpty(),
+                    targetSdk = result.info.targetSdkVersion
+                )
+                pendingApkUris = result.splitUris
+                obbDelegate.setPendingEntries(result.obbEntries)
+                _pendingApkInfo.value = result.info
+                stashCurrentParsed()
+                _isLoading.value = false
+                if (result.matchingProfileId != null) {
+                    onProfileMatched(result.matchingProfileId)
+                }
+                launchHashLookupOnly(context, uri)
+                launchTrackerScan(context, uri, result.splitUris)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Timber.e(t, "parseApkInfo failed for $fileName")
+                _isLoading.value = false
+                _pendingApkInfo.value = null
+                onParseFailed?.invoke(t.message ?: context.getString(app.pwhs.universalinstaller.R.string.dialog_parse_failed_text))
+            }
+        }
+    }
+
+    fun toggleSplit(index: Int) {
+        val info = _pendingApkInfo.value ?: return
+        val entries = info.splitEntries.toMutableList()
+        if (index !in entries.indices) return
+        val entry = entries[index]
+        if (entry.type == SplitType.Base) return
+        entries[index] = entry.copy(selected = !entry.selected)
+        _pendingApkInfo.value = info.copy(splitEntries = entries)
+        pendingApkUris = entries.filter { it.selected }.map { it.uri }
+    }
+
+    fun dismissPendingInstall() {
+        scanJob?.cancel()
+        hashJob?.cancel()
+        virusTotalNotifier.cancelAll()
+        trackerScanJob?.cancel()
+        _pendingApkInfo.value = null
+        pendingApkUris = null
+        pendingFileName = null
+        pendingOriginalUri = null
+        obbDelegate.clear()
+    }
+
+    suspend fun stashPendingInstall(): PendingInstallStore.Entry? {
+        val entry = PendingInstallStager.stashPendingInstall(
+            context = application,
+            apkInfo = _pendingApkInfo.value,
+            pendingFileName = pendingFileName,
+            pendingOriginalUri = pendingOriginalUri,
+            pendingApkUris = pendingApkUris,
+            pendingObbEntries = obbDelegate.pendingObbEntries,
+            attachedObbFiles = obbDelegate.attachedObbFiles.value,
+            cachedIconPath = InstallSessionManager.cacheIcon(application, _pendingApkInfo.value),
+        )
+        if (entry != null) {
+            dismissPendingInstall()
+        }
+        return entry
+    }
+
+    fun restorePendingInstall(entry: PendingInstallStore.Entry) {
+        _pendingApkInfo.value = entry.apkInfo
+        pendingApkUris = entry.apkUris
+        pendingFileName = entry.fileName
+        pendingOriginalUri = entry.originalUri
+        obbDelegate.restore(entry.obbEntries, entry.attachedObbs)
+        stashCurrentParsed()
+    }
+
+    fun updatePendingApkInfo(transform: (ApkInfo) -> ApkInfo) {
+        val current = _pendingApkInfo.value ?: return
+        _pendingApkInfo.value = transform(current)
+    }
+
+    fun stopParsing() {
+        _isLoading.value = false
+        parseJob?.cancel()
+        scanJob?.cancel()
+        hashJob?.cancel()
+        trackerScanJob?.cancel()
+    }
+
+    fun scanVirusTotal(context: Context) {
+        if (scanJob?.isActive == true) return
+        val uri = pendingOriginalUri ?: return
+        val fileName = pendingFileName ?: "APK"
+        val current = _pendingApkInfo.value ?: return
+        scanJob = scope.launch {
+            if (InstallVirusTotalHelper.isDisabled(context, securityScannerOrchestrator)) return@launch
+            Telemetry.feature(TelemetryEvents.FEATURE_VIRUSTOTAL)
+            app.pwhs.universalinstaller.domain.stats.UserStatsTracker.recordVirusTotalScan(context)
+            InstallVirusTotalHelper.scanVirusTotal(
+                context = context,
+                uri = uri,
+                fileName = fileName,
+                current = current,
+                scannerOrchestrator = securityScannerOrchestrator,
+                virusTotalNotifier = virusTotalNotifier,
+                onUpdateSha256 = { sha256 ->
+                    _pendingApkInfo.value = _pendingApkInfo.value?.copy(sha256 = sha256)
+                },
+                onProgress = { vtResult ->
+                    _pendingApkInfo.value = _pendingApkInfo.value?.copy(vtResult = vtResult)
+                },
+            )
+        }
+    }
+
+    private fun launchHashLookupOnly(context: Context, originalUri: Uri) {
+        // Hashing runs outside parseJob: cancel any in-flight hash so a slow first file can
+        // never land its SHA-256 on a second APK parsed in the meantime.
+        hashJob?.cancel()
+        hashJob = scope.launch {
+            fun isStillCurrent() = pendingOriginalUri == originalUri
+            if (InstallVirusTotalHelper.isDisabled(context, securityScannerOrchestrator)) {
+                // VirusTotal is off: still populate the SHA-256 (it is shown with a copy action
+                // in the APK info) but skip every VirusTotal lookup.
+                val sha256 = contentAccessor?.sha256(context, originalUri)?.sha256
+                    ?: InstallVirusTotalHelper.computeSha256(context, originalUri)
+                if (sha256.isNotBlank() && isStillCurrent()) {
+                    _pendingApkInfo.value = _pendingApkInfo.value?.copy(sha256 = sha256)
+                }
+                return@launch
+            }
+            val result = InstallVirusTotalHelper.launchHashLookupOnly(
+                context = context,
+                originalUri = originalUri,
+                scannerOrchestrator = securityScannerOrchestrator,
+                apkInfo = _pendingApkInfo.value,
+                onHashingStart = {
+                    if (isStillCurrent()) {
+                        _pendingApkInfo.value = _pendingApkInfo.value?.copy(
+                            vtResult = VtResult(
+                                status = VtStatus.SCANNING,
+                                scanPhase = app.pwhs.core.domain.model.VtScanPhase.HASHING,
+                            ),
+                        )
+                    }
+                },
+                onAutoLookupStart = {
+                    if (isStillCurrent()) {
+                        _pendingApkInfo.value = _pendingApkInfo.value?.copy(
+                            vtResult = VtResult(
+                                status = VtStatus.SCANNING,
+                                scanPhase = app.pwhs.core.domain.model.VtScanPhase.LOOKUP_CACHE,
+                            ),
+                        )
+                    }
+                },
+            )
+            if (!isStillCurrent()) return@launch
+            _pendingApkInfo.value = _pendingApkInfo.value?.copy(
+                sha256 = result.first,
+                vtResult = result.second,
+            )
+        }
+    }
+
+    private fun launchTrackerScan(context: Context, uri: Uri, splitUris: List<Uri>?) {
+        trackerScanJob?.cancel()
+        trackerScanJob = scope.launch(Dispatchers.IO) {
+            withContext(Dispatchers.Main) {
+                updatePendingApkInfo { it.copy(isScanningTrackers = true) }
+            }
+            val targetUri = splitUris?.firstOrNull { it.path?.contains("base", ignoreCase = true) == true }
+                ?: splitUris?.firstOrNull()
+                ?: uri
+            val detected = DexTrackerScanner.scanApk(context, targetUri, contentAccessor)
+            app.pwhs.universalinstaller.domain.stats.UserStatsTracker.recordTrackerScan(context, detected.size)
+            withContext(Dispatchers.Main) {
+                updatePendingApkInfo {
+                    it.copy(isScanningTrackers = false, trackers = detected)
                 }
             }
         }
-        downloadJobs[id] = job
-    }
-
-    private fun upsertActiveItem(item: ActiveDownloadItem) {
-        _activeDownloads.update { list ->
-            val idx = list.indexOfFirst { it.id == item.id }
-            if (idx >= 0) list.toMutableList().apply { set(idx, item) }
-            else list + item
-        }
-    }
-
-    private fun updateActiveItem(id: String, transform: (ActiveDownloadItem) -> ActiveDownloadItem) {
-        _activeDownloads.update { list ->
-            list.map { if (it.id == id) transform(it) else it }
-        }
-    }
-
-    private fun removeActiveItem(id: String) {
-        _activeDownloads.update { list -> list.filterNot { it.id == id } }
-    }
-
-    fun startDeviceScan(context: Context) {
-        deviceScanJob?.cancel()
-        _scanState.value = ScanState.Scanning()
-        deviceScanJob = scope.launch {
-            val readyState = InstallScanHelper.performDeviceScan(application) { status, count, progress ->
-                _scanState.value = ScanState.Scanning(status = status, foundCount = count, progress = progress)
-            }
-            if (readyState is ScanState.Ready) {
-                _scanState.value = ScanState.Scanning(
-                    status = application.getString(R.string.find_auto_count, readyState.files.size),
-                    foundCount = readyState.files.size,
-                    progress = 1.0f,
-                )
-                kotlinx.coroutines.delay(300)
-            }
-            _scanState.value = readyState
-        }
-    }
-
-    fun dismissDeviceScan() {
-        deviceScanJob?.cancel()
-        deviceScanJob = null
-        _scanState.value = ScanState.Idle
-    }
-
-    fun deleteFoundFiles(context: Context, files: List<FoundPackageFile>) {
-        if (files.isEmpty()) return
-        scope.launch {
-            val report = InstallScanHelper.deleteFoundFiles(files)
-            // Without this the sheet rescans, the row reappears, and "nothing happened" is
-            // indistinguishable from "deleted and re-indexed".
-            if (report.failed.isNotEmpty()) {
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.find_auto_delete_failed, report.failed.take(3).joinToString("、")),
-                    Toast.LENGTH_LONG,
-                ).show()
-            }
-            startDeviceScan(context)
-        }
-    }
-
-    fun pickFromScan(context: Context, found: FoundPackageFile) {
-        val uri = InstallScanHelper.resolveInstallUri(context, found)
-        if (uri == null) {
-            notifyRestrictedNeedsRoot(context)
-            return
-        }
-        openParsedPackage(context, found, uri)
-    }
-
-    fun pickManyFromScan(context: Context, found: List<FoundPackageFile>) {
-        val usable = found.mapNotNull { entry ->
-            InstallScanHelper.resolveInstallUri(context, entry)?.let { entry to it }
-        }
-        if (usable.size != found.size) notifyRestrictedNeedsRoot(context)
-        when {
-            usable.size >= 2 -> onBatchSelected(context, usable.map { it.second })
-            usable.size == 1 -> openParsedPackage(
-                context,
-                usable.first().first,
-                usable.first().second,
-            )
-        }
-    }
-
-    private fun openParsedPackage(context: Context, found: FoundPackageFile, uri: Uri) {
-        val splitProvider = InstallApkSplitsHelper.buildSplitProvider(context, uri, found.extension)
-        onApkParsed(context, uri, splitProvider, found.name, found.isAndroidAutoSupported)
-    }
-
-    private fun notifyRestrictedNeedsRoot(context: Context) {
-        Toast.makeText(
-            context,
-            context.getString(R.string.restricted_needs_root),
-            Toast.LENGTH_LONG,
-        ).show()
-    }
-
-    private fun handleDownloadedFile(context: Context, file: File, displayName: String, extension: String) {
-        val uri = InstallScanHelper.resolveUriForFile(context, file)
-        val splitProvider = InstallApkSplitsHelper.buildSplitProvider(context, uri, extension)
-        onApkParsed(context, uri, splitProvider, displayName, null)
     }
 }
