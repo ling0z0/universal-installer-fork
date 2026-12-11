@@ -31,6 +31,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import java.util.Locale
+import app.pwhs.core.util.ApkContentAccessor
 
 class VirusDetecScanner(
     private val service: VirusDetecService = VirusDetecService(),
