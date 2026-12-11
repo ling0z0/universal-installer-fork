@@ -144,28 +144,42 @@ object DexTrackerScanner {
     /**
      * Scans an APK from a Uri (file or content) using application context rules.
      */
-    fun scanApk(context: android.content.Context, uri: Uri): List<TrackerInfo> {
+    fun scanApk(context: android.content.Context, uri: Uri, accessor: ApkContentAccessor? = null): List<TrackerInfo> {
         val (_, trie) = getOrLoadRules(context)
-        return try {
-            if (uri.scheme == "file") {
-                val path = uri.path
-                if (path != null) {
-                    val file = File(path)
-                    if (file.exists() && file.length() > 0) {
-                        return scanApk(file, trie)
-                    }
+
+    // 1. 原逻辑（file + resolver）
+    try {
+        if (uri.scheme == "file") {
+            val path = uri.path
+            if (path != null) {
+                val file = File(path)
+                if (file.exists() && file.length() > 0) {
+                    return scanApk(file, trie)   // 走 ZipFile 分支
                 }
             }
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                BufferedInputStream(stream, 64 * 1024).use { bis ->
-                    scanApkStream(bis, trie)
-                }
-            } ?: emptyList()
+        }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BufferedInputStream(stream, 64 * 1024).use { bis ->
+                return scanApkStream(bis, trie)
+            }
+        }
+    } catch (t: Throwable) {
+        Timber.w(t, "DexTrackerScanner: primary scan failed for %s", uri)
+    }
+
+    // 2. fallback: accessor 零副本流（root 管道 / 真实路径）
+    accessor?.openStream(context, uri)?.let { stream ->
+        return try {
+            BufferedInputStream(stream, 64 * 1024).use { bis ->
+                scanApkStream(bis, trie)
+            }
         } catch (t: Throwable) {
-            Timber.w(t, "DexTrackerScanner: failed to scan uri %s", uri)
+            Timber.w(t, "DexTrackerScanner: accessor scan failed for %s", uri)
             emptyList()
         }
     }
+    return emptyList()
+}
 
     /**
      * Scans an APK file for trackers matching the loaded Exodus Privacy rules.
