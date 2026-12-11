@@ -32,7 +32,7 @@ class InstallBatchDelegate(
 
     private var batchParseJob: Job? = null
 
-    fun parseBatch(context: Context, uris: List<Uri>, mergeSplits: Boolean) {
+    fun parseBatch(context: Context, uris: List<Uri>, mergeSplits: Boolean, contentAccessor: ApkContentAccessor? = null) {
         if (uris.size <= 1) return
         _batchState.value = BatchInstallState.Parsing(
             uris = uris,
@@ -41,9 +41,10 @@ class InstallBatchDelegate(
         )
         batchParseJob?.cancel()
         batchParseJob = scope.launch {
+            val effectiveUris = uris.map { prepareParseUri(context, it, contentAccessor) }   // ← 新增
             val entries = BatchInstallHelper.parseBatchUrisWithAckpine(
                 context = context,
-                uris = uris,
+                uris = effectiveUris,
                 useMerge = mergeSplits,
                 onProgress = { processed, total ->
                     _batchState.value = BatchInstallState.Parsing(uris, processed, total)
@@ -123,4 +124,11 @@ class InstallBatchDelegate(
             )
         }
     }
+}
+
+private fun prepareParseUri(context: Context, uri: Uri, accessor: ApkContentAccessor?): Uri {
+    if (uri.scheme == ContentResolver.SCHEME_CONTENT) return uri
+    val path = uri.path ?: return uri
+    if (File(path).canRead()) return uri
+    return copyApkToCacheForParsing(context, path)?.let { Uri.fromFile(it) } ?: uri
 }
