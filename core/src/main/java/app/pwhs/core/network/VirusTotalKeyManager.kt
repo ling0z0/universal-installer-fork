@@ -103,7 +103,13 @@ object VirusTotalKeyManager {
             val isPro = isPurchasedPro || (trialExp > VirusTotalQuotaStore.currentTrueTimeMillis())
             val usedToday = VirusTotalQuotaStore.parseAppShieldHashesToday(prefs).size
             val limit = remoteSource.getDailyLimit().takeIf { it > 0 } ?: DEFAULT_TRIAL_DAILY_LIMIT
-            VtQuotaStatus(hasPersonalKey, isPro, false, usedToday, limit)
+            VtQuotaStatus(
+                hasPersonalKey = hasPersonalKey,
+                isProUser = isPro,
+                isFallbackEnabled = false,
+                usedToday = usedToday,
+                dailyLimit = limit,
+            )
         }
     }
     
@@ -149,7 +155,9 @@ object VirusTotalKeyManager {
             }
         }
         onQueued(analysisId)
-        return service.pollAnalysis(userKey, analysisId) { status -> onPollProgress(status, analysisId) }
+        return service.pollAnalysis(userKey, analysisId) { status ->
+            onPollProgress(status, analysisId)
+        }
     }
     
     /**
@@ -186,6 +194,8 @@ object VirusTotalKeyManager {
             }
         }
         onQueued(analysisId)
-        return service.pollAnalysis(userKey, analysisId) { status -> onPollProgress(status, analysisId) }
+        return service.pollAnalysis(userKey, analysisId) { status ->
+            onPollProgress(status, analysisId)
+        }
     }
 }
