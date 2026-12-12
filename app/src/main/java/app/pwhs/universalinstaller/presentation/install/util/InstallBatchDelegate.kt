@@ -19,7 +19,6 @@ import app.pwhs.core.util.ApkContentAccessor
 import android.content.ContentResolver
 import java.io.File
 import com.topjohnwu.superuser.Shell
-import java.io.File
 import timber.log.Timber
 
 class InstallBatchDelegate(
