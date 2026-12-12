@@ -12,8 +12,9 @@ import app.pwhs.core.domain.scanner.SecurityScannerOrchestrator
 import app.pwhs.core.domain.scanner.impl.VirusDetecScanner
 import app.pwhs.core.domain.scanner.impl.VirusTotalScanner
 import app.pwhs.core.domain.scanner.toVtResult
-import app.pwhs.core.network.VirusDetecService
 import app.pwhs.core.domain.model.VtScanPhase
+import app.pwhs.core.network.VirusDetecService
+import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.data.remote.TrustDoctorServiceProvider
 import app.pwhs.universalinstaller.data.remote.VirusTotalNotifier
@@ -27,9 +28,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.io.File
 
 object InstallVirusTotalHelper {
-
+    
     suspend fun isDisabled(context: Context, orchestrator: SecurityScannerOrchestrator? = null): Boolean {
         return try {
             orchestrator?.isScanningDisabled(context)
@@ -40,22 +42,21 @@ object InstallVirusTotalHelper {
             true
         }
     }
-
+    
     /**
      * 计算 APK 完整 SHA-256 —— 零磁盘副本。
-     *
-     * 优先走 content:// + 已授予的 URI 权限（SAF / 系统选择器 / 外部 App 分享 /
-     * MediaStore），由 provider 代开 fd，可绕过 Android/data 的路径权限限制；
-     * 若是 file://，则尝试进程内直读，不可读时在有 root 的情况下用 SuFileInputStream
-     * 管道流读取原路径。两者都读不到时返回 ""，由上层显示"无法读取"。
-     *
-     * 注意：应用主动扫描磁盘时请尽量产出 content://（SAF / MediaStore），
-     * 而不是自己拼 Uri.fromFile(...) 的 file://，否则受限目录必然读不到。
+     * accessor 优先（root 管道 / resolver / 真实路径），失败才退回 SignatureCheck。
      */
-    suspend fun computeSha256(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+    suspend fun computeSha256(
+        context: Context,
+        uri: Uri,
+        contentAccessor: ApkContentAccessor? = null,
+    ): String = withContext(Dispatchers.IO) {
         try {
             ensureActive()
-            SignatureCheck.calcWholeFileSha256(context, uri) ?: ""
+            contentAccessor?.sha256(context, uri)?.sha256
+                ?: SignatureCheck.calcWholeFileSha256(context, uri)
+                ?: ""
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -63,19 +64,65 @@ object InstallVirusTotalHelper {
             ""
         }
     }
-
+    
+    /**
+     * 受限目录 APK → cache 副本，返回 (可用 uri, 待清理的 cache 文件)。
+     * 只有受限目录且 accessor 能开流时才复制，其余情况原样返回。
+     */
+    private suspend fun prepareEffectiveUri(
+        context: Context,
+        uri: Uri,
+        contentAccessor: ApkContentAccessor?,
+    ): Pair<Uri, File?> = withContext(Dispatchers.IO) {
+        // content:// 或非 file:// 直接返回
+        if (uri.scheme == "content") return@withContext uri to null
+        if (uri.scheme != "file") return@withContext uri to null
+        val path = uri.path ?: return@withContext uri to null
+        // 普通可读文件直接返回
+        if (File(path).canRead()) return@withContext uri to null
+        // 受限目录：需要 accessor
+        if (contentAccessor == null) {
+            Timber.w("prepareEffectiveUri: restricted file but contentAccessor==null, path=$path")
+            return@withContext uri to null
+        }
+        runCatching {
+            val dest = File(context.cacheDir, "vt_scan_${System.currentTimeMillis()}.apk")
+            val stream = contentAccessor.openStream(context, uri)
+                ?: run {
+                Timber.w("prepareEffectiveUri: accessor.openStream returned null, path=$path")
+                return@runCatching null
+            }
+            stream.use { input ->
+                dest.outputStream().use { output ->
+                    input.copyTo(output, bufferSize = 128 * 1024)
+                }
+            }
+            if (dest.exists() && dest.length() > 0L) {
+                Timber.d("prepareEffectiveUri: copied restricted APK to cache ${dest.absolutePath}")
+                Uri.fromFile(dest) to dest
+            } else {
+                runCatching { dest.delete() }
+                null
+            }
+        }.getOrElse {
+            Timber.w(it, "prepareEffectiveUri: copy failed for $uri")
+            null
+        } ?: (uri to null)
+    }
+    
     suspend fun launchHashLookupOnly(
         context: Context,
         originalUri: Uri,
         scannerOrchestrator: SecurityScannerOrchestrator,
         apkInfo: ApkInfo? = null,
+        contentAccessor: ApkContentAccessor? = null,
         onHashingStart: () -> Unit = {},
         onAutoLookupStart: () -> Unit = {},
     ): Pair<String, VtResult?> = withContext(Dispatchers.IO) {
         if (isDisabled(context, scannerOrchestrator)) return@withContext "" to null
         return@withContext try {
             onHashingStart()
-            val sha256 = computeSha256(context, originalUri)
+            val sha256 = computeSha256(context, originalUri, contentAccessor)
             if (sha256.isBlank()) {
                 "" to VtResult(status = VtStatus.ERROR, errorMessage = "Could not hash file")
             } else {
@@ -115,8 +162,8 @@ object InstallVirusTotalHelper {
                         else -> null
                     }
                     val surfaceable = scanError is ScanError.RateLimited ||
-                        scanError is ScanError.NoApiKey ||
-                        scanError is ScanError.InvalidApiKey
+                    scanError is ScanError.NoApiKey ||
+                    scanError is ScanError.InvalidApiKey
                     sha256 to if (surfaceable) scanError?.toVtResult(sha256) else null
                 }
             }
@@ -127,23 +174,28 @@ object InstallVirusTotalHelper {
             "" to VtResult(status = VtStatus.ERROR, errorMessage = e.message.orEmpty())
         }
     }
-
+    
     suspend fun launchHashLookupOnly(
         context: Context,
         originalUri: Uri,
         virusDetecService: VirusDetecService,
         apkInfo: ApkInfo? = null,
+        contentAccessor: ApkContentAccessor? = null,
         onAutoLookupStart: () -> Unit = {},
     ): Pair<String, VtResult?> = launchHashLookupOnly(
         context = context,
         originalUri = originalUri,
         scannerOrchestrator = SecurityScannerOrchestrator(
-            mapOf(ScannerProviderId.VIRUSDETEC to VirusDetecScanner(virusDetecService))
+            scanners = mapOf(
+                ScannerProviderId.VIRUSDETEC to VirusDetecScanner(virusDetecService, contentAccessor),
+            ),
+            contentAccessor = contentAccessor,
         ),
         apkInfo = apkInfo,
+        contentAccessor = contentAccessor,
         onAutoLookupStart = onAutoLookupStart,
     )
-
+    
     suspend fun scanVirusTotal(
         context: Context,
         uri: Uri,
@@ -151,6 +203,7 @@ object InstallVirusTotalHelper {
         current: ApkInfo,
         scannerOrchestrator: SecurityScannerOrchestrator,
         virusTotalNotifier: VirusTotalNotifier,
+        contentAccessor: ApkContentAccessor? = null,
         onUpdateSha256: (String) -> Unit,
         onProgress: (VtResult) -> Unit,
     ) {
@@ -165,10 +218,13 @@ object InstallVirusTotalHelper {
             )
             return
         }
-
+        
         val scanNotifId = runCatching { virusTotalNotifier.notifyHashing(fileName) }.getOrDefault(0)
         var scanFinished = false
-
+        
+        // 受限目录 → 复制到 cache，后续流程用 cache 文件 uri
+        val (effectiveUri, tempCacheFile) = prepareEffectiveUri(context, uri, contentAccessor)
+        
         try {
             onProgress(
                 VtResult(
@@ -176,9 +232,9 @@ object InstallVirusTotalHelper {
                     scanPhase = if (current.sha256.isBlank()) VtScanPhase.HASHING else VtScanPhase.LOOKUP_CACHE,
                 )
             )
-
+            
             val sha256 = current.sha256.ifBlank {
-                computeSha256(context, uri)
+                computeSha256(context, effectiveUri, contentAccessor)
             }
             if (sha256.isBlank()) {
                 scanFinished = true
@@ -186,7 +242,7 @@ object InstallVirusTotalHelper {
                 return
             }
             onUpdateSha256(sha256)
-
+            
             val installerPkg = TrustDoctorServiceProvider.resolveInstallerPackage(
                 context = context,
                 packageName = current.packageName,
@@ -216,8 +272,8 @@ object InstallVirusTotalHelper {
                 enableFallback = true,
                 runOfflineChecks = false,
             )
-
-            scannerOrchestrator.scan(context, uri, fileName, metadata, options).collect { step ->
+            
+            scannerOrchestrator.scan(context, effectiveUri, fileName, metadata, options).collect { step ->
                 val vtResult = step.toVtResult(sha256)
                 when (step) {
                     is ScanStep.Hashing,
@@ -261,9 +317,10 @@ object InstallVirusTotalHelper {
             if (!scanFinished) {
                 runCatching { virusTotalNotifier.cancel(scanNotifId) }
             }
+            tempCacheFile?.let { runCatching { it.delete() } }
         }
     }
-
+    
     suspend fun scanVirusTotal(
         context: Context,
         uri: Uri,
@@ -271,6 +328,7 @@ object InstallVirusTotalHelper {
         current: ApkInfo,
         virusDetecService: VirusDetecService,
         virusTotalNotifier: VirusTotalNotifier,
+        contentAccessor: ApkContentAccessor? = null,
         onUpdateSha256: (String) -> Unit,
         onProgress: (VtResult) -> Unit,
     ) = scanVirusTotal(
@@ -279,13 +337,17 @@ object InstallVirusTotalHelper {
         fileName = fileName,
         current = current,
         scannerOrchestrator = SecurityScannerOrchestrator(
-            mapOf(ScannerProviderId.VIRUSDETEC to VirusDetecScanner(virusDetecService))
+            scanners = mapOf(
+                ScannerProviderId.VIRUSDETEC to VirusDetecScanner(virusDetecService, contentAccessor),
+            ),
+            contentAccessor = contentAccessor,
         ),
         virusTotalNotifier = virusTotalNotifier,
+        contentAccessor = contentAccessor,
         onUpdateSha256 = onUpdateSha256,
         onProgress = onProgress,
     )
-
+    
     private fun finishScan(
         context: Context,
         notifier: VirusTotalNotifier,
@@ -299,7 +361,7 @@ object InstallVirusTotalHelper {
         val (title, text) = runCatching { resultNotifCopy(context, result) }.getOrDefault("" to "")
         runCatching { notifier.notifyResult(scanNotifId, fileName, title, text, sha256) }
     }
-
+    
     private fun finishScanWithError(
         context: Context,
         notifier: VirusTotalNotifier,
@@ -319,24 +381,24 @@ object InstallVirusTotalHelper {
             onProgress,
         )
     }
-
+    
     fun resultNotifCopy(context: Context, result: VtResult): Pair<String, String> {
         return when (result.status) {
             VtStatus.CLEAN -> context.getString(R.string.vt_notif_result_clean) to
-                    context.getString(R.string.apk_info_vt_clean)
+            context.getString(R.string.apk_info_vt_clean)
             VtStatus.MALICIOUS -> context.getString(R.string.vt_notif_result_malicious) to
-                    context.getString(R.string.apk_info_vt_malicious, result.malicious)
+            context.getString(R.string.apk_info_vt_malicious, result.malicious)
             VtStatus.SUSPICIOUS -> context.getString(R.string.vt_notif_result_suspicious) to
-                    context.getString(R.string.apk_info_vt_suspicious, result.suspicious)
+            context.getString(R.string.apk_info_vt_suspicious, result.suspicious)
             VtStatus.NOT_FOUND -> context.getString(R.string.vt_notif_result_done) to
-                    context.getString(R.string.apk_info_vt_not_found)
+            context.getString(R.string.apk_info_vt_not_found)
             VtStatus.RATE_LIMITED,
             VtStatus.NO_API_KEY,
             VtStatus.INVALID_API_KEY,
             VtStatus.TOO_LARGE,
             VtStatus.ERROR -> context.getString(R.string.vt_notif_result_error) to when {
                 result.errorMessage == VirusDetecService.NETWORK_ERROR_TAG ->
-                    context.getString(R.string.apk_info_vt_network_error)
+                context.getString(R.string.apk_info_vt_network_error)
                 else -> result.errorMessage.ifBlank { "" }
             }
             else -> context.getString(R.string.vt_notif_result_done) to ""
