@@ -18,6 +18,7 @@ import app.pwhs.core.domain.scanner.ScannerVerdict
 import app.pwhs.core.domain.scanner.SecurityScanResult
 import app.pwhs.core.network.VirusTotalKeyManager
 import app.pwhs.core.network.VirusTotalService
+import app.pwhs.core.util.ApkContentAccessor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -26,16 +27,16 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
-import app.pwhs.core.util.ApkContentAccessor
+import java.io.InputStream
 
 class VirusTotalScanner(
     private val service: VirusTotalService,
     private val keyManager: VirusTotalKeyManager = VirusTotalKeyManager,
     private val contentAccessor: ApkContentAccessor? = null,
 ) : ApkSecurityScanner {
-
+    
     override val providerId: ScannerProviderId = ScannerProviderId.VIRUSTOTAL
-
+    
     override val capabilities: ScannerCapabilities = ScannerCapabilities(
         supportsHashLookup = true,
         supportsBinaryUpload = true,
@@ -44,11 +45,9 @@ class VirusTotalScanner(
         maxFileSizeBytes = VirusTotalService.SIZE_LIMIT_LARGE,
         supportsStreamingProgress = true,
     )
-
-    override suspend fun isConfigured(context: Context): Boolean {
-        return keyManager.canUseVirusTotal(context)
-    }
-
+    
+    override suspend fun isConfigured(context: Context): Boolean = keyManager.canUseVirusTotal(context)
+    
     override suspend fun lookupHash(
         context: Context,
         sha256: String,
@@ -85,7 +84,7 @@ class VirusTotalScanner(
             Result.failure(e)
         }
     }
-
+    
     override fun scanApk(
         context: Context,
         uri: Uri,
@@ -98,17 +97,18 @@ class VirusTotalScanner(
             send(ScanStep.Failed(ScanError.FileTooLarge(providerId, sizeBytes, VirusTotalService.SIZE_LIMIT_LARGE)))
             return@channelFlow
         }
-
+        
+        // Hash
         val sha256 = if (metadata.sha256.isNotBlank()) {
             metadata.sha256
         } else {
             send(ScanStep.Hashing(0))
-            val hash = try {
+            val hash: String? = try {
                 context.contentResolver.openInputStream(uri)?.use { service.computeSha256(it) }
-                    ?: contentAccessor?.sha256(context, uri)?.sha256      // ← 加这行
+                    ?: contentAccessor?.sha256(context, uri)?.sha256
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 null
             }
             if (hash.isNullOrBlank()) {
@@ -118,12 +118,12 @@ class VirusTotalScanner(
             send(ScanStep.Hashing(100))
             hash
         }
-
+        
         if (sha256.isBlank()) {
             send(ScanStep.Failed(ScanError.Generic(providerId, "Could not hash APK file")))
             return@channelFlow
         }
-
+        
         if (!options.forceRecheck) {
             send(ScanStep.LookupCache(sha256))
             val checkResult = keyManager.checkFile(context, service, sha256)
@@ -144,9 +144,7 @@ class VirusTotalScanner(
                     send(ScanStep.Failed(ScanError.NoApiKey(providerId, "VirusTotal API key missing or quota exhausted")))
                     return@channelFlow
                 }
-                VtStatus.NOT_FOUND -> {
-                    // Proceed to upload
-                }
+                VtStatus.NOT_FOUND -> Unit
                 else -> {
                     if (checkResult.errorMessage == VirusTotalService.NETWORK_ERROR_TAG) {
                         send(ScanStep.Failed(ScanError.NetworkError(providerId, message = "Network error during VirusTotal lookup")))
@@ -155,21 +153,84 @@ class VirusTotalScanner(
                 }
             }
         }
-
+        
         if (!options.allowUpload) {
             send(ScanStep.Failed(ScanError.NotFound(providerId, sha256)))
             return@channelFlow
         }
-
+        
+        // Upload —— accessor 流优先
+        val accessor = contentAccessor
+        val streamLength: Long? = if (accessor != null) {
+            runCatching {
+                val len = accessor.length(context, uri).takeIf { it > 0L }
+                    ?: metadata.fileSizeBytes.takeIf { it > 0L }
+                    ?: sizeBytes
+                if (len <= 0L) return@runCatching null
+                val probe = accessor.openStream(context, uri) ?: return@runCatching null
+                runCatching { probe.close() }
+                len
+            }.onFailure { Timber.w(it, "VirusTotalScanner: accessor probe failed") }.getOrNull()
+        } else null
+        
+        if (streamLength != null && streamLength > 0L) {
+            try {
+                send(ScanStep.Uploading(progressPercent = 0, bytesUploaded = 0L, totalBytes = streamLength))
+                val open: () -> InputStream? = { accessor!!.openStream(context, uri) }
+                val result = keyManager.uploadAndPollStream(
+                    context = context,
+                    service = service,
+                    sha256 = sha256,
+                    length = streamLength,
+                    fileName = fileName,
+                    open = open,
+                    onUploadProgress = { pct ->
+                        val sent = (streamLength * pct / 100).coerceAtMost(streamLength)
+                        trySend(ScanStep.Uploading(progressPercent = pct, bytesUploaded = sent, totalBytes = streamLength))
+                    },
+                    onQueued = { analysisId ->
+                        trySend(ScanStep.Queued(queuePosition = null, message = "Queued", analysisId = analysisId))
+                    },
+                    onPollProgress = { status, analysisId ->
+                        when (status) {
+                            VtStatus.QUEUED -> trySend(ScanStep.Queued(queuePosition = null, message = "Queued", analysisId = analysisId))
+                            VtStatus.ANALYZING -> trySend(ScanStep.Analyzing(progressPercent = null, stageDescription = "Engines running"))
+                            else -> Unit
+                        }
+                    },
+                )
+                when (result.status) {
+                    VtStatus.CLEAN, VtStatus.MALICIOUS, VtStatus.SUSPICIOUS ->
+                    send(ScanStep.Completed(toSecurityScanResult(result, sha256)))
+                    VtStatus.RATE_LIMITED ->
+                    send(ScanStep.Failed(ScanError.RateLimited(providerId, result.errorMessage.toLongOrNull(), "VirusTotal rate limit exceeded")))
+                    VtStatus.INVALID_API_KEY ->
+                    send(ScanStep.Failed(ScanError.InvalidApiKey(providerId, "VirusTotal API key is invalid")))
+                    VtStatus.NO_API_KEY ->
+                    send(ScanStep.Failed(ScanError.NoApiKey(providerId, "VirusTotal API key not configured or quota exhausted")))
+                    VtStatus.TOO_LARGE ->
+                    send(ScanStep.Failed(ScanError.FileTooLarge(providerId, streamLength, VirusTotalService.SIZE_LIMIT_LARGE)))
+                    else ->
+                    send(ScanStep.Failed(ScanError.ServerError(providerId, 500, result.errorMessage.ifBlank { "VirusTotal upload failed" })))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "VirusTotalScanner stream upload failed")
+                send(ScanStep.Failed(ScanError.ServerError(providerId, 500, e.message ?: "Scan failed")))
+            }
+            return@channelFlow
+        }
+        
+        // 兜底 tempFile
         val tempFile = createTempApkFile(context, uri, fileName)
         if (tempFile == null || !tempFile.exists()) {
             send(ScanStep.Failed(ScanError.Generic(providerId, "Could not prepare file for upload")))
             return@channelFlow
         }
-
+        
         try {
             send(ScanStep.Uploading(progressPercent = 0, bytesUploaded = 0L, totalBytes = tempFile.length()))
-
             val uploadAndPollResult = keyManager.uploadAndPoll(
                 context = context,
                 service = service,
@@ -190,38 +251,32 @@ class VirusTotalScanner(
                     }
                 }
             )
-
+            
             when (uploadAndPollResult.status) {
-                VtStatus.CLEAN, VtStatus.MALICIOUS, VtStatus.SUSPICIOUS -> {
-                    send(ScanStep.Completed(toSecurityScanResult(uploadAndPollResult, sha256)))
-                }
-                VtStatus.RATE_LIMITED -> {
-                    send(ScanStep.Failed(ScanError.RateLimited(providerId, uploadAndPollResult.errorMessage.toLongOrNull(), "VirusTotal rate limit exceeded during analysis")))
-                }
-                VtStatus.INVALID_API_KEY -> {
-                    send(ScanStep.Failed(ScanError.InvalidApiKey(providerId, "VirusTotal API key is invalid")))
-                }
-                VtStatus.NO_API_KEY -> {
-                    send(ScanStep.Failed(ScanError.NoApiKey(providerId, "VirusTotal API key not configured or quota exhausted")))
-                }
-                VtStatus.TOO_LARGE -> {
-                    send(ScanStep.Failed(ScanError.FileTooLarge(providerId, tempFile.length(), VirusTotalService.SIZE_LIMIT_LARGE)))
-                }
-                else -> {
-                    send(ScanStep.Failed(ScanError.ServerError(providerId, 500, uploadAndPollResult.errorMessage.ifBlank { "VirusTotal upload failed" })))
-                }
+                VtStatus.CLEAN, VtStatus.MALICIOUS, VtStatus.SUSPICIOUS ->
+                send(ScanStep.Completed(toSecurityScanResult(uploadAndPollResult, sha256)))
+                VtStatus.RATE_LIMITED ->
+                send(ScanStep.Failed(ScanError.RateLimited(providerId, uploadAndPollResult.errorMessage.toLongOrNull(), "VirusTotal rate limit exceeded during analysis")))
+                VtStatus.INVALID_API_KEY ->
+                send(ScanStep.Failed(ScanError.InvalidApiKey(providerId, "VirusTotal API key is invalid")))
+                VtStatus.NO_API_KEY ->
+                send(ScanStep.Failed(ScanError.NoApiKey(providerId, "VirusTotal API key not configured or quota exhausted")))
+                VtStatus.TOO_LARGE ->
+                send(ScanStep.Failed(ScanError.FileTooLarge(providerId, tempFile.length(), VirusTotalService.SIZE_LIMIT_LARGE)))
+                else ->
+                send(ScanStep.Failed(ScanError.ServerError(providerId, 500, uploadAndPollResult.errorMessage.ifBlank { "VirusTotal upload failed" })))
             }
         } finally {
             tempFile.delete()
         }
     }.flowOn(Dispatchers.IO)
-
+    
     private fun queryFileSize(context: Context, uri: Uri): Long {
         return runCatching {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
         }.getOrNull() ?: 0L
     }
-
+    
     private suspend fun createTempApkFile(context: Context, uri: Uri, fileName: String): File? = withContext(Dispatchers.IO) {
         runCatching {
             val ext = fileName.substringAfterLast('.', "apk").ifBlank { "apk" }
@@ -232,7 +287,7 @@ class VirusTotalScanner(
             f
         }.getOrNull()
     }
-
+    
     private fun toSecurityScanResult(vtResult: VtResult, sha256: String): SecurityScanResult {
         val verdict = when {
             vtResult.malicious > 0 -> ScannerVerdict.MALICIOUS
@@ -240,29 +295,25 @@ class VirusTotalScanner(
             vtResult.status == VtStatus.CLEAN || vtResult.harmless > 0 -> ScannerVerdict.SAFE
             else -> ScannerVerdict.UNKNOWN
         }
-
+        
         val detections = vtResult.engineResults.map {
-            EngineDetection(
-                engineName = it.engineName,
-                category = it.category,
-                result = it.result,
+            EngineDetection(engineName = it.engineName, category = it.category, result = it.result)
+        }
+        
+        val findings = vtResult.engineResults
+        .filter { it.category in setOf("malicious", "suspicious") }
+        .map {
+            ScannerFinding(
+                scanner = "virustotal",
+                ruleId = "vt_${it.engineName.lowercase()}",
+                title = it.engineName,
+                description = it.result ?: it.category,
+                severity = if (it.category == "malicious") ScannerSeverity.HIGH else ScannerSeverity.MEDIUM,
             )
         }
-
-        val findings = vtResult.engineResults
-            .filter { it.category in setOf("malicious", "suspicious") }
-            .map {
-                ScannerFinding(
-                    scanner = "virustotal",
-                    ruleId = "vt_${it.engineName.lowercase()}",
-                    title = it.engineName,
-                    description = it.result ?: it.category,
-                    severity = if (it.category == "malicious") ScannerSeverity.HIGH else ScannerSeverity.MEDIUM,
-                )
-            }
-
+        
         val total = vtResult.malicious + vtResult.suspicious + vtResult.harmless + vtResult.undetected
-
+        
         return SecurityScanResult(
             providerId = ScannerProviderId.VIRUSTOTAL,
             sha256 = sha256,
@@ -279,6 +330,6 @@ class VirusTotalScanner(
             scannedAtMillis = System.currentTimeMillis(),
         )
     }
-
+    
     class ScanErrorException(val error: ScanError) : Exception(error.message, error.cause)
 }
