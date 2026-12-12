@@ -11,10 +11,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.File
+import java.io.InputStream
 import java.util.Locale
 
 object VirusTotalKeyManager {
-
+    
     const val RC_KEY_APPSHIELD_DAILY_LIMIT = "appshield_daily_free_limit"
     const val RC_KEY_NEW_USER_PRO_TRIAL_ENABLED = "new_user_pro_trial_enabled"
     const val RC_KEY_NEW_USER_PRO_TRIAL_DAYS = "new_user_pro_trial_days"
@@ -29,7 +30,7 @@ object VirusTotalKeyManager {
     const val RC_KEY_REVIEW_DIALOG_TRIGGER_ENABLED = "review_dialog_trigger_enabled"
     const val DEFAULT_APPSHIELD_DAILY_LIMIT = 3
     const val DEFAULT_TRIAL_DAILY_LIMIT = DEFAULT_APPSHIELD_DAILY_LIMIT
-
+    
     fun isNewUserProTrialEnabled(): Boolean = remoteSource.isNewUserProTrialEnabled()
     fun getNewUserProTrialDays(): Int = remoteSource.getNewUserProTrialDays()
     fun isMilestoneProTrialEnabled(): Boolean = remoteSource.isMilestoneProTrialEnabled()
@@ -43,32 +44,32 @@ object VirusTotalKeyManager {
     fun isReviewCustomUiEnabled(): Boolean = remoteSource.isReviewCustomUiEnabled()
     fun isReviewDialogTriggerEnabled(): Boolean = remoteSource.isReviewDialogTriggerEnabled()
     suspend fun ensureRemoteConfigFetched() = remoteSource.ensureFetched()
-
+    
     private val VT_KEY_REGEX = Regex("""\b[0-9a-fA-F]{64}\b""")
-
+    
     @Volatile
     private var remoteSource: VtRemoteConfigSource = NoOpVtRemoteConfigSource
-
+    
     @set:VisibleForTesting
     internal var userApiKeyOverride: String? = null
-
+    
     fun install(source: VtRemoteConfigSource) {
         remoteSource = source
     }
-
+    
     internal fun resetForTesting() {
         remoteSource = NoOpVtRemoteConfigSource
         userApiKeyOverride = null
     }
-
+    
     fun parseKeyPool(raw: String): List<String> {
         if (raw.isBlank()) return emptyList()
         return VT_KEY_REGEX.findAll(raw)
-            .map { it.value.lowercase(Locale.US) }
-            .distinct()
-            .toList()
+        .map { it.value.lowercase(Locale.US) }
+        .distinct()
+        .toList()
     }
-
+    
     suspend fun readUserApiKey(context: Context): String {
         userApiKeyOverride?.let { return it }
         return try {
@@ -80,7 +81,7 @@ object VirusTotalKeyManager {
             ""
         }
     }
-
+    
     suspend fun isProUser(context: Context): Boolean {
         return try {
             val prefs = context.dataStore.data.first()
@@ -93,7 +94,7 @@ object VirusTotalKeyManager {
             false
         }
     }
-
+    
     fun observeQuotaStatus(context: Context): Flow<VtQuotaStatus> {
         return context.dataStore.data.map { prefs ->
             val hasPersonalKey = !prefs[SharedPrefsKeys.VIRUSTOTAL_API_KEY]?.trim().isNullOrBlank()
@@ -102,24 +103,18 @@ object VirusTotalKeyManager {
             val isPro = isPurchasedPro || (trialExp > VirusTotalQuotaStore.currentTrueTimeMillis())
             val usedToday = VirusTotalQuotaStore.parseAppShieldHashesToday(prefs).size
             val limit = remoteSource.getDailyLimit().takeIf { it > 0 } ?: DEFAULT_TRIAL_DAILY_LIMIT
-            VtQuotaStatus(
-                hasPersonalKey = hasPersonalKey,
-                isProUser = isPro,
-                isFallbackEnabled = false,
-                usedToday = usedToday,
-                dailyLimit = limit,
-            )
+            VtQuotaStatus(hasPersonalKey, isPro, false, usedToday, limit)
         }
     }
-
+    
     suspend fun canUseVirusTotal(context: Context, sha256: String = ""): Boolean {
         return readUserApiKey(context).isNotBlank()
     }
-
+    
     suspend fun shouldAutoLookupHash(context: Context, sha256: String): Boolean {
         return readUserApiKey(context).isNotBlank()
     }
-
+    
     suspend fun checkFile(context: Context, service: VirusTotalService, sha256: String): VtResult {
         if (sha256.isBlank()) {
             return VtResult(status = VtStatus.ERROR, errorMessage = "Could not hash file")
@@ -130,7 +125,7 @@ object VirusTotalKeyManager {
         }
         return service.checkFile(userKey, sha256)
     }
-
+    
     suspend fun uploadAndPoll(
         context: Context,
         service: VirusTotalService,
@@ -144,19 +139,8 @@ object VirusTotalKeyManager {
         if (userKey.isBlank()) {
             return VtResult(status = VtStatus.NO_API_KEY)
         }
-        return executeUploadAndPollWithSingleKey(userKey, service, file, onUploadProgress, onQueued, onPollProgress)
-    }
-
-    private suspend fun executeUploadAndPollWithSingleKey(
-        apiKey: String,
-        service: VirusTotalService,
-        file: File,
-        onUploadProgress: (Int) -> Unit,
-        onQueued: (String) -> Unit,
-        onPollProgress: (VtStatus, String) -> Unit,
-    ): VtResult {
         onUploadProgress(0)
-        val uploadResult = service.uploadFile(apiKey, file, onUploadProgress)
+        val uploadResult = service.uploadFile(userKey, file) { pct -> onUploadProgress(pct) }
         val analysisId = uploadResult.getOrElse { e ->
             return if (e is VirusTotalService.VtHttpException) {
                 VtResult(status = e.vtStatus, errorMessage = e.message.orEmpty())
@@ -165,8 +149,43 @@ object VirusTotalKeyManager {
             }
         }
         onQueued(analysisId)
-        return service.pollAnalysis(apiKey, analysisId) { status ->
-            onPollProgress(status, analysisId)
+        return service.pollAnalysis(userKey, analysisId) { status -> onPollProgress(status, analysisId) }
+    }
+    
+    /**
+     * 零副本流式上传 + 轮询。[open] 每次调用返回新流，内部重试时重新打开。
+     */
+    suspend fun uploadAndPollStream(
+        context: Context,
+        service: VirusTotalService,
+        sha256: String,
+        length: Long,
+        fileName: String,
+        open: () -> InputStream?,
+        onUploadProgress: (Int) -> Unit,
+        onQueued: (String) -> Unit = {},
+        onPollProgress: (VtStatus, String) -> Unit = { _, _ -> },
+    ): VtResult {
+        val userKey = readUserApiKey(context)
+        if (userKey.isBlank()) {
+            return VtResult(status = VtStatus.NO_API_KEY)
         }
+        onUploadProgress(0)
+        val uploadResult = service.uploadFileStream(
+            apiKey = userKey,
+            length = length,
+            fileName = fileName,
+            open = open,
+            onProgress = { pct -> onUploadProgress(pct) },
+        )
+        val analysisId = uploadResult.getOrElse { e ->
+            return if (e is VirusTotalService.VtHttpException) {
+                VtResult(status = e.vtStatus, errorMessage = e.message.orEmpty())
+            } else {
+                VtResult(status = VtStatus.ERROR, errorMessage = e.message ?: "Upload failed")
+            }
+        }
+        onQueued(analysisId)
+        return service.pollAnalysis(userKey, analysisId) { status -> onPollProgress(status, analysisId) }
     }
 }
