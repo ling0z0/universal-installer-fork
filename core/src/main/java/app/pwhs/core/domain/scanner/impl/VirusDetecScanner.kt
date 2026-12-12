@@ -243,7 +243,7 @@ class VirusDetecScanner(
                 val uploadRes = service.uploadBinaryStream(
                     uploadUrl = ticket.uploadUrl,
                     length = streamLength,
-                    mimeType = APK_MIME,
+                    contentType = APK_MIME,
                     open = open,
                 ) { pct ->
                     val sent = (streamLength * pct / 100).coerceAtMost(streamLength)
