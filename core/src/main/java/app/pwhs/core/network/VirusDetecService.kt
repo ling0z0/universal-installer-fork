@@ -169,32 +169,33 @@ open class VirusDetecService(
         }
     }
     
-    open suspend fun uploadBinary(
-        uploadUrl: String,
-        file: File,
-        onProgress: (Int) -> Unit = {},
-    ): Result<Unit> = BinaryUploadClient.putFile(
-        uploadUrl = uploadUrl,
-        file = file,
-        onProgress = onProgress,
-    )
-    
-    /**
-     * 零副本流式上传。每次重试时 [open] 会被重新调用，保证拿到新流。
-     */
-    open suspend fun uploadBinaryStream(
-        uploadUrl: String,
-        length: Long,
-        contentType: String = APK_MIME,
-        open: () -> InputStream?,
-        onProgress: (Int) -> Unit = {},
-    ): Result<Unit> = BinaryUploadClient.putStream(
-        uploadUrl = uploadUrl,
-        length = length,
-        contentType = contentType,
-        openStream = open,
-        onProgress = onProgress,
-    )
+    const val APK_MIME = "application/vnd.android.package-archive"
+}
+
+open suspend fun uploadBinary(
+    uploadUrl: String,
+    file: File,
+    onProgress: (Int) -> Unit = {},
+): Result<Unit> = BinaryUploadClient.putFile(
+    uploadUrl = uploadUrl,
+    file = file,
+    onProgress = onProgress,
+)
+
+/** 零副本流式上传。每次重试时 [open] 会被重新调用。 */
+open suspend fun uploadBinaryStream(
+    uploadUrl: String,
+    length: Long,
+    mimeType: String = APK_MIME,
+    open: () -> InputStream?,
+    onProgress: (Int) -> Unit = {},
+): Result<Unit> = BinaryUploadClient.putStream(
+    uploadUrl = uploadUrl,
+    length = length,
+    contentType = mimeType,
+    openStream = open,
+    onProgress = onProgress,
+)
     
     open suspend fun startScan(
         jobId: String,
