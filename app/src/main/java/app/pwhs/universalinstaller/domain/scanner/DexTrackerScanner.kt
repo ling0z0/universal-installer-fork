@@ -147,39 +147,41 @@ object DexTrackerScanner {
      */
     fun scanApk(context: android.content.Context, uri: Uri, accessor: ApkContentAccessor? = null): List<TrackerInfo> {
         val (_, trie) = getOrLoadRules(context)
-
-    // 1. 原逻辑（file + resolver）
-    try {
-        if (uri.scheme == "file") {
-            val path = uri.path
-            if (path != null) {
-                val file = File(path)
-                if (file.exists() && file.length() > 0) {
-                    return scanApk(file, trie)   // 走 ZipFile 分支
+        
+        // 1. 原逻辑：file 直接 ZipFile / 其他走 resolver
+        try {
+            if (uri.scheme == "file") {
+                val path = uri.path
+                if (path != null) {
+                    val file = File(path)
+                    if (file.exists() && file.length() > 0) {
+                        return scanApk(file, trie)
+                    }
                 }
             }
-        }
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            BufferedInputStream(stream, 64 * 1024).use { bis ->
-                return scanApkStream(bis, trie)
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BufferedInputStream(stream, 64 * 1024).use { bis ->
+                    return scanApkStream(bis, trie)
+                }
             }
+        } catch (t: Throwable) {
+            Timber.w(t, "DexTrackerScanner: primary scan failed for %s", uri)
         }
-    } catch (t: Throwable) {
-        Timber.w(t, "DexTrackerScanner: primary scan failed for %s", uri)
-    }
-
-    // 2. fallback: accessor 零副本流（root 管道 / 真实路径）
-    accessor?.openStream(context, uri)?.let { stream ->
+        
+        // 2. accessor 零副本 fallback
+        val accessorStream = accessor?.openStream(context, uri)
+        if (accessorStream == null) {
+            Timber.w("DexTrackerScanner: accessor unavailable for %s (injected=%s)", uri, accessor != null)
+            return emptyList()
+        }
         return try {
-            BufferedInputStream(stream, 64 * 1024).use { bis ->
+            BufferedInputStream(accessorStream, 64 * 1024).use { bis ->
                 scanApkStream(bis, trie)
             }
         } catch (t: Throwable) {
             Timber.w(t, "DexTrackerScanner: accessor scan failed for %s", uri)
             emptyList()
         }
-    }
-    return emptyList()
 }
 
     /**
