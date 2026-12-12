@@ -35,7 +35,7 @@ class InstallParseDelegate(
     private val obbDelegate: InstallObbDelegate,
     private val onProfileMatched: (String) -> Unit,
     private val onParseFailed: ((String) -> Unit)? = null,
-    private val contentAccessor: ApkContentAccessor,   // ← 去掉默认值，强制调用方传
+    private val contentAccessor: ApkContentAccessor,
 ) {
     constructor(
         application: Application,
@@ -45,7 +45,7 @@ class InstallParseDelegate(
         obbDelegate: InstallObbDelegate,
         onProfileMatched: (String) -> Unit,
         onParseFailed: ((String) -> Unit)? = null,
-        contentAccessor: ApkContentAccessor?,   // secondary 仍允许 null（测试场景）
+        contentAccessor: ApkContentAccessor?,
     ) : this(
         application = application,
         scope = scope,
@@ -266,6 +266,7 @@ class InstallParseDelegate(
                 current = current,
                 scannerOrchestrator = securityScannerOrchestrator,
                 virusTotalNotifier = virusTotalNotifier,
+                contentAccessor = contentAccessor,   // ← 新增
                 onUpdateSha256 = { sha256 ->
                     _pendingApkInfo.value = _pendingApkInfo.value?.copy(sha256 = sha256)
                 },
@@ -282,7 +283,7 @@ class InstallParseDelegate(
             fun isStillCurrent() = pendingOriginalUri == originalUri
             if (InstallVirusTotalHelper.isDisabled(context, securityScannerOrchestrator)) {
                 val sha256 = contentAccessor.sha256(context, originalUri)?.sha256
-                    ?: InstallVirusTotalHelper.computeSha256(context, originalUri)
+                    ?: InstallVirusTotalHelper.computeSha256(context, originalUri, contentAccessor)
                 if (sha256.isNotBlank() && isStillCurrent()) {
                     _pendingApkInfo.value = _pendingApkInfo.value?.copy(sha256 = sha256)
                 }
@@ -293,6 +294,7 @@ class InstallParseDelegate(
                 originalUri = originalUri,
                 scannerOrchestrator = securityScannerOrchestrator,
                 apkInfo = _pendingApkInfo.value,
+                contentAccessor = contentAccessor,   // ← 新增
                 onHashingStart = {
                     if (isStillCurrent()) {
                         _pendingApkInfo.value = _pendingApkInfo.value?.copy(
