@@ -48,6 +48,9 @@ internal object BinaryUploadClient {
                     val pct = ((uploaded * 100L) / totalLength).toInt().coerceIn(0, 100)
                     if (pct != lastReportedPct) {
                         lastReportedPct = pct
+                        if (pct % 20 == 0 || pct == 1) {
+                            Timber.d("BinaryUpload: progress=$pct% ($uploaded/${totalLength}B)")
+                        }
                         onProgress(pct)
                     }
                 }
@@ -122,7 +125,7 @@ internal object BinaryUploadClient {
     }
     
     /**
-     * 零副本流式 PUT：每次写正文时调用 [openStream] 拿一个新流，失败重试会重新打开。
+     * 零副本流式 PUT。每次 writeTo 时调用 [openStream] 拿新流，重试（OkHttp 内部不会重试 PUT）也安全。
      */
     suspend fun putStream(
         uploadUrl: String,
