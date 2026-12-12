@@ -44,7 +44,8 @@ open class VirusDetecService(
         const val FALLBACK_BASE_URL = "https://virusdetec.nguyenquangminh623.workers.dev"
         const val DEFAULT_CLIENT_API_KEY = "vd_client_live_u89b21f00a"
         const val NETWORK_ERROR_TAG = "__NETWORK_ERROR__"
-
+        const val APK_MIME = "application/vnd.android.package-archive"
+        
         val defaultClient: HttpClient by lazy {
             HttpClient(OkHttp) {
                 install(HttpTimeout) {
@@ -55,7 +56,7 @@ open class VirusDetecService(
             }
         }
     }
-
+    
     private val httpHelper: VirusDetecHttpHelper = VirusDetecHttpHelper(
         client = client,
         baseUrl = baseUrl,
@@ -65,7 +66,7 @@ open class VirusDetecService(
         proTokenProvider = { proTokenProvider?.invoke() },
         syncTokenProvider = { syncTokenProvider?.invoke() },
     )
-
+    
     suspend fun computeSha256(input: InputStream): String = withContext(Dispatchers.IO) {
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(8192)
@@ -75,14 +76,14 @@ open class VirusDetecService(
         }
         digest.digest().joinToString("") { "%02x".format(it) }
     }
-
+    
     suspend fun checkHealth(): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatching {
             val response: HttpResponse = client.get("$baseUrl/health")
             response.status.isSuccess()
         }
     }
-
+    
     open suspend fun getServerTime(): Result<ServerTimeResponse> = withContext(Dispatchers.IO) {
         runCatching {
             val response = httpHelper.executeWithFallback { url ->
@@ -99,7 +100,7 @@ open class VirusDetecService(
             )
         }
     }
-
+    
     open suspend fun lookup(
         request: LookupRequest,
         language: String = Locale.getDefault().language.ifBlank { "vi" },
@@ -119,22 +120,22 @@ open class VirusDetecService(
                 if (request.receivers.isNotEmpty()) put("receivers", JSONArray(request.receivers))
                 if (request.installerPackage.isNotBlank()) put("installer_package", request.installerPackage)
             }
-
+            
             val response = httpHelper.executeWithFallback { url ->
                 client.post("$url/api/v1/scan/lookup") {
                     httpHelper.attachCommonHeaders(this, language)
                     setBody(payload.toString())
                 }
             }
-
+            
             if (!response.status.isSuccess()) {
                 httpHelper.handleApiError(response)
             }
-
+            
             parseLookupResponse(JSONObject(response.bodyAsText()))
         }
     }
-
+    
     open suspend fun createUploadTicket(
         sha256: String,
         fileSize: Long,
@@ -145,18 +146,18 @@ open class VirusDetecService(
                 put("sha256", sha256)
                 put("file_size", fileSize)
             }
-
+            
             val response = httpHelper.executeWithFallback { url ->
                 client.post("$url/api/v1/scan/upload-ticket") {
                     httpHelper.attachCommonHeaders(this, language)
                     setBody(payload.toString())
                 }
             }
-
+            
             if (!response.status.isSuccess()) {
                 httpHelper.handleApiError(response)
             }
-
+            
             val json = JSONObject(response.bodyAsText())
             UploadTicketResponse(
                 jobId = json.optSafeString("job_id"),
@@ -167,7 +168,7 @@ open class VirusDetecService(
             )
         }
     }
-
+    
     open suspend fun uploadBinary(
         uploadUrl: String,
         file: File,
@@ -177,7 +178,24 @@ open class VirusDetecService(
         file = file,
         onProgress = onProgress,
     )
-
+    
+    /**
+     * 零副本流式上传。每次重试时 [open] 会被重新调用，保证拿到新流。
+     */
+    open suspend fun uploadBinaryStream(
+        uploadUrl: String,
+        length: Long,
+        contentType: String = APK_MIME,
+        open: () -> InputStream?,
+        onProgress: (Int) -> Unit = {},
+    ): Result<Unit> = BinaryUploadClient.putStream(
+        uploadUrl = uploadUrl,
+        length = length,
+        contentType = contentType,
+        openStream = open,
+        onProgress = onProgress,
+    )
+    
     open suspend fun startScan(
         jobId: String,
         language: String = Locale.getDefault().language.ifBlank { "vi" },
@@ -202,7 +220,7 @@ open class VirusDetecService(
             JSONObject(response.bodyAsText()).optSafeString("status")
         }
     }
-
+    
     open fun watchScanStream(
         jobId: String,
         language: String = Locale.getDefault().language.ifBlank { "vi" },
@@ -211,7 +229,7 @@ open class VirusDetecService(
         val response: HttpResponse = client.get(streamUrl) {
             httpHelper.attachCommonHeaders(this, language, includeJsonContentType = false)
         }
-
+        
         val channel = response.bodyAsChannel()
         while (!channel.isClosedForRead) {
             val line = channel.readUTF8Line() ?: break
@@ -224,7 +242,7 @@ open class VirusDetecService(
             }
         }
     }.flowOn(Dispatchers.IO)
-
+    
     suspend fun submitFalsePositive(
         request: FalsePositiveRequest,
         language: String = Locale.getDefault().language.ifBlank { "vi" },
@@ -240,18 +258,18 @@ open class VirusDetecService(
                 if (request.sourceUrl.isNotBlank()) put("source_url", request.sourceUrl)
                 if (request.installSource.isNotBlank()) put("install_source", request.installSource)
             }
-
+            
             val response = httpHelper.executeWithFallback { url ->
                 client.post("$url/api/v1/reports/false-positive") {
                     httpHelper.attachCommonHeaders(this, language)
                     setBody(payload.toString())
                 }
             }
-
+            
             if (!response.status.isSuccess()) {
                 httpHelper.handleApiError(response)
             }
-
+            
             val json = JSONObject(response.bodyAsText())
             FalsePositiveResponse(
                 status = json.optSafeString("status"),
@@ -261,7 +279,7 @@ open class VirusDetecService(
             )
         }
     }
-
+    
     open suspend fun getTrialStatus(
         language: String = Locale.getDefault().language.ifBlank { "vi" },
     ): Result<TrialStatusResponse> = withContext(Dispatchers.IO) {
@@ -277,7 +295,7 @@ open class VirusDetecService(
             parseTrialStatusResponse(JSONObject(response.bodyAsText()))
         }
     }
-
+    
     open suspend fun claimTrial(
         claimType: String,
         durationHours: Int,
@@ -304,7 +322,7 @@ open class VirusDetecService(
             parseTrialStatusResponse(JSONObject(response.bodyAsText()))
         }
     }
-
+    
     open suspend fun verifyGooglePlayPurchase(
         purchaseToken: String,
         productId: String,
@@ -346,19 +364,10 @@ open class VirusDetecService(
             )
         }
     }
-
-    internal fun parseSseLine(line: String): ScanStepUpdate? =
-        VirusDetecJsonParser.parseSseLine(line)
-
-    internal fun parseTrialStatusResponse(json: JSONObject): TrialStatusResponse =
-        VirusDetecJsonParser.parseTrialStatusResponse(json)
-
-    internal fun parseLookupResponse(json: JSONObject): LookupResponse =
-        VirusDetecJsonParser.parseLookupResponse(json)
-
-    internal fun parseScanStepUpdate(json: JSONObject): ScanStepUpdate =
-        VirusDetecJsonParser.parseScanStepUpdate(json)
-
-    internal fun parseScanReport(json: JSONObject): ScanReport =
-        VirusDetecJsonParser.parseScanReport(json)
+    
+    internal fun parseSseLine(line: String): ScanStepUpdate? = VirusDetecJsonParser.parseSseLine(line)
+    internal fun parseTrialStatusResponse(json: JSONObject): TrialStatusResponse = VirusDetecJsonParser.parseTrialStatusResponse(json)
+    internal fun parseLookupResponse(json: JSONObject): LookupResponse = VirusDetecJsonParser.parseLookupResponse(json)
+    internal fun parseScanStepUpdate(json: JSONObject): ScanStepUpdate = VirusDetecJsonParser.parseScanStepUpdate(json)
+    internal fun parseScanReport(json: JSONObject): ScanReport = VirusDetecJsonParser.parseScanReport(json)
 }
