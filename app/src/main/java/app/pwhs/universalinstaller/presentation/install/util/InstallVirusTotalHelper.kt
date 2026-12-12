@@ -74,38 +74,28 @@ object InstallVirusTotalHelper {
         uri: Uri,
         contentAccessor: ApkContentAccessor?,
     ): Pair<Uri, File?> = withContext(Dispatchers.IO) {
-        // content:// 或非 file:// 直接返回
-        if (uri.scheme == "content") return@withContext uri to null
-        if (uri.scheme != "file") return@withContext uri to null
-        val path = uri.path ?: return@withContext uri to null
-        // 普通可读文件直接返回
-        if (File(path).canRead()) return@withContext uri to null
-        // 受限目录：需要 accessor
-        if (contentAccessor == null) {
-            Timber.w("prepareEffectiveUri: restricted file but contentAccessor==null, path=$path")
+        // accessor 可用 → 交给 scanner 内部流式上传，不复制
+        if (contentAccessor != null) {
+            Timber.d("prepareEffectiveUri: accessor available, deferring to scanner for zero-copy stream upload")
             return@withContext uri to null
         }
+        // accessor 不可用 → 受限目录时走 cache 副本兜底
+        if (uri.scheme != "file") return@withContext uri to null
+        val path = uri.path ?: return@withContext uri to null
+        if (File(path).canRead()) return@withContext uri to null
+        Timber.w("prepareEffectiveUri: accessor unavailable AND restricted file, will copy to cache as fallback")
+        // 老逻辑不变：用 contentResolver（可能失败）或 root 复制
         runCatching {
             val dest = File(context.cacheDir, "vt_scan_${System.currentTimeMillis()}.apk")
-            val stream = contentAccessor.openStream(context, uri)
-                ?: run {
-                Timber.w("prepareEffectiveUri: accessor.openStream returned null, path=$path")
-                return@runCatching null
-            }
-            stream.use { input ->
-                dest.outputStream().use { output ->
-                    input.copyTo(output, bufferSize = 128 * 1024)
-                }
-            }
-            if (dest.exists() && dest.length() > 0L) {
-                Timber.d("prepareEffectiveUri: copied restricted APK to cache ${dest.absolutePath}")
-                Uri.fromFile(dest) to dest
-            } else {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { output -> input.copyTo(output, 128 * 1024) }
+            } ?: return@runCatching null
+            if (dest.exists() && dest.length() > 0L) Uri.fromFile(dest) to dest else {
                 runCatching { dest.delete() }
                 null
             }
         }.getOrElse {
-            Timber.w(it, "prepareEffectiveUri: copy failed for $uri")
+            Timber.w(it, "prepareEffectiveUri: copy failed")
             null
         } ?: (uri to null)
     }
