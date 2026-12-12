@@ -18,7 +18,6 @@ import java.util.UUID
 import app.pwhs.core.util.ApkContentAccessor
 import android.content.ContentResolver
 import java.io.File
-import android.content.ContentResolver
 import com.topjohnwu.superuser.Shell
 import java.io.File
 import timber.log.Timber
