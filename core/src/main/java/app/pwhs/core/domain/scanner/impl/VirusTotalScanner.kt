@@ -27,10 +27,9 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import app.pwhs.core.util.ApkContentAccessor
-import app.pwhs.core.network
 
 class VirusTotalScanner(
-    private val service: VirusTotalService = VirusTotalService,
+    private val service: VirusTotalService,
     private val keyManager: VirusTotalKeyManager = VirusTotalKeyManager,
     private val contentAccessor: ApkContentAccessor? = null,
 ) : ApkSecurityScanner {
