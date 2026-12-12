@@ -18,6 +18,10 @@ import java.util.UUID
 import app.pwhs.core.util.ApkContentAccessor
 import android.content.ContentResolver
 import java.io.File
+import android.content.ContentResolver
+import com.topjohnwu.superuser.Shell
+import java.io.File
+import timber.log.Timber
 
 class InstallBatchDelegate(
     private val application: Application,
@@ -44,7 +48,7 @@ class InstallBatchDelegate(
         )
         batchParseJob?.cancel()
         batchParseJob = scope.launch {
-            val effectiveUris = uris.map { prepareParseUri(context, it, contentAccessor) }   // ← 新增
+            val effectiveUris = uris.map { prepareParseUri(context, it) }   // ← 新增
             val entries = BatchInstallHelper.parseBatchUrisWithAckpine(
                 context = context,
                 uris = effectiveUris,
@@ -129,9 +133,24 @@ class InstallBatchDelegate(
     }
 }
 
-private fun prepareParseUri(context: Context, uri: Uri, accessor: ApkContentAccessor?): Uri {
+private fun prepareParseUri(context: Context, uri: Uri): Uri {
     if (uri.scheme == ContentResolver.SCHEME_CONTENT) return uri
     val path = uri.path ?: return uri
     if (File(path).canRead()) return uri
     return copyApkToCacheForParsing(context, path)?.let { Uri.fromFile(it) } ?: uri
+}
+private fun copyApkToCacheForParsing(context: Context, originalPath: String): File? {
+    if (!Shell.rootAccess()) return null
+    val dest = File(
+        context.cacheDir,
+        "batch_parse_${originalPath.hashCode().toUInt()}_${Thread.currentThread().id}.apk",
+    )
+    val src = "'" + originalPath.replace("'", "'\\''") + "'"
+    val dst = "'" + dest.absolutePath.replace("'", "'\\''") + "'"
+    val result = Shell.cmd("cp $src $dst && chmod 644 $dst").exec()
+    if (result.isSuccess && dest.exists() && dest.length() > 0L) return dest
+    val detail = (result.out + result.err).joinToString("\n").ifBlank { "exit=${result.code}" }
+    Timber.w("InstallBatchDelegate copyApkToCacheForParsing failed: $detail")
+    runCatching { if (dest.exists()) dest.delete() }
+    return null
 }
