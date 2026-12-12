@@ -11,28 +11,24 @@ import okio.BufferedSink
 import timber.log.Timber
 import java.io.EOFException
 import java.io.File
+import java.io.InputStream
 import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
-/**
- * Direct OkHttp streaming uploader for presigned R2 PUT URLs (both single-PUT and multipart slices).
- * Streams in 128 KB chunks straight from [File] / [RandomAccessFile] to Okio's [BufferedSink]
- * with zero full-file buffering in memory, reporting progress and honoring coroutine cancellation.
- */
 internal object BinaryUploadClient {
     private const val BUFFER_SIZE_BYTES = 128 * 1024
     private const val DEFAULT_CONTENT_TYPE = "application/vnd.android.package-archive"
-
+    
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(5, TimeUnit.MINUTES)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .callTimeout(0, TimeUnit.SECONDS)
-            .build()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(5, TimeUnit.MINUTES)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .callTimeout(0, TimeUnit.SECONDS)
+        .build()
     }
-
+    
     suspend fun putFile(
         uploadUrl: String,
         file: File,
@@ -52,20 +48,13 @@ internal object BinaryUploadClient {
                     val pct = ((uploaded * 100L) / totalLength).toInt().coerceIn(0, 100)
                     if (pct != lastReportedPct) {
                         lastReportedPct = pct
-                        if (pct % 20 == 0 || pct == 1) {
-                            Timber.d("BinaryUpload: progress=$pct% ($uploaded/${totalLength}B)")
-                        }
                         onProgress(pct)
                     }
                 }
             },
         ).map { }
     }
-
-    /**
-     * Streams a bounded `[offset, offset + length)` byte slice of [file] to [uploadUrl] via HTTP PUT
-     * and returns the `ETag` response header (trimmed, or empty string if absent).
-     */
+    
     suspend fun putFileSlice(
         uploadUrl: String,
         file: File,
@@ -78,9 +67,7 @@ internal object BinaryUploadClient {
             require(offset >= 0L) { "Upload slice offset must be >= 0 (was $offset)" }
             require(length >= 0L) { "Upload slice length must be >= 0 (was $length)" }
             val startMs = System.currentTimeMillis()
-            Timber.d(
-                "BinaryUpload: starting PUT slice offset=$offset length=${length}B to ${uploadUrl.substringBefore('?')}"
-            )
+            Timber.d("BinaryUpload: starting PUT slice offset=$offset length=${length}B to ${uploadUrl.substringBefore('?')}")
             val mediaType = contentType.ifBlank { DEFAULT_CONTENT_TYPE }.toMediaType()
             val body = object : RequestBody() {
                 override fun contentType() = mediaType
@@ -99,9 +86,7 @@ internal object BinaryUploadClient {
                             val toRead = minOf(buffer.size.toLong(), remaining).toInt()
                             val read = raf.read(buffer, 0, toRead)
                             if (read <= 0) {
-                                throw EOFException(
-                                    "Unexpected EOF while streaming slice offset=$offset remaining=$remaining"
-                                )
+                                throw EOFException("Unexpected EOF while streaming slice offset=$offset remaining=$remaining")
                             }
                             sink.write(buffer, 0, read)
                             remaining -= read
@@ -111,10 +96,7 @@ internal object BinaryUploadClient {
                     }
                 }
             }
-            val request = Request.Builder()
-                .url(uploadUrl)
-                .put(body)
-                .build()
+            val request = Request.Builder().url(uploadUrl).put(body).build()
             val call = client.newCall(request)
             val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
                 if (cause != null) {
@@ -137,5 +119,74 @@ internal object BinaryUploadClient {
         }.onFailure { err ->
             Timber.w(err, "BinaryUpload: slice failed")
         }
+    }
+    
+    /**
+     * 零副本流式 PUT：每次写正文时调用 [openStream] 拿一个新流，失败重试会重新打开。
+     */
+    suspend fun putStream(
+        uploadUrl: String,
+        length: Long,
+        contentType: String = DEFAULT_CONTENT_TYPE,
+        openStream: () -> InputStream?,
+        onProgress: (Int) -> Unit = {},
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(length >= 0L) { "Upload length must be >= 0 (was $length)" }
+            val startMs = System.currentTimeMillis()
+            Timber.d("BinaryUpload: starting PUT stream length=${length}B to ${uploadUrl.substringBefore('?')}")
+            val mediaType = contentType.ifBlank { DEFAULT_CONTENT_TYPE }.toMediaType()
+            val body = object : RequestBody() {
+                override fun contentType() = mediaType
+                override fun contentLength() = length
+                override fun writeTo(sink: BufferedSink) {
+                    if (length == 0L) {
+                        onProgress(0)
+                        return
+                    }
+                    val input = openStream()
+                        ?: throw IllegalStateException("openStream() returned null — cannot upload stream")
+                    var lastReportedPct = -1
+                    input.use { stream ->
+                        val buffer = ByteArray(BUFFER_SIZE_BYTES)
+                        var uploaded = 0L
+                        while (true) {
+                            val read = stream.read(buffer)
+                            if (read < 0) break
+                            sink.write(buffer, 0, read)
+                            uploaded += read
+                            if (length > 0L) {
+                                val pct = ((uploaded * 100L) / length).toInt().coerceIn(0, 100)
+                                if (pct != lastReportedPct) {
+                                    lastReportedPct = pct
+                                    onProgress(pct)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            val request = Request.Builder().url(uploadUrl).put(body).build()
+            val call = client.newCall(request)
+            val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+                if (cause != null) {
+                    Timber.d("BinaryUpload: stream cancelled (${cause.javaClass.simpleName})")
+                    call.cancel()
+                }
+            }
+            try {
+                call.execute().use { response ->
+                    val elapsedMs = System.currentTimeMillis() - startMs
+                    Timber.d("BinaryUpload: stream HTTP ${response.code} in ${elapsedMs}ms")
+                    if (!response.isSuccessful) {
+                        throw IllegalStateException("Binary upload failed with HTTP ${response.code}")
+                    }
+                }
+            } finally {
+                cancelHandle?.dispose()
+            }
+        }.onFailure { err ->
+            Timber.w(err, "BinaryUpload: stream failed")
+        }.map { }
     }
 }
