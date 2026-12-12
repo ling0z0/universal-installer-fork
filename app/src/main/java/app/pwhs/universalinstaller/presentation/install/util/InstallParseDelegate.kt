@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import app.pwhs.core.domain.scanner.SecurityScannerOrchestrator
 import app.pwhs.core.network.VirusDetecService
+import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.universalinstaller.data.remote.VirusTotalNotifier
 import app.pwhs.universalinstaller.domain.model.ApkInfo
 import app.pwhs.universalinstaller.domain.model.InstallerProfile
@@ -25,7 +26,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.solrudev.ackpine.splits.SplitPackage
 import timber.log.Timber
-import app.pwhs.core.util.ApkContentAccessor
 
 class InstallParseDelegate(
     private val application: Application,
@@ -35,7 +35,7 @@ class InstallParseDelegate(
     private val obbDelegate: InstallObbDelegate,
     private val onProfileMatched: (String) -> Unit,
     private val onParseFailed: ((String) -> Unit)? = null,
-    private val contentAccessor: ApkContentAccessor? = null,   // 主 constructor 新增
+    private val contentAccessor: ApkContentAccessor,   // ← 去掉默认值，强制调用方传
 ) {
     constructor(
         application: Application,
@@ -45,50 +45,53 @@ class InstallParseDelegate(
         obbDelegate: InstallObbDelegate,
         onProfileMatched: (String) -> Unit,
         onParseFailed: ((String) -> Unit)? = null,
-        contentAccessor: ApkContentAccessor? = null,   // secondary 同步
+        contentAccessor: ApkContentAccessor?,   // secondary 仍允许 null（测试场景）
     ) : this(
-    application = application,
-    scope = scope,
-    securityScannerOrchestrator = SecurityScannerOrchestrator(
-        mapOf(
-            app.pwhs.core.domain.scanner.ScannerProviderId.VIRUSDETEC to
-            app.pwhs.core.domain.scanner.impl.VirusDetecScanner(virusDetecService, contentAccessor)
+        application = application,
+        scope = scope,
+        securityScannerOrchestrator = SecurityScannerOrchestrator(
+            scanners = mapOf(
+                app.pwhs.core.domain.scanner.ScannerProviderId.VIRUSDETEC to
+                app.pwhs.core.domain.scanner.impl.VirusDetecScanner(virusDetecService, contentAccessor),
+            ),
+            contentAccessor = contentAccessor,
         ),
-        contentAccessor = contentAccessor,
-    ),
-    contentAccessor = contentAccessor,
-    virusTotalNotifier = virusTotalNotifier,
-    obbDelegate = obbDelegate,
-    onProfileMatched = onProfileMatched,
-    onParseFailed = onParseFailed,
-)
+        virusTotalNotifier = virusTotalNotifier,
+        obbDelegate = obbDelegate,
+        onProfileMatched = onProfileMatched,
+        onParseFailed = onParseFailed,
+        contentAccessor = contentAccessor ?: throw IllegalArgumentException(
+            "InstallParseDelegate secondary constructor requires a non-null ApkContentAccessor"
+        ),
+    )
+    
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
-
+    
     private val _isApk = MutableStateFlow(false)
     val isApk: StateFlow<Boolean> = _isApk.asStateFlow()
-
+    
     private val _pendingApkInfo = MutableStateFlow<ApkInfo?>(null)
     val pendingApkInfo: StateFlow<ApkInfo?> = _pendingApkInfo.asStateFlow()
-
+    
     var pendingApkUris: List<Uri>? = null
-        private set
-
+    private set
+    
     var pendingFileName: String? = null
-        private set
-
+    private set
+    
     var pendingOriginalUri: Uri? = null
-        private set
-
+    private set
+    
     fun setPendingOriginalUri(uri: Uri?) {
         pendingOriginalUri = uri
     }
-
+    
     private var lastParsedApkInfo: ApkInfo? = null
     private var lastParsedApkUris: List<Uri>? = null
     private var lastParsedFileName: String? = null
     private var lastParsedOriginalUri: Uri? = null
-
+    
     fun stashCurrentParsed() {
         _pendingApkInfo.value?.let {
             lastParsedApkInfo = it
@@ -97,7 +100,7 @@ class InstallParseDelegate(
             lastParsedOriginalUri = pendingOriginalUri
         }
     }
-
+    
     fun restoreLastParsedIfEmpty(): Boolean {
         if (_pendingApkInfo.value != null) return true
         val info = lastParsedApkInfo ?: return false
@@ -107,12 +110,12 @@ class InstallParseDelegate(
         pendingOriginalUri = lastParsedOriginalUri
         return true
     }
-
+    
     private var scanJob: Job? = null
     private var parseJob: Job? = null
     private var hashJob: Job? = null
     private var trackerScanJob: Job? = null
-
+    
     fun parseApkInfo(
         context: Context,
         uri: Uri,
@@ -142,7 +145,7 @@ class InstallParseDelegate(
                     currentProfiles = currentProfiles,
                     appProfileMapping = appProfileMapping,
                 )
-
+                
                 if (result.info.packageName.isEmpty() ||
                     result.info.packageName == "Unknown" ||
                     (result.splitUris.isNullOrEmpty() && result.info.versionCode == 0L)
@@ -152,7 +155,7 @@ class InstallParseDelegate(
                     onParseFailed?.invoke(context.getString(app.pwhs.universalinstaller.R.string.dialog_parse_failed_text))
                     return@launch
                 }
-
+                
                 val status = if (result.info.packageName.isNotEmpty()) {
                     app.pwhs.core.telemetry.TelemetryEvents.PARSE_SUCCESS
                 } else {
@@ -184,7 +187,7 @@ class InstallParseDelegate(
             }
         }
     }
-
+    
     fun toggleSplit(index: Int) {
         val info = _pendingApkInfo.value ?: return
         val entries = info.splitEntries.toMutableList()
@@ -195,7 +198,7 @@ class InstallParseDelegate(
         _pendingApkInfo.value = info.copy(splitEntries = entries)
         pendingApkUris = entries.filter { it.selected }.map { it.uri }
     }
-
+    
     fun dismissPendingInstall() {
         scanJob?.cancel()
         hashJob?.cancel()
@@ -207,7 +210,7 @@ class InstallParseDelegate(
         pendingOriginalUri = null
         obbDelegate.clear()
     }
-
+    
     suspend fun stashPendingInstall(): PendingInstallStore.Entry? {
         val entry = PendingInstallStager.stashPendingInstall(
             context = application,
@@ -224,7 +227,7 @@ class InstallParseDelegate(
         }
         return entry
     }
-
+    
     fun restorePendingInstall(entry: PendingInstallStore.Entry) {
         _pendingApkInfo.value = entry.apkInfo
         pendingApkUris = entry.apkUris
@@ -233,12 +236,12 @@ class InstallParseDelegate(
         obbDelegate.restore(entry.obbEntries, entry.attachedObbs)
         stashCurrentParsed()
     }
-
+    
     fun updatePendingApkInfo(transform: (ApkInfo) -> ApkInfo) {
         val current = _pendingApkInfo.value ?: return
         _pendingApkInfo.value = transform(current)
     }
-
+    
     fun stopParsing() {
         _isLoading.value = false
         parseJob?.cancel()
@@ -246,7 +249,7 @@ class InstallParseDelegate(
         hashJob?.cancel()
         trackerScanJob?.cancel()
     }
-
+    
     fun scanVirusTotal(context: Context) {
         if (scanJob?.isActive == true) return
         val uri = pendingOriginalUri ?: return
@@ -272,17 +275,13 @@ class InstallParseDelegate(
             )
         }
     }
-
+    
     private fun launchHashLookupOnly(context: Context, originalUri: Uri) {
-        // Hashing runs outside parseJob: cancel any in-flight hash so a slow first file can
-        // never land its SHA-256 on a second APK parsed in the meantime.
         hashJob?.cancel()
         hashJob = scope.launch {
             fun isStillCurrent() = pendingOriginalUri == originalUri
             if (InstallVirusTotalHelper.isDisabled(context, securityScannerOrchestrator)) {
-                // VirusTotal is off: still populate the SHA-256 (it is shown with a copy action
-                // in the APK info) but skip every VirusTotal lookup.
-                val sha256 = contentAccessor?.sha256(context, originalUri)?.sha256
+                val sha256 = contentAccessor.sha256(context, originalUri)?.sha256
                     ?: InstallVirusTotalHelper.computeSha256(context, originalUri)
                 if (sha256.isNotBlank() && isStillCurrent()) {
                     _pendingApkInfo.value = _pendingApkInfo.value?.copy(sha256 = sha256)
@@ -322,7 +321,7 @@ class InstallParseDelegate(
             )
         }
     }
-
+    
     private fun launchTrackerScan(context: Context, uri: Uri, splitUris: List<Uri>?) {
         trackerScanJob?.cancel()
         trackerScanJob = scope.launch(Dispatchers.IO) {
