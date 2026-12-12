@@ -86,7 +86,7 @@ open class VirusTotalService(
     }
     
     /**
-     * 零副本流式上传。每次上传（含重试）时 [open] 会被重新调用，保证拿到新流。
+     * 零副本流式上传。每次重试时 [open] 会被重新调用。
      */
     open suspend fun uploadFileStream(
         apiKey: String,
@@ -231,7 +231,6 @@ open class VirusTotalService(
         }
         throw lastException ?: java.io.IOException("Stream upload failed after ${MAX_UPLOAD_RETRIES + 1} attempts")
     }
-    
     open suspend fun pollAnalysis(
         apiKey: String,
         analysisId: String,
