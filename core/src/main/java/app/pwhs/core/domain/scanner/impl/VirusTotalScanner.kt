@@ -104,11 +104,15 @@ class VirusTotalScanner(
         } else {
             send(ScanStep.Hashing(0))
             val hash = try {
-                context.contentResolver.openInputStream(uri)?.use { service.computeSha256(it) }.orEmpty()
+                context.contentResolver.openInputStream(uri)?.use { service.computeSha256(it) }
+                    ?: contentAccessor?.sha256(context, uri)?.sha256      // ← 加这行
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                send(ScanStep.Failed(ScanError.Generic(providerId, "Failed to compute SHA-256", e)))
+                null
+            }
+            if (hash.isNullOrBlank()) {
+                send(ScanStep.Failed(ScanError.Generic(providerId, "Failed to compute SHA-256")))
                 return@channelFlow
             }
             send(ScanStep.Hashing(100))
