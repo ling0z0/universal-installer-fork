@@ -338,7 +338,14 @@ open class VirusTotalService(
             suspicious > 0 -> VtStatus.SUSPICIOUS
             else -> VtStatus.CLEAN
         }
-        return VtResult(malicious, suspicious, harmless, undetected, status, engines)
+        return VtResult(
+            malicious = malicious,
+            suspicious = suspicious,
+            harmless = harmless,
+            undetected = undetected,
+            status = status,
+            engineResults = engines,
+        )
     }
     
     private suspend fun throwTyped(response: HttpResponse, what: String): Nothing {
