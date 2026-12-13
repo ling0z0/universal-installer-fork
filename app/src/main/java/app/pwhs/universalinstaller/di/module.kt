@@ -12,8 +12,6 @@ import app.pwhs.core.domain.scanner.impl.MockSecurityScanner
 import app.pwhs.core.domain.scanner.impl.OfflineStaticScanner
 import app.pwhs.core.domain.scanner.impl.VirusDetecScanner
 import app.pwhs.core.domain.scanner.impl.VirusTotalScanner
-import app.pwhs.core.util.RootStream                       // 新增
-import app.pwhs.universalinstaller.util.LibsuStream       // 新增
 import app.pwhs.core.network.DeviceIdProvider
 import app.pwhs.core.network.VirusTotalService
 import app.pwhs.universalinstaller.presentation.setting.virustotal.VirusTotalSettingViewModel
@@ -108,9 +106,6 @@ val appModule = module {
             }
         }
     }
-    // 流式读 APK 的 root 句柄：core 只认接口，app 侧用 libsu 实现
-    single<RootStream.ApkStreamOpener> { LibsuStream.opener }
-
     single {
         VirusDetecService(
             client = get(),
@@ -119,8 +114,8 @@ val appModule = module {
         )
     }
     single { VirusTotalService(get()) }
-    single { VirusDetecScanner(get<VirusDetecService>(), streamOpener = get()) }   // 改
-    single { VirusTotalScanner(get<VirusTotalService>(), streamOpener = get()) }   // 改
+    single { VirusDetecScanner(get<VirusDetecService>()) }
+    single { VirusTotalScanner(get<VirusTotalService>()) }
     single { OfflineStaticScanner() }
     single { MockSecurityScanner() }
     single<SecurityPreferencesDataSource> { DefaultSecurityPreferencesDataSource() }
@@ -166,5 +161,3 @@ val appModule = module {
     viewModelOf(::SecurityViewModel)
     viewModelOf(::StatsViewModel)
 }
-
-
