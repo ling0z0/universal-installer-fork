@@ -20,14 +20,18 @@ object AppCacheManager {
     private const val EXTERNAL_APKS_DIR = "external_apks"
     private const val STAGED_MAX_AGE_MS = 24 * 60 * 60 * 1000L // 24 hours
 
+    /** Filename prefix for temporary batch-parse copies created by InstallBatchDelegate. */
+    const val TEMP_PARSE_PREFIX = "batch_parse_"
+
+    /** Default grace period before a batch-parse temp file is eligible for TTL cleanup. */
+    private const val TEMP_PARSE_MAX_AGE_MS = 30 * 60 * 1000L // 30 minutes
+
     // Staged URI (and, for legacy entries, its file path) -> original external source URI.
     private val stagedToSource = ConcurrentHashMap<String, Uri>()
 
-    /**
-     * Accepts both keys: staged packages are usually `content://` URIs from our own FileProvider, so
-     * matching only on `file` paths would silently lose the mapping and delete the copy but leave the
-     * user's file behind.
-     */
+    // In-process registry of temp parse files; lets the creator release them deterministically.
+    private val registeredTempFiles: MutableSet<File> = ConcurrentHashMap.newKeySet()
+
     fun resolveOriginalSourceForStaged(uri: Uri): Uri? =
         stagedToSource[uri.toString()] ?: uri.path?.let { stagedToSource[it] }
 
@@ -36,27 +40,63 @@ object AppCacheManager {
         uri.path?.let { stagedToSource.remove(it) }
     }
 
-    /**
-     * Remembers that [staged] is a copy of [original], so deleting the install source removes the
-     * file the user actually owns. Registered by whoever creates the copy
-     * ([PendingInstallStager], [app.pwhs.universalinstaller.presentation.install.RestrictedRootFiles]).
-     */
     fun rememberStagedSource(staged: Uri, original: Uri) {
         stagedToSource[staged.toString()] = original
         staged.path?.let { stagedToSource[it] = original }
     }
 
-    /**
-     * Returns [uri] unchanged. Readable external packages stream from their original URI, so no
-     * second copy is made; restricted paths are staged by
-     * [app.pwhs.universalinstaller.presentation.install.RestrictedRootFiles].
-     */
     @Suppress("UNUSED_PARAMETER")
     suspend fun stageExternalUri(context: Context, uri: Uri, displayName: String): Uri? =
         withContext(Dispatchers.IO) {
             Timber.d("Skipping external URI staging; install will use original URI: $uri")
             uri
         }
+
+    // ---------------- batch-parse temp files ----------------
+
+    /** Register a temp file so [cleanupTempFile] / [cleanupAllTempFiles] can release it. */
+    fun registerTempFile(file: File) {
+        registeredTempFiles.add(file)
+    }
+
+    /**
+     * Delete a specific temp file (idempotent) and drop it from the registry.
+     * Safe to call after the file was already removed by [clearCache].
+     */
+    fun cleanupTempFile(file: File) {
+        registeredTempFiles.remove(file)
+        runCatching { if (file.exists()) file.delete() }
+    }
+
+    /** Drop every registered temp file — used by [clearCache] and best-effort process-exit sweeps. */
+    fun cleanupAllTempFiles() {
+        val snapshot = registeredTempFiles.toList()
+        registeredTempFiles.clear()
+        snapshot.forEach { runCatching { if (it.exists()) it.delete() } }
+    }
+
+    /**
+     * TTL sweep for batch-parse temp files that outlived their creating coroutine
+     * (process death, cancelled scope, etc.). Only files older than [maxAgeMs] are removed,
+     * so an in-flight parse is never disturbed. Call from Application.onCreate or a
+     * background maintenance job.
+     */
+    fun pruneStaleTempParseFiles(
+        context: Context,
+        maxAgeMs: Long = TEMP_PARSE_MAX_AGE_MS,
+    ) {
+        val now = System.currentTimeMillis()
+        context.cacheDir?.listFiles()?.forEach { file ->
+            if (!file.isFile) return@forEach
+            if (!file.name.startsWith(TEMP_PARSE_PREFIX)) return@forEach
+            if (now - file.lastModified() < maxAgeMs) return@forEach
+            runCatching {
+                if (file.delete()) {
+                    registeredTempFiles.remove(file)
+                }
+            }.onFailure { Timber.w(it, "pruneStaleTempParseFiles: failed to delete $file") }
+        }
+    }
 
     /** Calculates total cached bytes in internal and external cache directories. */
     fun getCacheSizeBytes(context: Context): Long {
@@ -68,12 +108,10 @@ object AppCacheManager {
         return size
     }
 
-    /**
-     * Clears all temporary files in internal and external cache directories, including staged
-     * packages. Returns the total number of bytes freed.
-     */
     suspend fun clearCache(context: Context): Long = withContext(Dispatchers.IO) {
         val initialSize = getCacheSizeBytes(context)
+        // Drop the registry first; the actual files are removed below along with the rest of cacheDir.
+        registeredTempFiles.clear()
         runCatching {
             context.cacheDir?.listFiles()?.forEach { file ->
                 file.deleteRecursively()
