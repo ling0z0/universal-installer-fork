@@ -1,5 +1,6 @@
 package app.pwhs.universalinstaller.di
 
+import android.app.Application
 import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import app.pwhs.universalinstaller.BuildConfig
@@ -32,6 +33,7 @@ import app.pwhs.universalinstaller.presentation.manage.logs.UninstallLogsViewMod
 import app.pwhs.universalinstaller.presentation.setting.backup.BackupViewModel
 import app.pwhs.universalinstaller.presentation.setting.security.SecurityViewModel
 import app.pwhs.universalinstaller.presentation.stats.StatsViewModel
+import com.topjohnwu.superuser.nio.FileSystemManager
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -50,6 +52,9 @@ import org.koin.dsl.module
 import ru.solrudev.ackpine.installer.PackageInstaller
 import ru.solrudev.ackpine.uninstaller.PackageUninstaller
 import timber.log.Timber
+import app.pwhs.core.util.ApkContentAccessor
+import app.pwhs.universalinstaller.privileged.PrivilegedServiceClient
+import app.pwhs.universalinstaller.util.LibsuApkContentAccessor
 
 val appModule = module {
     // Process-scoped coroutine scope for work that must outlive any single activity/VM —
@@ -58,6 +63,28 @@ val appModule = module {
     single<CoroutineScope>(qualifier = org.koin.core.qualifier.named("appScope")) {
         CoroutineScope(SupervisorJob() + Dispatchers.Default)
     }
+
+    // Root file accessor backed by libsu nio. The provider is evaluated lazily per call,
+    // so a PrivilegedServiceClient reconnect (root process restart) yields a fresh
+    // FileSystemManager without rebuilding this singleton.
+    single<ApkContentAccessor> {
+        val appContext = androidContext()
+        LibsuApkContentAccessor(
+            fileSystemManagerProvider = {
+                runCatching {
+                    val application = appContext.applicationContext as Application
+                    // PrivilegedServiceClient.obtain() blocks and requires a background thread;
+                    // it throws IllegalStateException on the main thread, which runCatching
+                    // turns into a null → nio strategy is skipped for this call.
+                    val service = PrivilegedServiceClient.obtain(application)
+                        ?: return@runCatching null
+                    FileSystemManager.getRemote(service.fileSystemService)
+                }.onFailure { Timber.w(it, "LibsuApkContentAccessor: getRemote failed") }
+                    .getOrNull()
+            },
+        )
+    }
+
     single { PackageInstaller.getInstance(get()) }
     single { PackageUninstaller.getInstance(get()) }
     factory { (handle: SavedStateHandle) -> SessionDataRepositoryImpl(handle) }
@@ -114,9 +141,9 @@ val appModule = module {
         )
     }
     single { VirusTotalService(get()) }
-    single { VirusDetecScanner(get<VirusDetecService>()) }
-    single { VirusTotalScanner(get<VirusTotalService>()) }
-    single { OfflineStaticScanner() }
+    single { VirusDetecScanner(get<VirusDetecService>(), get()) }
+    single { VirusTotalScanner(get<VirusTotalService>(), contentAccessor = get()) }
+    single { OfflineStaticScanner(contentAccessor = get()) }
     single { MockSecurityScanner() }
     single<SecurityPreferencesDataSource> { DefaultSecurityPreferencesDataSource() }
     single {
@@ -128,6 +155,7 @@ val appModule = module {
                 ScannerProviderId.MOCK to get<MockSecurityScanner>(),
             ),
             preferencesDataSource = get(),
+            contentAccessor = get(),
         )
     }
     single { VirusTotalNotifier(get()) }
@@ -147,6 +175,7 @@ val appModule = module {
             get(), get(), get(), get(), get(), get(),
             get(qualifier = org.koin.core.qualifier.named("appScope")),
             get(),
+            get<ApkContentAccessor>(),
         )
     }
     viewModelOf(::VirusTotalSettingViewModel)
