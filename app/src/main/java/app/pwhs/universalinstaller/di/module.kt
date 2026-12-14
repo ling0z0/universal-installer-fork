@@ -73,12 +73,11 @@ val appModule = module {
             fileSystemManagerProvider = {
                 runCatching {
                     val application = appContext.applicationContext as Application
-                    // PrivilegedServiceClient.obtain() blocks and requires a background thread;
-                    // it throws IllegalStateException on the main thread, which runCatching
-                    // turns into a null → nio strategy is skipped for this call.
-                    val service = PrivilegedServiceClient.obtain(application)
-                        ?: return@runCatching null
-                    FileSystemManager.getRemote(service.fileSystemService)
+                    PrivilegedServiceClient.obtain(application)?.let { service ->
+                        service.fileSystemService?.let { binder ->
+                            FileSystemManager.getRemote(binder)
+                        }
+                    }
                 }.onFailure { Timber.w(it, "LibsuApkContentAccessor: getRemote failed") }
                     .getOrNull()
             },
