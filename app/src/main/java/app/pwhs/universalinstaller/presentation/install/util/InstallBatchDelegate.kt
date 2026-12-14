@@ -1,19 +1,24 @@
 package app.pwhs.universalinstaller.presentation.install.util
 
 import android.app.Application
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
+import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.core.util.StorageUtil
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.presentation.install.BatchInstallState
 import app.pwhs.universalinstaller.presentation.install.controller.BaseInstallController
+import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import timber.log.Timber
+import java.io.File
 import java.util.UUID
 
 class InstallBatchDelegate(
@@ -32,7 +37,12 @@ class InstallBatchDelegate(
 
     private var batchParseJob: Job? = null
 
-    fun parseBatch(context: Context, uris: List<Uri>, mergeSplits: Boolean) {
+    fun parseBatch(
+        context: Context,
+        uris: List<Uri>,
+        mergeSplits: Boolean,
+        contentAccessor: ApkContentAccessor? = null,
+    ) {
         if (uris.size <= 1) return
         _batchState.value = BatchInstallState.Parsing(
             uris = uris,
@@ -41,15 +51,30 @@ class InstallBatchDelegate(
         )
         batchParseJob?.cancel()
         batchParseJob = scope.launch {
-            val entries = BatchInstallHelper.parseBatchUrisWithAckpine(
-                context = context,
-                uris = uris,
-                useMerge = mergeSplits,
-                onProgress = { processed, total ->
-                    _batchState.value = BatchInstallState.Parsing(uris, processed, total)
-                },
-            )
-            _batchState.value = BatchInstallState.Ready(entries)
+            val effectiveUris = uris.map { prepareParseUri(context, it) }
+            // Option A: temp parse copies are NOT deleted here. They may be referenced by
+            // BatchInstallState.Ready(entries).splitUris and consumed by executeBatchInstall
+            // after this coroutine returns. Reclamation is handled by
+            // AppCacheManager.pruneStaleTempParseFiles() (TTL) and clearCache().
+            try {
+                val entries = BatchInstallHelper.parseBatchUrisWithAckpine(
+                    context = context,
+                    uris = effectiveUris,
+                    useMerge = mergeSplits,
+                    onProgress = { processed, total ->
+                        _batchState.value = BatchInstallState.Parsing(uris, processed, total)
+                    },
+                )
+                _batchState.value = BatchInstallState.Ready(entries)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Timber.w(t, "InstallBatchDelegate: parseBatchUrisWithAckpine failed")
+                // On parse failure no Ready(entries) is published, so the temp files created
+                // for this attempt are unreachable; hand them to the TTL sweeper by leaving
+                // them registered. No eager delete to avoid racing a partially-built entry.
+                _batchState.value = BatchInstallState.Idle
+            }
         }
     }
 
@@ -123,4 +148,36 @@ class InstallBatchDelegate(
             )
         }
     }
+}
+
+private fun prepareParseUri(context: Context, uri: Uri): Uri {
+    if (uri.scheme == ContentResolver.SCHEME_CONTENT) return uri
+    val path = uri.path ?: return uri
+    if (File(path).canRead()) return uri
+    return copyApkToCacheForParsing(context, path)?.let { Uri.fromFile(it) } ?: uri
+}
+
+/**
+ * Root-only copy used by batch parsing (ackpine needs random access to the archive).
+ * The resulting file is registered with [AppCacheManager] and reclaimed by the TTL sweeper
+ * or [AppCacheManager.clearCache] — never eagerly, because [BatchInstallState.Ready] may
+ * still reference it after [InstallBatchDelegate.parseBatch] returns.
+ */
+private fun copyApkToCacheForParsing(context: Context, originalPath: String): File? {
+    if (!Shell.rootAccess()) return null
+    val dest = File(
+        context.cacheDir,
+        "${AppCacheManager.TEMP_PARSE_PREFIX}${originalPath.hashCode().toUInt()}_${Thread.currentThread().id}.apk",
+    )
+    val src = "'" + originalPath.replace("'", "'\\''") + "'"
+    val dst = "'" + dest.absolutePath.replace("'", "'\\''") + "'"
+    val result = Shell.cmd("cp $src $dst && chmod 644 $dst").exec()
+    if (result.isSuccess && dest.exists() && dest.length() > 0L) {
+        AppCacheManager.registerTempFile(dest)
+        return dest
+    }
+    val detail = (result.out + result.err).joinToString("\n").ifBlank { "exit=${result.code}" }
+    Timber.w("InstallBatchDelegate copyApkToCacheForParsing failed: $detail")
+    runCatching { if (dest.exists()) dest.delete() }
+    return null
 }
