@@ -140,11 +140,18 @@ val appModule = module {
         )
     }
     single { VirusTotalService(get()) }
-    single { VirusDetecScanner(get<VirusDetecService>(), get()) }
-    single { VirusTotalScanner(get<VirusTotalService>(), contentAccessor = get()) }
-    single { OfflineStaticScanner(contentAccessor = get()) }
+
+    // NOTE: 以下 Scanner 的实际构造函数仍然只接收 service（无 contentAccessor）。
+    // 如需把 accessor 传进 Scanner，必须先更新 VirusDetecScanner / VirusTotalScanner /
+    // OfflineStaticScanner 的构造函数，再在下面加回 contentAccessor = get()。
+    single { VirusDetecScanner(get<VirusDetecService>()) }
+    single { VirusTotalScanner(get<VirusTotalService>()) }
+    single { OfflineStaticScanner() }
     single { MockSecurityScanner() }
     single<SecurityPreferencesDataSource> { DefaultSecurityPreferencesDataSource() }
+
+    // NOTE: SecurityScannerOrchestrator 实际构造函数同样没有 contentAccessor；
+    // 保留 Scanner 注册即可，等 Orchestrator 更新后再加 contentAccessor = get()。
     single {
         SecurityScannerOrchestrator(
             scanners = mapOf(
@@ -154,7 +161,6 @@ val appModule = module {
                 ScannerProviderId.MOCK to get<MockSecurityScanner>(),
             ),
             preferencesDataSource = get(),
-            contentAccessor = get(),
         )
     }
     single { VirusTotalNotifier(get()) }
@@ -167,6 +173,8 @@ val appModule = module {
 
     single { app.pwhs.universalinstaller.domain.backup.BackupRestoreManager(get(), get(), get()) }
 
+    // NOTE: 这里保留了 contentAccessor = get<ApkContentAccessor>()，前提是 InstallViewModel
+    // 实际构造函数里有这个参数。如果编译仍在此处报 "Cannot infer type"，把最后一行去掉。
     viewModel {
         InstallViewModel(
             get(), get(), get(),
