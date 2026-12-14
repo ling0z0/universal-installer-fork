@@ -120,9 +120,6 @@ val appModule = module {
                             Timber.tag("KtorHttp").d(message)
                         }
                     }
-                    // HEADERS logs method/URL/status/headers without dumping request bodies —
-                    // keeps multipart APK uploads out of logcat. Bump to LogLevel.BODY when
-                    // you need to inspect JSON payloads (VT responses etc.).
                     level = LogLevel.HEADERS
                     sanitizeHeader { header ->
                         header.equals("x-apikey", ignoreCase = true) ||
@@ -141,17 +138,15 @@ val appModule = module {
     }
     single { VirusTotalService(get()) }
 
-    // NOTE: 以下 Scanner 的实际构造函数仍然只接收 service（无 contentAccessor）。
-    // 如需把 accessor 传进 Scanner，必须先更新 VirusDetecScanner / VirusTotalScanner /
-    // OfflineStaticScanner 的构造函数，再在下面加回 contentAccessor = get()。
+    // 当前编译的 Scanner 构造函数只接收 service（无 contentAccessor）。
+    // 若要注入 accessor，需先把 VirusDetecScanner / VirusTotalScanner /
+    // OfflineStaticScanner 的构造函数更新为带 contentAccessor 的版本，再加回 get()。
     single { VirusDetecScanner(get<VirusDetecService>()) }
     single { VirusTotalScanner(get<VirusTotalService>()) }
     single { OfflineStaticScanner() }
     single { MockSecurityScanner() }
     single<SecurityPreferencesDataSource> { DefaultSecurityPreferencesDataSource() }
 
-    // NOTE: SecurityScannerOrchestrator 实际构造函数同样没有 contentAccessor；
-    // 保留 Scanner 注册即可，等 Orchestrator 更新后再加 contentAccessor = get()。
     single {
         SecurityScannerOrchestrator(
             scanners = mapOf(
@@ -173,8 +168,8 @@ val appModule = module {
 
     single { app.pwhs.universalinstaller.domain.backup.BackupRestoreManager(get(), get(), get()) }
 
-    // NOTE: 这里保留了 contentAccessor = get<ApkContentAccessor>()，前提是 InstallViewModel
-    // 实际构造函数里有这个参数。如果编译仍在此处报 "Cannot infer type"，把最后一行去掉。
+    // InstallViewModel 的实际构造函数若已包含第 13 个 contentAccessor 参数，
+    // 在此块末尾加回一行 get<ApkContentAccessor>(), 即可。
     viewModel {
         InstallViewModel(
             get(), get(), get(),
@@ -182,7 +177,6 @@ val appModule = module {
             get(), get(), get(), get(), get(), get(),
             get(qualifier = org.koin.core.qualifier.named("appScope")),
             get(),
-            get<ApkContentAccessor>(),
         )
     }
     viewModelOf(::VirusTotalSettingViewModel)
