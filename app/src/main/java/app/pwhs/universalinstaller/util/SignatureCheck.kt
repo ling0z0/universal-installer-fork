@@ -3,21 +3,13 @@ package app.pwhs.universalinstaller.util
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.content.ContentResolver
 import android.net.Uri
 import android.os.Build
-import android.os.IBinder
-import android.os.RemoteException
 import com.topjohnwu.superuser.Shell
-import com.topjohnwu.superuser.nio.FileSystemManager
 import timber.log.Timber
 import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.FileInputStream
-import java.io.InputStream
 import java.io.RandomAccessFile
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -25,8 +17,14 @@ import java.util.jar.JarFile
 import java.util.zip.ZipFile
 
 object SignatureCheck {
+
     val archiveFlag: Int
-        get() = PackageManager.GET_SIGNING_CERTIFICATES
+        @Suppress("DEPRECATION")
+        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        }
 
     fun isMismatch(context: Context, packageName: String, archive: PackageInfo?): Boolean? {
         if (packageName.isBlank() || archive == null) return null
@@ -64,7 +62,7 @@ object SignatureCheck {
 
     fun extractCertSha256(archive: PackageInfo?): String {
         return try {
-            val signers = if (Build.VERSION_CODES.P <= Build.VERSION.SDK_INT) {
+            val signers = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 archive?.signingInfo?.apkContentsSigners
             } else {
                 @Suppress("DEPRECATION")
@@ -78,10 +76,12 @@ object SignatureCheck {
         }
     }
 
-    fun extractCertSha256FromApkFile(
-        context: Context,
-        apkFile: File,
-    ): String {
+    /**
+     * 受限目录 APK → 证书 SHA-256。
+     * 证书解析需要随机寻址（PackageManager / JarFile / RandomAccessFile），
+     * 只能做一份用后即删的 cache 副本，这是 API 硬约束，不是设计选择。
+     */
+    fun extractCertSha256FromApkFile(context: Context, apkFile: File): String {
         val targetFile = if (apkFile.canRead()) {
             apkFile
         } else if (Shell.rootAccess()) {
@@ -89,9 +89,10 @@ object SignatureCheck {
         } else {
             return ""
         }
-        if (targetFile == null || (!targetFile.exists() || !targetFile.canRead())) return ""
+        if (targetFile == null || !targetFile.exists() || !targetFile.canRead()) return ""
         val workFile = if (targetFile == apkFile) null else targetFile
         return try {
+            if (!targetFile.exists() || !targetFile.canRead()) return ""
             val fromPm = runCatching {
                 val pm = context.packageManager
                 val flags = (PackageManager.GET_META_DATA or archiveFlag).toLong()
@@ -117,10 +118,14 @@ object SignatureCheck {
         }
     }
 
+    /**
+     * 仅用于证书解析：root shell 把受限路径 APK 复制到 cache，返回该文件；失败返回 null。
+     * 这是全项目唯一保留的"全文件复制"路径——证书解析无法流式，API 硬约束。
+     */
     private fun copyApkToCacheForParsing(context: Context, originalPath: String): File? {
         val dest = File(
             context.cacheDir,
-            "sigcheck_cert_${originalPath.hashCode().toUInt()}_${Thread.currentThread().id}.apk"
+            "sigcheck_cert_${originalPath.hashCode().toUInt()}_${Thread.currentThread().id}.apk",
         )
         dest.parentFile?.mkdirs()
         val src = shQuote(originalPath)
@@ -158,9 +163,11 @@ object SignatureCheck {
             val certEntry = zip.entries().asSequence().firstOrNull { e ->
                 val n = e.name
                 n.startsWith("META-INF/", ignoreCase = true) &&
-                        (n.endsWith(".RSA", ignoreCase = true) ||
-                                n.endsWith(".DSA", ignoreCase = true) ||
-                                n.endsWith(".EC", ignoreCase = true))
+                (
+                    n.endsWith(".RSA", ignoreCase = true) ||
+                    n.endsWith(".DSA", ignoreCase = true) ||
+                    n.endsWith(".EC", ignoreCase = true)
+                )
             } ?: return ""
             val bytes = zip.getInputStream(certEntry).use { it.readBytes() }
             val factory = CertificateFactory.getInstance("X.509")
@@ -204,7 +211,7 @@ object SignatureCheck {
     }
 
     private fun parseSigningBlockPairs(pairs: ByteArray): String {
-        val buf = ByteBuffer.wrap(pairs).order(ByteOrder.LITTLE_ENDIAN)
+        val buf = java.nio.ByteBuffer.wrap(pairs).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         while (buf.remaining() >= 12) {
             val pairLength = buf.long
             if (pairLength < 4L || pairLength > buf.remaining()) break
@@ -222,7 +229,7 @@ object SignatureCheck {
     }
 
     private fun firstCertificateFromV2Value(block: ByteArray): ByteArray? {
-        val buf = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN)
+        val buf = java.nio.ByteBuffer.wrap(block).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         if (buf.remaining() < 4) return null
         val signersLength = buf.int
         if (signersLength <= 0 || signersLength > buf.remaining()) return null
@@ -240,7 +247,7 @@ object SignatureCheck {
     }
 
     private fun firstCertificateFromSignedData(signedData: ByteArray): ByteArray? {
-        val buf = ByteBuffer.wrap(signedData).order(ByteOrder.LITTLE_ENDIAN)
+        val buf = java.nio.ByteBuffer.wrap(signedData).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         if (buf.remaining() < 4) return null
         val digestsLength = buf.int
         if (digestsLength < 0 || digestsLength > buf.remaining()) return null
@@ -304,153 +311,23 @@ object SignatureCheck {
         false
     }
 
-    // ---------------- 完整文件 SHA-256 ----------------
+    // ---------------- 完整文件 SHA-256：改调 accessor ----------------
 
     /**
-     * @param fileSystemBinder 来自 IPrivilegedService.getFileSystemService()，
-     *                         用于受限路径的远程 root 读取（libsu nio 策略 2c）
+     * 计算 APK 完整 SHA-256 —— 零副本。
+     * 实际逻辑全在 [app.pwhs.core.util.ApkContentAccessor] 里（resolver → FileInputStream → root → SuFile 管道），
+     * SignatureCheck 只做薄封装，避免和 LibsuApkContentAccessor 各维护一份 root 逻辑。
      */
     fun calcWholeFileSha256(
         context: Context,
         uri: Uri,
-        fileSystemBinder: IBinder? = null,
+        contentAccessor: app.pwhs.core.util.ApkContentAccessor? = null,
     ): String? {
-        // 策略 1：content:// + 已授予的 URI 权限
-        if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
-            val t0 = System.currentTimeMillis()
-            val hash = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { digestStream(it) }
-            }.onFailure { Timber.w(it, "calcWholeFileSha256 resolver open failed uri=$uri") }
-                .getOrNull()
-            if (!hash.isNullOrBlank()) {
-                Timber.d("calcWholeFileSha256 hit=strategy1_content cost=${System.currentTimeMillis() - t0}ms uri=$uri")
-                return hash
-            }
-            Timber.d("calcWholeFileSha256 miss=strategy1_content cost=${System.currentTimeMillis() - t0}ms uri=$uri")
-        }
-
-        // 策略 2：解析真实路径
-        val path = when (uri.scheme) {
-            "file" -> uri.path
-            ContentResolver.SCHEME_CONTENT -> resolveRealPathFromUri(context, uri)
-            else -> null
-        }
-        if (path != null) {
-            val file = File(path)
-
-            // 2a. 本地进程可读
-            if (file.canRead()) {
-                val t0 = System.currentTimeMillis()
-                val hash = runCatching { digestStream(FileInputStream(file)) }
-                    .onFailure { Timber.w(it, "calcWholeFileSha256 normal read failed path=$path") }
-                    .getOrNull()
-                if (!hash.isNullOrBlank()) {
-                    Timber.d("calcWholeFileSha256 hit=strategy2a_normal cost=${System.currentTimeMillis() - t0}ms path=$path")
-                    return hash
-                }
-            }
-
-            if (Shell.rootAccess()) {
-                // 2b. root shell sha256sum（零副本，最稳定）
-                val t0 = System.currentTimeMillis()
-                val shellHash = calcFileSha256RootShell(path)
-                if (!shellHash.isNullOrBlank()) {
-                    Timber.d("calcWholeFileSha256 hit=strategy2b_root_shell cost=${System.currentTimeMillis() - t0}ms path=$path")
-                    return shellHash
-                }
-                Timber.d("calcWholeFileSha256 miss=strategy2b_root_shell cost=${System.currentTimeMillis() - t0}ms path=$path")
-
-                // 2c. libsu nio 远程文件系统（替代原 SuFileInputStream）
-                if (fileSystemBinder != null) {
-                    val t1 = System.currentTimeMillis()
-                    val remoteHash = runCatching {
-                        val remoteFS = FileSystemManager.getRemote(fileSystemBinder)
-                        val extendedFile = remoteFS.getFile(path)
-                        if (!extendedFile.exists()) return@runCatching null
-                        extendedFile.newInputStream().use { digestStream(it) }
-                    }.onFailure { e ->
-                        when (e) {
-                            is RemoteException -> Timber.w(e, "calcWholeFileSha256 remoteFS binder died path=$path")
-                            else -> Timber.w(e, "calcWholeFileSha256 remoteFS failed path=$path")
-                        }
-                    }.getOrNull()
-                    if (!remoteHash.isNullOrBlank()) {
-                        Timber.d("calcWholeFileSha256 hit=strategy2c_remoteFS cost=${System.currentTimeMillis() - t1}ms path=$path")
-                        return remoteHash
-                    }
-                    Timber.d("calcWholeFileSha256 miss=strategy2c_remoteFS cost=${System.currentTimeMillis() - t1}ms path=$path")
-                }
-            }
-        }
-
-        return null
-    }
-
-    private fun calcFileSha256RootShell(path: String): String? {
-        if (!Shell.rootAccess()) return null
-        for (candidate in buildPathCandidates(path)) {
-            val quoted = shQuote(candidate)
-            for (cmd in listOf(
-                "sha256sum $quoted",
-                "toybox sha256sum $quoted",
-                "busybox sha256sum $quoted",
-            )) {
-                val hash = runCatching {
-                    val res = Shell.cmd(cmd).exec()
-                    if (!res.isSuccess || res.out.isEmpty()) return@runCatching null
-                    extractHex64(res.out.first())
-                }.onFailure { Timber.w(it, "calcFileSha256RootShell failed cmd=$cmd") }.getOrNull()
-                if (!hash.isNullOrBlank()) return hash
-            }
-        }
-        return null
-    }
-
-    private fun buildPathCandidates(path: String): List<String> {
-        val out = LinkedHashSet<String>()
-        out += path
-        val n = path.removeSuffix("/")
-        for ((prefix, replacement) in listOf(
-            "/storage/emulated/0" to "/mnt/pass_through/0/emulated/0",
-            "/sdcard" to "/mnt/pass_through/0/emulated/0",
-        )) {
-            if (n.startsWith(prefix)) out += replacement + n.removePrefix(prefix)
-        }
-        return out.toList()
-    }
-
-    private fun extractHex64(line: String): String? {
-        val t = line.trim()
-        if (t.matches(Regex("[0-9a-fA-F]{64}"))) return t.lowercase()
-        return Regex("[0-9a-fA-F]{64}").find(t)?.value?.lowercase()
-    }
-
-    private fun resolveRealPathFromUri(context: Context, uri: Uri): String? {
-        if (uri.scheme == "file") return uri.path
-        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
-        runCatching {
-            context.contentResolver.query(uri, arrayOf("_data"), null, null, null)?.use { c ->
-                if (c.moveToFirst()) {
-                    val idx = c.getColumnIndexOrThrow("_data")
-                    val p = c.getString(idx)
-                    if (!p.isNullOrBlank()) return p
-                }
-            }
-        }.onFailure { Timber.w(it, "resolveRealPathFromUri failed uri=$uri") }
-        return null
-    }
-
-    private fun digestStream(input: InputStream): String {
-        input.use {
-            val md = MessageDigest.getInstance("SHA-256")
-            val buf = ByteArray(8192)
-            var n = it.read(buf)
-            while (n >= 0) {
-                md.update(buf, 0, n)
-                n = it.read(buf)
-            }
-            return md.digest().joinToString("") { "%02x".format(it) }
-        }
+        // 优先用注入的 accessor（DI 单例，root 探测只做一次）
+        contentAccessor?.let { return it.sha256(context, uri)?.sha256 }
+        // 调用方没注入时，懒创建一个（只 hash 一次的场景，可接受）
+        return app.pwhs.universalinstaller.util.LibsuApkContentAccessor()
+            .sha256(context, uri)?.sha256
     }
 
     private fun shQuote(value: String): String =
