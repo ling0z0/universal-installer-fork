@@ -28,6 +28,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
+import java.nio.channels.FileChannel
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -193,7 +194,25 @@ open class VirusDetecService(
         openStream = open,
         onProgress = onProgress,
     )
-    
+
+    /**
+     * 零副本 channel 式上传。channel 可随机读，上传侧能用真实偏移定位；
+     * 每次重试时 [openChannel] 会被重新调用。
+     */
+    open suspend fun uploadBinaryChannel(
+        uploadUrl: String,
+        length: Long,
+        contentType: String = APK_MIME,
+        openChannel: () -> FileChannel?,
+        onProgress: (Int) -> Unit = {},
+    ): Result<Unit> = BinaryUploadClient.putChannel(
+        uploadUrl = uploadUrl,
+        length = length,
+        contentType = contentType,
+        openChannel = openChannel,
+        onProgress = onProgress,
+    )
+
     open suspend fun startScan(
         jobId: String,
         language: String = Locale.getDefault().language.ifBlank { "vi" },

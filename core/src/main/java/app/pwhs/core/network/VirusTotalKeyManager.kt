@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.File
 import java.io.InputStream
+import java.nio.channels.FileChannel
 import java.util.Locale
 
 object VirusTotalKeyManager {
@@ -170,6 +171,7 @@ object VirusTotalKeyManager {
         length: Long,
         fileName: String,
         open: () -> InputStream?,
+        openChannel: (() -> FileChannel?)? = null,
         onUploadProgress: (Int) -> Unit,
         onQueued: (String) -> Unit = {},
         onPollProgress: (VtStatus, String) -> Unit = { _, _ -> },
@@ -184,6 +186,7 @@ object VirusTotalKeyManager {
             length = length,
             fileName = fileName,
             open = open,
+            openChannel = openChannel,
             onProgress = { pct -> onUploadProgress(pct) },
         )
         val analysisId = uploadResult.getOrElse { e ->

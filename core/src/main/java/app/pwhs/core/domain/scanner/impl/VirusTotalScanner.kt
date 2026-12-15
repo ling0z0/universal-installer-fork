@@ -19,6 +19,7 @@ import app.pwhs.core.domain.scanner.SecurityScanResult
 import app.pwhs.core.network.VirusTotalKeyManager
 import app.pwhs.core.network.VirusTotalService
 import app.pwhs.core.util.ApkContentAccessor
+import app.pwhs.core.util.ApkUploadSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +29,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import java.io.InputStream
+import java.nio.channels.FileChannel
 
 class VirusTotalScanner(
     private val service: VirusTotalService,
@@ -159,34 +161,31 @@ class VirusTotalScanner(
             return@channelFlow
         }
         
-        // Upload —— accessor 流优先
+        // Upload —— channel → stream → tempFile
         val accessor = contentAccessor
-        val streamLength: Long? = if (accessor != null) {
-            runCatching {
-                val len = accessor.length(context, uri).takeIf { it > 0L }
-                    ?: metadata.fileSizeBytes.takeIf { it > 0L }
-                    ?: sizeBytes
-                if (len <= 0L) return@runCatching null
-                val probe = accessor.openStream(context, uri) ?: return@runCatching null
-                runCatching { probe.close() }
-                len
-            }.onFailure { Timber.w(it, "VirusTotalScanner: accessor probe failed") }.getOrNull()
-        } else null
+        val uploadSource = ApkUploadSource.probe(accessor, context, uri, "VirusTotalScanner") {
+            metadata.fileSizeBytes.takeIf { it > 0L } ?: sizeBytes
+        }
         
-        if (streamLength != null && streamLength > 0L) {
+        if (uploadSource != null && accessor != null) {
+            val uploadLength = uploadSource.length
             try {
-                send(ScanStep.Uploading(progressPercent = 0, bytesUploaded = 0L, totalBytes = streamLength))
-                val open: () -> InputStream? = { accessor!!.openStream(context, uri) }
+                send(ScanStep.Uploading(progressPercent = 0, bytesUploaded = 0L, totalBytes = uploadLength))
+                val open: () -> InputStream? = { accessor.openStream(context, uri) }
+                val openChannel: (() -> FileChannel?)? = if (uploadSource.viaChannel) {
+                    { accessor.openChannel(context, uri) }
+                } else null
                 val result = keyManager.uploadAndPollStream(
                     context = context,
                     service = service,
                     sha256 = sha256,
-                    length = streamLength,
+                    length = uploadLength,
                     fileName = fileName,
                     open = open,
+                    openChannel = openChannel,
                     onUploadProgress = { pct ->
-                        val sent = (streamLength * pct / 100).coerceAtMost(streamLength)
-                        trySend(ScanStep.Uploading(progressPercent = pct, bytesUploaded = sent, totalBytes = streamLength))
+                        val sent = (uploadLength * pct / 100).coerceAtMost(uploadLength)
+                        trySend(ScanStep.Uploading(progressPercent = pct, bytesUploaded = sent, totalBytes = uploadLength))
                     },
                     onQueued = { analysisId ->
                         trySend(ScanStep.Queued(queuePosition = null, message = "Queued", analysisId = analysisId))
@@ -209,7 +208,7 @@ class VirusTotalScanner(
                     VtStatus.NO_API_KEY ->
                     send(ScanStep.Failed(ScanError.NoApiKey(providerId, "VirusTotal API key not configured or quota exhausted")))
                     VtStatus.TOO_LARGE ->
-                    send(ScanStep.Failed(ScanError.FileTooLarge(providerId, streamLength, VirusTotalService.SIZE_LIMIT_LARGE)))
+                    send(ScanStep.Failed(ScanError.FileTooLarge(providerId, uploadLength, VirusTotalService.SIZE_LIMIT_LARGE)))
                     else ->
                     send(ScanStep.Failed(ScanError.ServerError(providerId, 500, result.errorMessage.ifBlank { "VirusTotal upload failed" })))
                 }

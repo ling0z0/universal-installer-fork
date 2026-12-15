@@ -23,6 +23,7 @@ import app.pwhs.core.network.VirusDetecService
 import app.pwhs.core.network.VirusTotalKeyManager
 import app.pwhs.core.network.VirusTotalQuotaStore
 import app.pwhs.core.util.ApkContentAccessor
+import app.pwhs.core.util.ApkUploadSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -32,7 +33,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
-import java.io.InputStream
 import java.util.Locale
 
 class VirusDetecScanner(
@@ -209,25 +209,18 @@ class VirusDetecScanner(
             return@channelFlow
         }
 
-        // 5. Upload —— accessor 流优先
+        // 5. Upload —— channel → stream → tempFile
         val accessor = contentAccessor
-        val streamLength: Long? = if (accessor != null) {
-            runCatching {
-                val len = accessor.length(context, uri).takeIf { it > 0L }
-                    ?: metadata.fileSizeBytes.takeIf { it > 0L }
-                    ?: fileSize
-                if (len <= 0L) return@runCatching null
-                val probe = accessor.openStream(context, uri) ?: return@runCatching null
-                runCatching { probe.close() }
-                len
-            }.onFailure { Timber.w(it, "VirusDetecScanner: accessor probe failed") }.getOrNull()
-        } else null
+        val uploadSource = ApkUploadSource.probe(accessor, context, uri, "VirusDetecScanner") {
+            metadata.fileSizeBytes.takeIf { it > 0L } ?: fileSize
+        }
 
-        if (streamLength != null && streamLength > 0L && accessor != null) {
-            // 零副本流式上传
+        if (uploadSource != null && accessor != null) {
+            val uploadLength = uploadSource.length
+            // 零副本上传
             try {
-                send(ScanStep.Uploading(progressPercent = 0, bytesUploaded = 0L, totalBytes = streamLength))
-                val ticketRes = service.createUploadTicket(sha256, streamLength, options.preferredLanguage)
+                send(ScanStep.Uploading(progressPercent = 0, bytesUploaded = 0L, totalBytes = uploadLength))
+                val ticketRes = service.createUploadTicket(sha256, uploadLength, options.preferredLanguage)
                 if (ticketRes.isFailure) {
                     val err = mapExceptionToScanError(ticketRes.exceptionOrNull())
                     syncQuotaExhaustedIfRateLimited(context, err)
@@ -236,17 +229,27 @@ class VirusDetecScanner(
                 }
                 val ticket = ticketRes.getOrThrow()
 
-                // 每次重试时重新打开流
-                val open: () -> InputStream? = { accessor.openStream(context, uri) }
-
-                val uploadRes = service.uploadBinaryStream(
-                    ticket.uploadUrl,
-                    streamLength,
-                    APK_MIME,
-                    open,
-                ) { pct ->
-                    val sent = (streamLength * pct / 100).coerceAtMost(streamLength)
-                    trySend(ScanStep.Uploading(progressPercent = pct, bytesUploaded = sent, totalBytes = streamLength))
+                // 每次重试时重新打开来源：命中 channel 就重开 channel，否则重开流
+                val onProgress: (Int) -> Unit = { pct ->
+                    val sent = (uploadLength * pct / 100).coerceAtMost(uploadLength)
+                    trySend(ScanStep.Uploading(progressPercent = pct, bytesUploaded = sent, totalBytes = uploadLength))
+                }
+                val uploadRes = if (uploadSource.viaChannel) {
+                    service.uploadBinaryChannel(
+                        ticket.uploadUrl,
+                        uploadLength,
+                        APK_MIME,
+                        { accessor.openChannel(context, uri) },
+                        onProgress,
+                    )
+                } else {
+                    service.uploadBinaryStream(
+                        ticket.uploadUrl,
+                        uploadLength,
+                        APK_MIME,
+                        { accessor.openStream(context, uri) },
+                        onProgress,
+                    )
                 }
                 if (uploadRes.isFailure) {
                     val err = mapExceptionToScanError(uploadRes.exceptionOrNull())

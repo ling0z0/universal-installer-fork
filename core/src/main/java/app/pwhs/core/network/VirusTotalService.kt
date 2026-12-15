@@ -26,6 +26,8 @@ import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
 import java.io.InputStream
+import java.nio.channels.Channels
+import java.nio.channels.FileChannel
 import java.security.MessageDigest
 
 open class VirusTotalService(
@@ -93,6 +95,7 @@ open class VirusTotalService(
         length: Long,
         fileName: String = "upload.apk",
         open: () -> InputStream?,
+        openChannel: (() -> FileChannel?)? = null,
         onProgress: suspend (Int) -> Unit = {},
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
@@ -101,7 +104,7 @@ open class VirusTotalService(
             } else {
                 requestLargeUploadUrl(apiKey)
             }
-            postStreamMultipart(uploadTarget, apiKey, length, fileName, open, onProgress)
+            postStreamMultipart(uploadTarget, apiKey, length, fileName, open, openChannel, onProgress)
         }
     }
     
@@ -178,6 +181,7 @@ open class VirusTotalService(
         length: Long,
         fileName: String,
         open: () -> InputStream?,
+        openChannel: (() -> FileChannel?)? = null,
         onProgress: suspend (Int) -> Unit,
     ): String {
         var lastException: Throwable? = null
@@ -190,9 +194,16 @@ open class VirusTotalService(
             try {
                 val filePart = PartData.FileItem(
                     provider = {
-                        val input = open()
-                            ?: throw IllegalStateException("open() returned null — cannot upload stream")
-                        input.toByteReadChannel()
+                        // channel 优先：可随机读、尺寸取自文件本身；Ktor 只有 InputStream 桥，
+                        // 这里包一层是为了走同一条来源，不是为吞吐量。
+                        val channel = openChannel?.invoke()
+                        if (channel != null) {
+                            Channels.newInputStream(channel).toByteReadChannel()
+                        } else {
+                            val input = open()
+                                ?: throw IllegalStateException("open() returned null — cannot upload stream")
+                            input.toByteReadChannel()
+                        }
                     },
                     dispose = {},
                     partHeaders = Headers.build {

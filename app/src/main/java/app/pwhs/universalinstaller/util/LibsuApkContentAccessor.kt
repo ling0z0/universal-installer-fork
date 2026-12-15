@@ -13,6 +13,7 @@ import timber.log.Timber
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
+import java.nio.channels.FileChannel
 import java.security.MessageDigest
 
 /**
@@ -119,6 +120,50 @@ class LibsuApkContentAccessor(
                 return it
             }
         Timber.w("Accessor.openStream miss=all uri=$uri root=${Shell.rootAccess()} mainThread=${isMainThread()}")
+        return null
+    }
+
+    /**
+     * 可随机读的特权通路。本地可读时给真 [FileChannel]，受限目录时给 root 进程的 RemoteFS channel。
+     *
+     * 远程 channel 唯一不支持的是 `map()` / `lock()`（libsu 文档明列），
+     * `position()` / `size()` / `read()` 都可用——上传分片与断点重试就靠这个。
+     * 用 `FileInputStream.channel` 而不是 `FileChannel.open(Path)`：`java.nio.file.Path` 是 API 26，
+     * 本项目 minSdk 24。
+     */
+    override fun openChannel(context: Context, uri: Uri, preferPath: String?): FileChannel? {
+        Timber.d("Accessor.openChannel enter uri=$uri preferPath=$preferPath")
+
+        val path = preferPath ?: resolveRealPathFromUri(context, uri) ?: uri.path
+        if (path == null) {
+            Timber.d("Accessor.openChannel no_path uri=$uri")
+            return null
+        }
+
+        val file = File(path)
+        if (file.canRead()) {
+            runCatching { FileInputStream(file).channel }
+                .onFailure { Timber.w(it, "Accessor.openChannel local failed path=$path") }
+                .getOrNull()?.let {
+                    Timber.d("Accessor.openChannel hit=local path=$path size=${it.size()}")
+                    return it
+                }
+        }
+
+        // 特权通路：root 进程的 RemoteFS，零拷贝、无缓存
+        remoteFileSystem()?.let { f ->
+            runCatching { f.openChannel(path, FileSystemManager.MODE_READ_ONLY) }
+                .onFailure { Timber.w(it, "Accessor.openChannel nio failed path=$path") }
+                .getOrNull()?.let {
+                    Timber.d("Accessor.openChannel hit=nio path=$path size=${runCatching { it.size() }.getOrDefault(-1L)}")
+                    return it
+                }
+        }
+
+        Timber.w(
+            "Accessor.openChannel miss=all path=$path root=${Shell.rootAccess()} " +
+                "mainThread=${isMainThread()}",
+        )
         return null
     }
 
