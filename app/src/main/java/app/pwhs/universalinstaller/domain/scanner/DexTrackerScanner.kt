@@ -144,28 +144,50 @@ object DexTrackerScanner {
     /**
      * Scans an APK from a Uri (file or content) using application context rules.
      */
-    fun scanApk(context: android.content.Context, uri: Uri): List<TrackerInfo> {
-        val (_, trie) = getOrLoadRules(context)
-        return try {
-            if (uri.scheme == "file") {
-                val path = uri.path
-                if (path != null) {
-                    val file = File(path)
-                    if (file.exists() && file.length() > 0) {
-                        return scanApk(file, trie)
-                    }
-                }
+fun scanApk(context: Context, uri: Uri, accessor: ApkContentAccessor? = null): List<TrackerInfo> {
+    val (_, trie) = getOrLoadRules(context)
+
+    // 1. file:// → 先尝试本地 ZipFile 直读
+    if (uri.scheme == "file") {
+        val path = uri.path
+        if (path != null) {
+            val file = File(path)
+            // 用 canRead() 而不是 exists()：exists() 在受限路径下可能误报 true
+            if (file.canRead() && file.length() > 0) {
+                val result = scanApk(file, trie)
+                if (result.isNotEmpty()) return result
+                // 空结果：要么真的无 tracker，要么 ZipFile 打不开。
+                // 继续尝试 fallback —— 后者正是受限路径的典型表现。
             }
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                BufferedInputStream(stream, 64 * 1024).use { bis ->
-                    scanApkStream(bis, trie)
-                }
-            } ?: emptyList()
-        } catch (t: Throwable) {
-            Timber.w(t, "DexTrackerScanner: failed to scan uri %s", uri)
-            emptyList()
         }
     }
+
+    // 2. resolver 打开流（content:// 或 file:// 的 provider 通道）
+    try {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BufferedInputStream(stream, 64 * 1024).use { bis ->
+                return scanApkStream(bis, trie)
+            }
+        }
+    } catch (t: Throwable) {
+        Timber.w(t, "DexTrackerScanner: primary scan failed for %s", uri)
+    }
+
+    // 3. accessor 零副本 fallback（root / nio / resolver）
+    val accessorStream = accessor?.openStream(context, uri)
+    if (accessorStream == null) {
+        Timber.w("DexTrackerScanner: accessor unavailable for %s (injected=%s)", uri, accessor != null)
+        return emptyList()
+    }
+    return try {
+        BufferedInputStream(accessorStream, 64 * 1024).use { bis ->
+            scanApkStream(bis, trie)
+        }
+    } catch (t: Throwable) {
+        Timber.w(t, "DexTrackerScanner: accessor scan failed for %s", uri)
+        emptyList()
+    }
+}
 
     /**
      * Scans an APK file for trackers matching the loaded Exodus Privacy rules.
