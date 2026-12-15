@@ -1,26 +1,23 @@
 package app.pwhs.universalinstaller.presentation.install.util
 
 import android.app.Application
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
-import android.widget.Toast
+import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.core.util.StorageUtil
-import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.presentation.install.BatchInstallState
 import app.pwhs.universalinstaller.presentation.install.controller.BaseInstallController
+import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.util.UUID
-import app.pwhs.core.util.ApkContentAccessor
-import android.content.ContentResolver
-import java.io.File
-import com.topjohnwu.superuser.Shell
-import java.io.File
 import timber.log.Timber
+import java.io.File
+import java.util.UUID
 
 class InstallBatchDelegate(
     private val application: Application,
@@ -32,48 +29,85 @@ class InstallBatchDelegate(
 ) {
     private val _batchState = MutableStateFlow<BatchInstallState>(BatchInstallState.Idle)
     val batchState: StateFlow<BatchInstallState> = _batchState.asStateFlow()
-    
+
     private val _batchDetailUri = MutableStateFlow<Uri?>(null)
     val batchDetailUri: StateFlow<Uri?> = _batchDetailUri.asStateFlow()
-    
+
     private var batchParseJob: Job? = null
-    
+
+    fun parseBatch(
+        context: Context,
+        uris: List<Uri>,
+        mergeSplits: Boolean,
+        contentAccessor: ApkContentAccessor? = null,
+    ) {
+        if (uris.size <= 1) return
+        _batchState.value = BatchInstallState.Parsing(
+            uris = uris,
+            processed = 0,
+            total = uris.size,
+        )
+        batchParseJob?.cancel()
+        batchParseJob = scope.launch {
+            val effectiveUris = uris.map { prepareParseUri(context, it) }
+            // Option A: temp parse copies are NOT deleted here. They may be referenced by
+            // BatchInstallState.Ready(entries).splitUris and consumed by executeBatchInstall
+            // after this coroutine returns. Reclamation handled by AppCacheManager's TTL sweep / clearCache.
+            try {
+                val entries = BatchInstallHelper.parseBatchUrisWithAckpine(
+                    context = context,
+                    uris = effectiveUris,
+                    useMerge = mergeSplits,
+                    onProgress = { processed, total ->
+                        _batchState.value = BatchInstallState.Parsing(uris, processed, total)
+                    },
+                )
+                _batchState.value = BatchInstallState.Ready(entries)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Timber.w(t, "InstallBatchDelegate: parseBatchUrisWithAckpine failed")
+                _batchState.value = BatchInstallState.Idle
+            }
+        }
+    }
+
     fun toggleBatchSelection(uri: Uri) {
         _batchState.value = BatchInstallHelper.toggleBatchSelection(_batchState.value, uri)
     }
-    
+
     fun setBatchAllSelected(selected: Boolean) {
         _batchState.value = BatchInstallHelper.setBatchAllSelected(_batchState.value, selected)
     }
-    
+
     fun dismissBatchInstall() {
         _batchState.value = BatchInstallState.Idle
     }
-    
+
     fun openBatchDetail(uri: Uri) {
         _batchDetailUri.value = uri
     }
-    
+
     fun closeBatchDetail() {
         _batchDetailUri.value = null
     }
-    
+
     fun saveBatchDetail(uri: Uri, newSplitUris: List<Uri>) {
         _batchState.value = BatchInstallHelper.saveBatchDetail(_batchState.value, uri, newSplitUris)
         _batchDetailUri.value = null
     }
-    
+
     fun confirmBatchInstall(selectedProfileId: String?) {
         val ready = _batchState.value as? BatchInstallState.Ready ?: return
         val picked = ready.entries.filter { it.selected && it.splitUris.isNotEmpty() }
         _batchState.value = BatchInstallState.Idle
         if (picked.isEmpty()) return
-        
+
         if (!StorageUtil.hasSufficientStorage()) {
             onStorageInsufficient(0L)
             return
         }
-        
+
         scope.launch {
             InstallExecutionCoordinator.executeBatchInstall(
                 application = application,
@@ -86,19 +120,19 @@ class InstallBatchDelegate(
             )
         }
     }
-    
+
     fun skipBatchParseAndInstall() {
         val parsing = _batchState.value as? BatchInstallState.Parsing ?: return
         val uris = parsing.uris
         batchParseJob?.cancel()
         batchParseJob = null
         _batchState.value = BatchInstallState.Idle
-        
+
         if (!StorageUtil.hasSufficientStorage()) {
             onStorageInsufficient(0L)
             return
         }
-        
+
         scope.launch {
             InstallExecutionCoordinator.executeSkipBatch(
                 application = application,
@@ -116,6 +150,7 @@ private fun prepareParseUri(context: Context, uri: Uri): Uri {
     if (File(path).canRead()) return uri
     return copyApkToCacheForParsing(context, path)?.let { Uri.fromFile(it) } ?: uri
 }
+
 private fun copyApkToCacheForParsing(context: Context, originalPath: String): File? {
     if (!Shell.rootAccess()) return null
     val dest = File(
