@@ -282,8 +282,9 @@ class InstallParseDelegate(
         hashJob = scope.launch {
             fun isStillCurrent() = pendingOriginalUri == originalUri
             if (InstallVirusTotalHelper.isDisabled(context, securityScannerOrchestrator)) {
-                val sha256 = contentAccessor.sha256(context, originalUri)?.sha256
-                    ?: InstallVirusTotalHelper.computeSha256(context, originalUri, contentAccessor)
+                val sha256 = withContext(Dispatchers.IO) {
+                    contentAccessor.sha256(context, originalUri)?.sha256
+                } ?: InstallVirusTotalHelper.computeSha256(context, originalUri, contentAccessor)
                 if (sha256.isNotBlank() && isStillCurrent()) {
                     _pendingApkInfo.value = _pendingApkInfo.value?.copy(sha256 = sha256)
                 }

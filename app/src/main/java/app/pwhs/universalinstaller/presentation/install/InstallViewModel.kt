@@ -39,6 +39,7 @@ import app.pwhs.universalinstaller.telemetry.Telemetry
 import app.pwhs.universalinstaller.telemetry.TelemetryEvents
 import app.pwhs.universalinstaller.util.SignatureCheck
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -105,6 +106,16 @@ class InstallViewModel(
         contentAccessor = contentAccessor,
     )
     
+    init {
+        // 预热 RootService 绑定：首次 bind 可能触发 su 授权，提前在后台做掉，
+        // 免得真正上传/扫描时才去等授权，撞上 15s bind 超时被判定为“nio 不可用”。
+        appScope.launch(Dispatchers.IO) {
+            runCatching {
+                app.pwhs.universalinstaller.privileged.PrivilegedServiceClient.warmUp(application)
+            }
+        }
+    }
+
     private val controllers = InstallControllerHolder(
         application = application,
         packageInstaller = packageInstaller,

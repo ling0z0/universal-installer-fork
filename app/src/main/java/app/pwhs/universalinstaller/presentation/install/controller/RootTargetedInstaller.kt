@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import app.pwhs.core.data.local.dataStore
+import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.universalinstaller.presentation.install.dialog.InstallerOverrides
 import app.pwhs.universalinstaller.presentation.install.isKnoxOrSecureFolder
 import app.pwhs.universalinstaller.presentation.setting.DEFAULT_INSTALLER_PACKAGE_NAME
@@ -13,6 +14,7 @@ import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import org.koin.core.context.GlobalContext
 import timber.log.Timber
 import java.io.File
 import java.io.InputStream
@@ -110,12 +112,19 @@ object RootTargetedInstaller {
 
     private fun payloadFromUri(context: Context, uri: Uri, sessionName: String): SplitPayload {
         val path = if (uri.scheme == "file") uri.path else null
+        // 受限目录里 contentResolver 会 EACCES；stdin 兜底与 size 都改由 accessor 提供，
+        // 否则直传路径一旦失败，安装就必然挂。
+        val accessor = runCatching { GlobalContext.get().get<ApkContentAccessor>() }.getOrNull()
+        val size = querySize(context, uri).takeIf { it > 0L }
+            ?: accessor?.length(context, uri)?.takeIf { it > 0L }
+            ?: -1L
         return SplitPayload(
             sessionName = sessionName,
-            size = querySize(context, uri),
+            size = size,
             directPath = path,
             open = {
-                context.contentResolver.openInputStream(uri)
+                accessor?.openStream(context, uri)
+                    ?: context.contentResolver.openInputStream(uri)
                     ?: throw IllegalStateException("Failed to open URI $uri")
             },
         )

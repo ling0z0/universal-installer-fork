@@ -138,12 +138,11 @@ val appModule = module {
     }
     single { VirusTotalService(get()) }
 
-    // 当前编译的 Scanner 构造函数只接收 service（无 contentAccessor）。
-    // 若要注入 accessor，需先把 VirusDetecScanner / VirusTotalScanner /
-    // OfflineStaticScanner 的构造函数更新为带 contentAccessor 的版本，再加回 get()。
-    single { VirusDetecScanner(get<VirusDetecService>()) }
-    single { VirusTotalScanner(get<VirusTotalService>()) }
-    single { OfflineStaticScanner() }
+    // scanner 自己持有 accessor：VirusTotal 的流式上传、DexTracker 的扫描都从这里取字节，
+    // 只给 ViewModel 注入而漏掉 scanner，受限目录的 APK 依旧会被降级成 contentResolver 复制。
+    single { VirusDetecScanner(get<VirusDetecService>(), get()) }
+    single { VirusTotalScanner(get<VirusTotalService>(), contentAccessor = get()) }
+    single { OfflineStaticScanner(contentAccessor = get()) }
     single { MockSecurityScanner() }
     single<SecurityPreferencesDataSource> { DefaultSecurityPreferencesDataSource() }
 
@@ -156,6 +155,7 @@ val appModule = module {
                 ScannerProviderId.MOCK to get<MockSecurityScanner>(),
             ),
             preferencesDataSource = get(),
+            contentAccessor = get(),
         )
     }
     single { VirusTotalNotifier(get()) }

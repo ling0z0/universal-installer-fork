@@ -4,9 +4,11 @@ import android.content.Context
 import android.net.Uri
 import app.pwhs.core.data.local.SharedPrefsKeys
 import app.pwhs.core.data.local.dataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import timber.log.Timber
 import app.pwhs.core.util.ApkContentAccessor
 
@@ -149,7 +151,9 @@ class SecurityScannerOrchestrator(
                 }
             }
         }
-    }
+        // 扫描链路要用 root 进程的文件系统读 APK：PrivilegedServiceClient 的 RootService.bind
+        // 是 @MainThread 且会阻塞等待，必须在 IO 上跑。放在这里统一约束所有 scanner 实现。
+    }.flowOn(Dispatchers.IO)
 
     private suspend fun augmentWithOfflineChecksIfNeeded(
         context: Context,

@@ -3,6 +3,8 @@ package app.pwhs.universalinstaller.util
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import android.os.Looper
+import android.os.SystemClock
 import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.core.util.ApkHashResult
 import com.topjohnwu.superuser.Shell
@@ -13,9 +15,26 @@ import java.io.FileInputStream
 import java.io.InputStream
 import java.security.MessageDigest
 
+/**
+ * 受限目录（别的应用的 `Android/data/...`）APK 的读取实现，全程不落盘。
+ *
+ * 读字节只有一条特权通路：libsu **nio**（[FileSystemManager.getRemote] → [app.pwhs.core.util.ApkContentAccessor]），
+ * 由 [app.pwhs.universalinstaller.privileged.PrivilegedRootService] 暴露的 root 进程文件系统提供。
+ * 哈希与长度额外有一条 `sha256sum` / `stat` 的 shell 通路，用于 nio 尚未 bind 好时的快速判定。
+ *
+ * 两个必须遵守的前提（早期版本就在这里踩坑，表现为“哈希算得出来、上传要不到流”）：
+ *
+ * 1. **nio 只能在非主线程取用**。[com.topjohnwu.superuser.ipc.RootService.bind] 是 `@MainThread`，
+ *    而 [PrivilegedServiceClient.obtain] 会阻塞等待 bind 结果，它内部用 `check` 拒绝主线程调用；
+ *    被拒绝后 `runCatching` 吞掉异常直接返回 null，看起来就像“nio 不可用”。
+ *    调用方（扫描流、上传流）必须先切到 IO，本类也会在主线程直接判负并打日志，避免 ANR。
+ * 2. **nio 与 shell 通路互不依赖**。nio 绑定失败不影响 `sha256sum`，反之亦然。
+ */
 class LibsuApkContentAccessor(
     private val fileSystemManagerProvider: () -> FileSystemManager? = { null },
 ) : ApkContentAccessor {
+
+    @Volatile private var nioRetryAfter = 0L
 
     override fun sha256(context: Context, uri: Uri): ApkHashResult? {
         Timber.d("Accessor.sha256 enter uri=$uri scheme=${uri.scheme}")
@@ -44,32 +63,25 @@ class LibsuApkContentAccessor(
                 }
         }
 
-        if (Shell.rootAccess()) {
-            calcFileSha256RootShell(path)?.let {
-                Timber.d("Accessor.sha256 hit=root_shell")
-                return ApkHashResult(it, path)
-            }
-
-            Timber.d("Accessor.sha256 invoking provider for nio")
-            val fs = fileSystemManagerProvider()
-            Timber.d("Accessor.sha256 provider returned fs=${fs != null}")
-            fs?.let { f ->
-                runCatching {
-                    val ef = f.getFile(path)
-                    val exists = ef.exists()
-                    Timber.d("Accessor.sha256 nio exists=$exists path=$path")
-                    if (!exists) return@runCatching null
-                    ef.newInputStream().use { digestStream(it) }
-                }.onFailure { Timber.w(it, "Accessor.sha256 nio failed path=$path") }
-                    .getOrNull()?.takeIf { it.isNotBlank() }?.let {
-                        Timber.d("Accessor.sha256 hit=nio")
-                        return ApkHashResult(it, path)
-                    }
-            }
-        } else {
-            Timber.d("Accessor.sha256 no_root_access")
+        // shell 通路：只要 su 可用就能跑，不依赖 RootService bind
+        calcFileSha256RootShell(path)?.let {
+            Timber.d("Accessor.sha256 hit=root_shell")
+            return ApkHashResult(it, path)
         }
-        Timber.d("Accessor.sha256 miss=all")
+
+        remoteFileSystem()?.let { f ->
+            runCatching {
+                val ef = f.getFile(path)
+                if (!ef.exists()) return@runCatching null
+                ef.newInputStream().use { digestStream(it) }
+            }.onFailure { Timber.w(it, "Accessor.sha256 nio failed path=$path") }
+                .getOrNull()?.takeIf { it.isNotBlank() }?.let {
+                    Timber.d("Accessor.sha256 hit=nio")
+                    return ApkHashResult(it, path)
+                }
+        }
+
+        Timber.w("Accessor.sha256 miss=all path=$path root=${Shell.rootAccess()}")
         return null
     }
 
@@ -86,10 +98,9 @@ class LibsuApkContentAccessor(
                     return it
                 }
             }
-            Timber.d("Accessor.openStream invoking provider for nio")
-            val fs = fileSystemManagerProvider()
-            Timber.d("Accessor.openStream provider returned fs=${fs != null}")
-            fs?.let { f ->
+
+            // 特权通路：root 进程的 RemoteFS，零拷贝、无缓存
+            remoteFileSystem()?.let { f ->
                 runCatching { f.getFile(path).newInputStream() }
                     .onFailure { Timber.w(it, "Accessor.openStream nio failed path=$path") }
                     .getOrNull()?.let {
@@ -107,7 +118,7 @@ class LibsuApkContentAccessor(
                 Timber.d("Accessor.openStream hit=resolver")
                 return it
             }
-        Timber.d("Accessor.openStream miss=all")
+        Timber.w("Accessor.openStream miss=all uri=$uri root=${Shell.rootAccess()} mainThread=${isMainThread()}")
         return null
     }
 
@@ -129,29 +140,59 @@ class LibsuApkContentAccessor(
                 return file.length()
             }
 
-            Timber.d("Accessor.length invoking provider for nio")
-            val fs = fileSystemManagerProvider()
-            Timber.d("Accessor.length provider returned fs=${fs != null}")
-            fs?.let { f ->
+            // 先走 shell stat：快且不依赖 RootService bind（bind 失败要等 15s 超时）
+            rootShellLength(path)?.let {
+                Timber.d("Accessor.length hit=root_stat value=$it")
+                return it
+            }
+
+            remoteFileSystem()?.let { f ->
                 runCatching { f.getFile(path).length() }.getOrNull()
                     ?.takeIf { it > 0L }?.let {
                         Timber.d("Accessor.length hit=nio value=$it")
                         return it
                     }
             }
-
-            if (Shell.rootAccess()) {
-                runCatching {
-                    val res = Shell.cmd("stat -c %s ${shQuote(path)}").exec()
-                    if (res.isSuccess) res.out.firstOrNull()?.trim()?.toLongOrNull() else null
-                }.getOrNull()?.takeIf { it > 0L }?.let {
-                    Timber.d("Accessor.length hit=root_stat value=$it")
-                    return it
-                }
-            }
         }
-        Timber.d("Accessor.length miss=all")
+        Timber.w("Accessor.length miss=all uri=$uri root=${Shell.rootAccess()}")
         return 0L
+    }
+
+    // ---------------- 特权通路 ----------------
+
+    /**
+     * RootService 绑定一次拿到的 RemoteFS。
+     *
+     * - 主线程一律判负：[PrivilegedServiceClient.obtain] 内部 `check` 会拒绝主线程，
+     *   静默返回 null 只会让上层以为“nio 不支持”，这里显式打错误日志。
+     * - bind 失败会阻塞到 15s 超时，失败后 60s 内不再重试，避免上传重试时反复卡顿。
+     */
+    private fun remoteFileSystem(): FileSystemManager? {
+        if (isMainThread()) {
+            Timber.e("Accessor: nio requested on main thread — call accessor from Dispatchers.IO, skipped")
+            return null
+        }
+        if (SystemClock.elapsedRealtime() < nioRetryAfter) return null
+        val fs = runCatching { fileSystemManagerProvider() }
+            .onFailure { Timber.w(it, "Accessor: fileSystemManagerProvider failed") }
+            .getOrNull()
+        if (fs == null) {
+            nioRetryAfter = SystemClock.elapsedRealtime() + 60_000L
+            Timber.w("Accessor: remote file system unavailable (RootService not bound), skip nio for 60s")
+        }
+        return fs
+    }
+
+    private fun isMainThread(): Boolean = Looper.myLooper() == Looper.getMainLooper()
+
+    private fun rootShellLength(path: String): Long? {
+        if (!Shell.rootAccess()) return null
+        val quoted = shQuote(path)
+        return runCatching {
+            val res = Shell.cmd("stat -c %s $quoted 2>/dev/null || wc -c < $quoted").exec()
+            if (!res.isSuccess) return@runCatching null
+            res.out.firstOrNull()?.trim()?.toLongOrNull()
+        }.getOrNull()?.takeIf { it > 0L }
     }
 
     private fun calcFileSha256RootShell(path: String): String? {
@@ -162,6 +203,7 @@ class LibsuApkContentAccessor(
                 "sha256sum $quoted",
                 "toybox sha256sum $quoted",
                 "busybox sha256sum $quoted",
+                "cat $quoted | sha256sum",
             )) {
                 val hash = runCatching {
                     val res = Shell.cmd(cmd).exec()

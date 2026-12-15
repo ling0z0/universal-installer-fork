@@ -223,7 +223,7 @@ class VirusTotalScanner(
         }
         
         // 兜底 tempFile
-        val tempFile = createTempApkFile(context, uri, fileName)
+        val tempFile = createTempApkFile(context, uri, fileName, contentAccessor)
         if (tempFile == null || !tempFile.exists()) {
             send(ScanStep.Failed(ScanError.Generic(providerId, "Could not prepare file for upload")))
             return@channelFlow
@@ -277,13 +277,20 @@ class VirusTotalScanner(
         }.getOrNull() ?: 0L
     }
     
-    private suspend fun createTempApkFile(context: Context, uri: Uri, fileName: String): File? = withContext(Dispatchers.IO) {
+    private suspend fun createTempApkFile(
+        context: Context,
+        uri: Uri,
+        fileName: String,
+        contentAccessor: ApkContentAccessor? = null,
+    ): File? = withContext(Dispatchers.IO) {
         runCatching {
             val ext = fileName.substringAfterLast('.', "apk").ifBlank { "apk" }
             val f = File(context.cacheDir, "vt_scan_${System.currentTimeMillis()}.$ext")
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                f.outputStream().use { output -> input.copyTo(output) }
-            } ?: return@withContext null
+            // 兜底也先问 accessor：受限目录下 contentResolver 必然 EACCES
+            val input = contentAccessor?.openStream(context, uri)
+                ?: context.contentResolver.openInputStream(uri)
+                ?: return@withContext null
+            input.use { src -> f.outputStream().use { dst -> src.copyTo(dst) } }
             f
         }.getOrNull()
     }

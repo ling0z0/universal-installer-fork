@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import com.topjohnwu.superuser.ipc.RootService
+import timber.log.Timber
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -29,12 +30,21 @@ internal object PrivilegedServiceClient {
     @Volatile private var connection: ServiceConnection? = null
     private val lock = Any()
 
+    /** 预热绑定：让首次 bind（可能弹 su 授权）尽早发生，不阻塞调用方。 */
+    fun warmUp(application: Application) {
+        obtain(application)
+    }
+
     fun obtain(
         application: Application,
         timeoutMs: Long = DEFAULT_TIMEOUT_MS,
     ): IPrivilegedService? {
-        check(Looper.myLooper() != Looper.getMainLooper()) {
-            "PrivilegedServiceClient.obtain blocks; call it on a background thread"
+        // RootService.bind 是 @MainThread，而这里要同步等 bind 结果；主线程调用会 ANR。
+        // 不再用 check 抛异常（异常被上层 runCatching 吞掉后只会表现为“nio 不可用”，
+        // 极难排查），改成显式拒绝并留下可检索的日志。
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Timber.e("PrivilegedServiceClient.obtain called on main thread — move the caller to Dispatchers.IO")
+            return null
         }
         service?.let { if (it.asBinder().pingBinder()) return it }
 
