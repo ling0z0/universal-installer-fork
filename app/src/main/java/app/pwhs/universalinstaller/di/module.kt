@@ -196,6 +196,7 @@ val appModule = module {
             get(), get(), get(), get(), get(), get(),
             get(qualifier = org.koin.core.qualifier.named("appScope")),
             get(),
+            get<ApkContentAccessor>(),
         )
     }
     viewModelOf(::VirusTotalSettingViewModel)
