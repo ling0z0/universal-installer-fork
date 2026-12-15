@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import app.pwhs.core.data.local.SharedPrefsKeys
 import app.pwhs.core.data.local.dataStore
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -56,17 +55,13 @@ class SecurityScannerOrchestrator(
 
         if (primaryScanner != null && primaryScanner.isConfigured(context)) {
             val primaryResult = primaryScanner.lookupHash(context, sha256, metadata)
-            if (primaryResult.isSuccess) {
-                return primaryResult
-            }
+            if (primaryResult.isSuccess) return primaryResult
             Timber.w(primaryResult.exceptionOrNull(), "Primary scanner ($primaryId) lookup failed")
 
             if (autoFallback && backupScanner != null && backupScanner.providerId != primaryScanner.providerId && backupScanner.isConfigured(context)) {
                 Timber.i("Falling back to backup scanner ($backupId) for hash lookup")
                 val backupResult = backupScanner.lookupHash(context, sha256, metadata)
-                if (backupResult.isSuccess) {
-                    return backupResult
-                }
+                if (backupResult.isSuccess) return backupResult
             }
             return primaryResult
         }
@@ -104,14 +99,10 @@ class SecurityScannerOrchestrator(
         }
 
         if (activeScanner == null || !activeScanner.isConfigured(context)) {
-            emit(
-                ScanStep.Failed(
-                    ScanError.NoApiKey(
-                        provider = primaryId,
-                        message = "No configured security scanner available",
-                    )
-                )
-            )
+            emit(ScanStep.Failed(ScanError.NoApiKey(
+                provider = primaryId,
+                message = "No configured security scanner available",
+            )))
             return@flow
         }
 
@@ -143,12 +134,10 @@ class SecurityScannerOrchestrator(
 
         if (shouldFallback && backupScanner != null && fallbackError != null) {
             Timber.i("Triggering fallback scan with ${backupScanner.providerId}")
-            emit(
-                ScanStep.FallbackTriggered(
-                    primaryError = fallbackError,
-                    fallbackProvider = backupScanner.providerId,
-                )
-            )
+            emit(ScanStep.FallbackTriggered(
+                primaryError = fallbackError,
+                fallbackProvider = backupScanner.providerId,
+            ))
 
             backupScanner.scanApk(context, uri, fileName, metadata, options).collect { backupStep ->
                 when (backupStep) {
