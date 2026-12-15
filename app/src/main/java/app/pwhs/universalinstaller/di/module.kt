@@ -167,28 +167,7 @@ val appModule = module {
     }
 
     single { app.pwhs.universalinstaller.domain.backup.BackupRestoreManager(get(), get(), get()) }
-        single<ApkContentAccessor> {
-        val appContext = androidContext()
-        LibsuApkContentAccessor(
-            fileSystemManagerProvider = {
-                Timber.d("Provider: enter")
-                runCatching {
-                    val application = appContext.applicationContext as Application
-                    val svc = PrivilegedServiceClient.obtain(application)
-                    Timber.d("Provider: svc=${svc != null}")
-                    svc?.fileSystemService?.let { binder ->
-                        Timber.d("Provider: binder=${binder != null}")
-                        val fs = FileSystemManager.getRemote(binder)
-                        Timber.d("Provider: fs=${fs != null}")
-                        fs
-                    }
-                }.onFailure { Timber.w(it, "Provider: failed") }.getOrNull()
-            },
-        )
-    }
 
-    // InstallViewModel 的实际构造函数若已包含第 13 个 contentAccessor 参数，
-    // 在此块末尾加回一行 get<ApkContentAccessor>(), 即可。
     viewModel {
         InstallViewModel(
             get(), get(), get(),
