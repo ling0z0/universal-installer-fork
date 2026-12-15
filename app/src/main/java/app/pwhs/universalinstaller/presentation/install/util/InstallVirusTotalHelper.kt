@@ -12,8 +12,9 @@ import app.pwhs.core.domain.scanner.SecurityScannerOrchestrator
 import app.pwhs.core.domain.scanner.impl.VirusDetecScanner
 import app.pwhs.core.domain.scanner.impl.VirusTotalScanner
 import app.pwhs.core.domain.scanner.toVtResult
-import app.pwhs.core.network.VirusDetecService
 import app.pwhs.core.domain.model.VtScanPhase
+import app.pwhs.core.network.VirusDetecService
+import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.data.remote.TrustDoctorServiceProvider
 import app.pwhs.universalinstaller.data.remote.VirusTotalNotifier
@@ -27,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.io.File
 
 object InstallVirusTotalHelper {
 
@@ -43,19 +45,18 @@ object InstallVirusTotalHelper {
 
     /**
      * 计算 APK 完整 SHA-256 —— 零磁盘副本。
-     *
-     * 优先走 content:// + 已授予的 URI 权限（SAF / 系统选择器 / 外部 App 分享 /
-     * MediaStore），由 provider 代开 fd，可绕过 Android/data 的路径权限限制；
-     * 若是 file://，则尝试进程内直读，不可读时在有 root 的情况下用 SuFileInputStream
-     * 管道流读取原路径。两者都读不到时返回 ""，由上层显示"无法读取"。
-     *
-     * 注意：应用主动扫描磁盘时请尽量产出 content://（SAF / MediaStore），
-     * 而不是自己拼 Uri.fromFile(...) 的 file://，否则受限目录必然读不到。
+     * accessor 优先（root 管道 / resolver / 真实路径），失败才退回 SignatureCheck。
      */
-    suspend fun computeSha256(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+    suspend fun computeSha256(
+        context: Context,
+        uri: Uri,
+        contentAccessor: ApkContentAccessor? = null,
+    ): String = withContext(Dispatchers.IO) {
         try {
             ensureActive()
-            SignatureCheck.calcWholeFileSha256(context, uri) ?: ""
+            contentAccessor?.sha256(context, uri)?.sha256
+                ?: SignatureCheck.calcWholeFileSha256(context, uri)
+                ?: ""
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -64,18 +65,27 @@ object InstallVirusTotalHelper {
         }
     }
 
+    /**
+     * 零副本方案：不再复制 APK 到 cache。
+     * 如果 accessor 可用，scanner 内部会走流式上传；
+     * 如果 accessor 不可用且文件不可读，这里直接返回原始 uri，
+     * scanner 内部会自然失败并返回 "Could not prepare file for upload"。
+     */
+    private fun effectiveUri(uri: Uri): Uri = uri
+
     suspend fun launchHashLookupOnly(
         context: Context,
         originalUri: Uri,
         scannerOrchestrator: SecurityScannerOrchestrator,
         apkInfo: ApkInfo? = null,
+        contentAccessor: ApkContentAccessor? = null,
         onHashingStart: () -> Unit = {},
         onAutoLookupStart: () -> Unit = {},
     ): Pair<String, VtResult?> = withContext(Dispatchers.IO) {
         if (isDisabled(context, scannerOrchestrator)) return@withContext "" to null
         return@withContext try {
             onHashingStart()
-            val sha256 = computeSha256(context, originalUri)
+            val sha256 = computeSha256(context, originalUri, contentAccessor)
             if (sha256.isBlank()) {
                 "" to VtResult(status = VtStatus.ERROR, errorMessage = "Could not hash file")
             } else {
@@ -133,14 +143,19 @@ object InstallVirusTotalHelper {
         originalUri: Uri,
         virusDetecService: VirusDetecService,
         apkInfo: ApkInfo? = null,
+        contentAccessor: ApkContentAccessor? = null,
         onAutoLookupStart: () -> Unit = {},
     ): Pair<String, VtResult?> = launchHashLookupOnly(
         context = context,
         originalUri = originalUri,
         scannerOrchestrator = SecurityScannerOrchestrator(
-            mapOf(ScannerProviderId.VIRUSDETEC to VirusDetecScanner(virusDetecService))
+            scanners = mapOf(
+                ScannerProviderId.VIRUSDETEC to VirusDetecScanner(virusDetecService, contentAccessor),
+            ),
+            contentAccessor = contentAccessor,
         ),
         apkInfo = apkInfo,
+        contentAccessor = contentAccessor,
         onAutoLookupStart = onAutoLookupStart,
     )
 
@@ -151,6 +166,7 @@ object InstallVirusTotalHelper {
         current: ApkInfo,
         scannerOrchestrator: SecurityScannerOrchestrator,
         virusTotalNotifier: VirusTotalNotifier,
+        contentAccessor: ApkContentAccessor? = null,
         onUpdateSha256: (String) -> Unit,
         onProgress: (VtResult) -> Unit,
     ) {
@@ -169,6 +185,9 @@ object InstallVirusTotalHelper {
         val scanNotifId = runCatching { virusTotalNotifier.notifyHashing(fileName) }.getOrDefault(0)
         var scanFinished = false
 
+        // 零副本：始终使用原始 uri，scanner 内部走流式上传
+        val effectiveUri = effectiveUri(uri)
+
         try {
             onProgress(
                 VtResult(
@@ -178,7 +197,7 @@ object InstallVirusTotalHelper {
             )
 
             val sha256 = current.sha256.ifBlank {
-                computeSha256(context, uri)
+                computeSha256(context, effectiveUri, contentAccessor)
             }
             if (sha256.isBlank()) {
                 scanFinished = true
@@ -217,7 +236,7 @@ object InstallVirusTotalHelper {
                 runOfflineChecks = false,
             )
 
-            scannerOrchestrator.scan(context, uri, fileName, metadata, options).collect { step ->
+            scannerOrchestrator.scan(context, effectiveUri, fileName, metadata, options).collect { step ->
                 val vtResult = step.toVtResult(sha256)
                 when (step) {
                     is ScanStep.Hashing,
@@ -271,6 +290,7 @@ object InstallVirusTotalHelper {
         current: ApkInfo,
         virusDetecService: VirusDetecService,
         virusTotalNotifier: VirusTotalNotifier,
+        contentAccessor: ApkContentAccessor? = null,
         onUpdateSha256: (String) -> Unit,
         onProgress: (VtResult) -> Unit,
     ) = scanVirusTotal(
@@ -279,9 +299,13 @@ object InstallVirusTotalHelper {
         fileName = fileName,
         current = current,
         scannerOrchestrator = SecurityScannerOrchestrator(
-            mapOf(ScannerProviderId.VIRUSDETEC to VirusDetecScanner(virusDetecService))
+            scanners = mapOf(
+                ScannerProviderId.VIRUSDETEC to VirusDetecScanner(virusDetecService, contentAccessor),
+            ),
+            contentAccessor = contentAccessor,
         ),
         virusTotalNotifier = virusTotalNotifier,
+        contentAccessor = contentAccessor,
         onUpdateSha256 = onUpdateSha256,
         onProgress = onProgress,
     )
@@ -323,13 +347,13 @@ object InstallVirusTotalHelper {
     fun resultNotifCopy(context: Context, result: VtResult): Pair<String, String> {
         return when (result.status) {
             VtStatus.CLEAN -> context.getString(R.string.vt_notif_result_clean) to
-                    context.getString(R.string.apk_info_vt_clean)
+                context.getString(R.string.apk_info_vt_clean)
             VtStatus.MALICIOUS -> context.getString(R.string.vt_notif_result_malicious) to
-                    context.getString(R.string.apk_info_vt_malicious, result.malicious)
+                context.getString(R.string.apk_info_vt_malicious, result.malicious)
             VtStatus.SUSPICIOUS -> context.getString(R.string.vt_notif_result_suspicious) to
-                    context.getString(R.string.apk_info_vt_suspicious, result.suspicious)
+                context.getString(R.string.apk_info_vt_suspicious, result.suspicious)
             VtStatus.NOT_FOUND -> context.getString(R.string.vt_notif_result_done) to
-                    context.getString(R.string.apk_info_vt_not_found)
+                context.getString(R.string.apk_info_vt_not_found)
             VtStatus.RATE_LIMITED,
             VtStatus.NO_API_KEY,
             VtStatus.INVALID_API_KEY,
