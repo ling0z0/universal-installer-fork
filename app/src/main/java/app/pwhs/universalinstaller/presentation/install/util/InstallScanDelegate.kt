@@ -34,6 +34,7 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import app.pwhs.core.util.ApkContentAccessor
 
 class InstallScanDelegate(
     private val application: Application,
