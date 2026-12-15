@@ -236,6 +236,8 @@ class VirusDetecScanner(
                     return@channelFlow
                 }
                 val ticket = ticketRes.getOrThrow()
+                // 每次重试时重新打开流；accessor 在此处必然非 null（外层 streamLength 只在 accessor != null 时才会算出值）
+                val open: () -> InputStream? = { accessor!!.openStream(context, uri) }
                 
                 val uploadRes = service.uploadBinaryStream(
                     ticket.uploadUrl,
