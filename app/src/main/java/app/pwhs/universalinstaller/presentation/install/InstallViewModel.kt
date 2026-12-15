@@ -67,7 +67,7 @@ class InstallViewModel(
     packageUninstaller: PackageUninstaller,
     private val appScope: CoroutineScope,
     private val installNotifier: InstallProgressNotifier,
-    private val contentAccessor: ApkContentAccessor? = null,   // ← 新增
+    private val contentAccessor: ApkContentAccessor,   // 必需依赖：不允许为 null，否则解析链路拿不到受限目录里的 APK
 ) : ViewModel() {
     
     constructor(
@@ -83,7 +83,7 @@ class InstallViewModel(
         packageUninstaller: PackageUninstaller,
         appScope: CoroutineScope,
         installNotifier: InstallProgressNotifier,
-        contentAccessor: ApkContentAccessor? = null,   // ← 新增
+        contentAccessor: ApkContentAccessor,
     ) : this(
         application = application,
         packageInstaller = packageInstaller,
@@ -135,9 +135,7 @@ class InstallViewModel(
         obbDelegate = obbDelegate,
         onProfileMatched = { _selectedProfileId.value = it },
         onParseFailed = { dialogDelegate.parseFailed(it) },
-        contentAccessor = contentAccessor ?: throw IllegalStateException(   // ← 强制要求
-            "InstallViewModel requires a non-null ApkContentAccessor for restricted directory support"
-        ),
+        contentAccessor = contentAccessor,
     )
     
     private val scanDelegate = InstallScanDelegate(
