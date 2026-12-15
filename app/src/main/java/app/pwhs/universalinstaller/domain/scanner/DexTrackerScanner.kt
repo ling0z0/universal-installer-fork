@@ -1,6 +1,8 @@
 package app.pwhs.universalinstaller.domain.scanner
 
+import android.content.Context
 import android.net.Uri
+import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.universalinstaller.domain.model.TrackerInfo
 import org.json.JSONArray
 import timber.log.Timber
@@ -62,7 +64,7 @@ object DexTrackerScanner {
     @Volatile
     private var cachedTrie: TrackerTrie? = null
 
-    internal fun getOrLoadRules(context: android.content.Context): Pair<List<TrackerRule>, TrackerTrie> {
+    internal fun getOrLoadRules(context: Context): Pair<List<TrackerRule>, TrackerTrie> {
         val rules = cachedRules
         val trie = cachedTrie
         if (rules != null && trie != null) return rules to trie
@@ -136,7 +138,7 @@ object DexTrackerScanner {
     /**
      * Scans an APK file for trackers using the application context to load Exodus Privacy rules.
      */
-    fun scanApk(apkFile: File, context: android.content.Context): List<TrackerInfo> {
+    fun scanApk(apkFile: File, context: Context): List<TrackerInfo> {
         val (_, trie) = getOrLoadRules(context)
         return scanApk(apkFile, trie)
     }
@@ -144,50 +146,52 @@ object DexTrackerScanner {
     /**
      * Scans an APK from a Uri (file or content) using application context rules.
      */
-fun scanApk(context: Context, uri: Uri, accessor: ApkContentAccessor? = null): List<TrackerInfo> {
-    val (_, trie) = getOrLoadRules(context)
+    fun scanApk(context: Context, uri: Uri, accessor: ApkContentAccessor? = null): List<TrackerInfo> {
+        val (_, trie) = getOrLoadRules(context)
 
-    // 1. file:// → 先尝试本地 ZipFile 直读
-    if (uri.scheme == "file") {
-        val path = uri.path
-        if (path != null) {
-            val file = File(path)
-            // 用 canRead() 而不是 exists()：exists() 在受限路径下可能误报 true
-            if (file.canRead() && file.length() > 0) {
-                val result = scanApk(file, trie)
-                if (result.isNotEmpty()) return result
-                // 空结果：要么真的无 tracker，要么 ZipFile 打不开。
-                // 继续尝试 fallback —— 后者正是受限路径的典型表现。
+        // 1. file:// → 尝试本地 ZipFile 直读。
+        //    注意：受限路径（Android/data、Android/obb 等）上 exists() 可能返回 true
+        //    但 ZipFile 会抛 EACCES；scanApk(file, trie) 内部 catch 后返回空列表，
+        //    不能把这个空结果当成"无 tracker"的最终答案，必须继续走 fallback。
+        if (uri.scheme == "file") {
+            val path = uri.path
+            if (path != null) {
+                val file = File(path)
+                if (file.canRead() && file.length() > 0) {
+                    val result = scanApk(file, trie)
+                    if (result.isNotEmpty()) return result
+                    // 空结果：要么真的无 tracker，要么 ZipFile 打不开。
+                    // 后者是受限路径的典型表现，继续尝试 resolver / accessor。
+                }
             }
         }
-    }
 
-    // 2. resolver 打开流（content:// 或 file:// 的 provider 通道）
-    try {
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            BufferedInputStream(stream, 64 * 1024).use { bis ->
-                return scanApkStream(bis, trie)
+        // 2. resolver 打开流（content:// 或 file:// 的 provider 通道）
+        try {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BufferedInputStream(stream, 64 * 1024).use { bis ->
+                    return scanApkStream(bis, trie)
+                }
             }
+        } catch (t: Throwable) {
+            Timber.w(t, "DexTrackerScanner: primary scan failed for %s", uri)
         }
-    } catch (t: Throwable) {
-        Timber.w(t, "DexTrackerScanner: primary scan failed for %s", uri)
-    }
 
-    // 3. accessor 零副本 fallback（root / nio / resolver）
-    val accessorStream = accessor?.openStream(context, uri)
-    if (accessorStream == null) {
-        Timber.w("DexTrackerScanner: accessor unavailable for %s (injected=%s)", uri, accessor != null)
-        return emptyList()
-    }
-    return try {
-        BufferedInputStream(accessorStream, 64 * 1024).use { bis ->
-            scanApkStream(bis, trie)
+        // 3. accessor 零副本 fallback（root nio / resolver）
+        val accessorStream = accessor?.openStream(context, uri)
+        if (accessorStream == null) {
+            Timber.w("DexTrackerScanner: accessor unavailable for %s (injected=%s)", uri, accessor != null)
+            return emptyList()
         }
-    } catch (t: Throwable) {
-        Timber.w(t, "DexTrackerScanner: accessor scan failed for %s", uri)
-        emptyList()
+        return try {
+            BufferedInputStream(accessorStream, 64 * 1024).use { bis ->
+                scanApkStream(bis, trie)
+            }
+        } catch (t: Throwable) {
+            Timber.w(t, "DexTrackerScanner: accessor scan failed for %s", uri)
+            emptyList()
+        }
     }
-}
 
     /**
      * Scans an APK file for trackers matching the loaded Exodus Privacy rules.
@@ -256,7 +260,6 @@ fun scanApk(context: Context, uri: Uri, accessor: ApkContentAccessor? = null): L
         if (dexBytes.size < 112) return
         val buffer = ByteBuffer.wrap(dexBytes).order(ByteOrder.LITTLE_ENDIAN)
 
-        // Check DEX magic: "dex\n"
         val magic0 = buffer.get(0)
         val magic1 = buffer.get(1)
         val magic2 = buffer.get(2)
@@ -276,7 +279,6 @@ fun scanApk(context: Context, uri: Uri, accessor: ApkContentAccessor? = null): L
 
         if (classDefsSize <= 0 || classDefsOff <= 0 || classDefsOff >= dexBytes.size) return
 
-        // Extract class descriptors
         for (i in 0 until classDefsSize) {
             val classDefOffset = classDefsOff + (i * 32)
             if (classDefOffset + 4 > dexBytes.size) break
@@ -293,8 +295,7 @@ fun scanApk(context: Context, uri: Uri, accessor: ApkContentAccessor? = null): L
                     val stringDataOff = buffer.getInt(stringIdOffset)
 
                     val className = readDexClassString(dexBytes, stringDataOff) ?: continue
-                    
-                    // Match against rules using prefix Trie in O(L)
+
                     trie.search(className) { rule ->
                         if (!detectedTrackers.containsKey(rule.id)) {
                             detectedTrackers[rule.id] = TrackerInfo(
@@ -314,7 +315,6 @@ fun scanApk(context: Context, uri: Uri, accessor: ApkContentAccessor? = null): L
         if (offset < 0 || offset >= dexBytes.size) return null
         var cursor = offset
 
-        // Read ULEB128 utf16 size
         var value = 0
         var shift = 0
         while (cursor < dexBytes.size) {
@@ -325,7 +325,6 @@ fun scanApk(context: Context, uri: Uri, accessor: ApkContentAccessor? = null): L
             if (shift >= 35) return null
         }
 
-        // Read MUTF-8 string until null terminator
         val start = cursor
         while (cursor < dexBytes.size && dexBytes[cursor] != 0.toByte()) {
             cursor++
@@ -333,7 +332,6 @@ fun scanApk(context: Context, uri: Uri, accessor: ApkContentAccessor? = null): L
         val length = cursor - start
         if (length <= 2) return null
 
-        // Check if starts with 'L' and ends with ';'
         if (dexBytes[start] == 'L'.code.toByte() && dexBytes[cursor - 1] == ';'.code.toByte()) {
             val chars = CharArray(length - 2)
             for (i in 0 until (length - 2)) {
