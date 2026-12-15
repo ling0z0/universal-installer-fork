@@ -31,10 +31,12 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import java.util.Locale
+import app.pwhs.core.util.ApkContentAccessor
 
 class VirusDetecScanner(
     private val service: VirusDetecService = VirusDetecService(),
-) : ApkSecurityScanner {
+    private val contentAccessor: ApkContentAccessor? = null,
+) : ApkSecurityScanner
 
     override val providerId: ScannerProviderId = ScannerProviderId.VIRUSDETEC
 
@@ -167,21 +169,21 @@ class VirusDetecScanner(
             return@channelFlow
         }
 
-        // 2. Hash calculation
+        // 2. Hash —— 只走 accessor，它内部已覆盖 resolver / FileInputStream / root 全链路
         var sha256 = metadata.sha256
         if (sha256.isBlank()) {
             send(ScanStep.Hashing(0))
-            val computed = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { service.computeSha256(it) }
-            }.getOrNull()
-
+            val computed = contentAccessor?.sha256(context, uri)?.sha256
             if (computed.isNullOrBlank()) {
-                send(ScanStep.Failed(ScanError.Generic(providerId, "Could not compute SHA-256 for $fileName")))
-                return@channelFlow
-            }
-            sha256 = computed
-            send(ScanStep.Hashing(100))
-        }
+            send(ScanStep.Failed(ScanError.Generic(providerId, "Could not compute SHA-256 for $fileName")))
+    ?: runCatching {
+        context.contentResolver.openInputStream(uri)?.use { service.computeSha256(it) }
+    }.getOrNull()
+        return@channelFlow
+    }
+        sha256 = computed
+        send(ScanStep.Hashing(100))
+}
 
         // 3. Fast Cache Lookup
         send(ScanStep.LookupCache(sha256))
