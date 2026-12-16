@@ -1,0 +1,34 @@
+# 本人修改过的代码文件
+
+## 新增文件
+
+app/src/main/java/app/pwhs/universalinstaller/util/LibsuApkContentAccessor.kt
+core/src/main/java/app/pwhs/core/util/ApkContentAccessor.kt
+core/src/main/java/app/pwhs/core/util/ApkUploadSource.kt
+core/src/test/java/app/pwhs/core/util/ApkUploadSourceTest.kt
+
+## 修改文件
+
+app/build.gradle.kts
+app/src/main/aidl/app/pwhs/universalinstaller/privileged/IPrivilegedService.aidl
+app/src/main/java/app/pwhs/universalinstaller/di/module.kt
+app/src/main/java/app/pwhs/universalinstaller/domain/scanner/DexTrackerScanner.kt
+app/src/main/java/app/pwhs/universalinstaller/presentation/install/InstallViewModel.kt
+app/src/main/java/app/pwhs/universalinstaller/presentation/install/controller/RootTargetedInstaller.kt
+app/src/main/java/app/pwhs/universalinstaller/presentation/install/util/AppCacheManager.kt
+app/src/main/java/app/pwhs/universalinstaller/presentation/install/util/InstallBatchDelegate.kt
+app/src/main/java/app/pwhs/universalinstaller/presentation/install/util/InstallParseDelegate.kt
+app/src/main/java/app/pwhs/universalinstaller/presentation/install/util/InstallScanDelegate.kt
+app/src/main/java/app/pwhs/universalinstaller/presentation/install/util/InstallVirusTotalHelper.kt
+app/src/main/java/app/pwhs/universalinstaller/privileged/PrivilegedRootService.kt
+app/src/main/java/app/pwhs/universalinstaller/privileged/PrivilegedServiceClient.kt
+app/src/main/java/app/pwhs/universalinstaller/util/SignatureCheck.kt
+core/src/main/java/app/pwhs/core/domain/scanner/SecurityScannerOrchestrator.kt
+core/src/main/java/app/pwhs/core/domain/scanner/impl/OfflineStaticScanner.kt
+core/src/main/java/app/pwhs/core/domain/scanner/impl/VirusDetecScanner.kt
+core/src/main/java/app/pwhs/core/domain/scanner/impl/VirusTotalScanner.kt
+core/src/main/java/app/pwhs/core/network/BinaryUploadClient.kt
+core/src/main/java/app/pwhs/core/network/VirusDetecService.kt
+core/src/main/java/app/pwhs/core/network/VirusTotalKeyManager.kt
+core/src/main/java/app/pwhs/core/network/VirusTotalService.kt
+gradle/libs.versions.toml
