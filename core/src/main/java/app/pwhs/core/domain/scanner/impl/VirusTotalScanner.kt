@@ -29,7 +29,6 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import java.io.InputStream
-import java.nio.channels.FileChannel
 
 class VirusTotalScanner(
     private val service: VirusTotalService,
@@ -161,9 +160,17 @@ class VirusTotalScanner(
             return@channelFlow
         }
         
-        // Upload —— channel → stream → tempFile
+        // Upload from accessor stream, then tempFile fallback.
         val accessor = contentAccessor
-        val uploadSource = ApkUploadSource.probe(accessor, context, uri, "VirusTotalScanner") {
+        // Ktor multipart bridges InputStreams to ByteReadChannel; adapting libsu's remote
+        // FileChannel through Channels.newInputStream can stall on restricted Android/data files.
+        val uploadSource = ApkUploadSource.probe(
+            accessor = accessor,
+            context = context,
+            uri = uri,
+            tag = "VirusTotalScanner",
+            allowChannel = false,
+        ) {
             metadata.fileSizeBytes.takeIf { it > 0L } ?: sizeBytes
         }
         
@@ -172,9 +179,6 @@ class VirusTotalScanner(
             try {
                 send(ScanStep.Uploading(progressPercent = 0, bytesUploaded = 0L, totalBytes = uploadLength))
                 val open: () -> InputStream? = { accessor.openStream(context, uri) }
-                val openChannel: (() -> FileChannel?)? = if (uploadSource.viaChannel) {
-                    { accessor.openChannel(context, uri) }
-                } else null
                 val result = keyManager.uploadAndPollStream(
                     context = context,
                     service = service,
@@ -182,7 +186,6 @@ class VirusTotalScanner(
                     length = uploadLength,
                     fileName = fileName,
                     open = open,
-                    openChannel = openChannel,
                     onUploadProgress = { pct ->
                         val sent = (uploadLength * pct / 100).coerceAtMost(uploadLength)
                         trySend(ScanStep.Uploading(progressPercent = pct, bytesUploaded = sent, totalBytes = uploadLength))
