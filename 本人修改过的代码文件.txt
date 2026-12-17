@@ -1,11 +1,9 @@
-# 本人修改过的代码文件
+# 本人修改过的大概代码文件
 
 ## 新增文件
 
 app/src/main/java/app/pwhs/universalinstaller/util/LibsuApkContentAccessor.kt
 core/src/main/java/app/pwhs/core/util/ApkContentAccessor.kt
-core/src/main/java/app/pwhs/core/util/ApkUploadSource.kt
-core/src/test/java/app/pwhs/core/util/ApkUploadSourceTest.kt
 
 ## 修改文件
 
