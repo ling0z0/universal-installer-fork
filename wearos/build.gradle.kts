@@ -46,7 +46,7 @@ android {
     defaultConfig {
         // Must match the phone app: the Wearable Data Layer only routes a channel to the app with
         // the same package name and signing certificate on the other node.
-        applicationId = "app.pwhs.universalinstaller"
+        applicationId = "app.universalinstaller"
         minSdk = 30
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1048
