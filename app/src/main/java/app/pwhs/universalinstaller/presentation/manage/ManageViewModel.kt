@@ -134,7 +134,7 @@ class ManageViewModel(
     }
 
     fun sendToTv(packageName: String, appName: String) =
-        runExtraction(packageName, appName, ExtractMode.SendToTv, outputDir = cleanCacheSubdir("transfer"))
+        runExtraction(packageName, appName, ExtractMode.SendToTv, outputDir = null)
 
     fun sendToQuickDrop(packageName: String, appName: String) =
         runExtraction(packageName, appName, ExtractMode.QuickDrop, outputDir = cleanCacheSubdir("transfer"))

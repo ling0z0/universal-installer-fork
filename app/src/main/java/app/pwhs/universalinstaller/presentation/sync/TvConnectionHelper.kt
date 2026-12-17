@@ -9,10 +9,46 @@ import java.net.URL
 
 internal object TvConnectionHelper {
 
+    data class ConnectInput(
+        val resolvedIp: String,
+        val host: String,
+        val port: Int,
+    )
+
     data class ConnectResult(
         val targetUrl: String,
         val savedIp: String,
     )
+
+    fun parseConnectInput(rawInput: String): ConnectInput? {
+        val trimmed = rawInput.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
+        val hostPart = trimmed.substringBefore("/").substringBefore("?")
+        val resolvedIp = if (hostPart.length in 4..6 && hostPart.all { it.isLetter() }) {
+            app.pwhs.core.receiver.IpEncoder.decode(
+                hostPart,
+                app.pwhs.core.receiver.LanAddress.siteLocalIpv4(),
+            ) ?: hostPart
+        } else {
+            hostPart
+        }
+
+        val host: String
+        val port: Int
+        if (resolvedIp.contains(":")) {
+            host = resolvedIp.substringBefore(":")
+            port = resolvedIp.substringAfter(":").toIntOrNull() ?: 8787
+        } else {
+            host = resolvedIp
+            port = 8787
+        }
+
+        val isValidHost = android.util.Patterns.IP_ADDRESS.matcher(host).matches() ||
+            host == "localhost" ||
+            host.endsWith(".local")
+        if (host.isBlank() || !isValidHost || port !in 1..65535) return null
+
+        return ConnectInput(resolvedIp, host, port)
+    }
 
     suspend fun probeTvTarget(
         resolvedIp: String,

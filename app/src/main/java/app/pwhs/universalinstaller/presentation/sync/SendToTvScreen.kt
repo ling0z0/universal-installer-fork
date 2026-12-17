@@ -28,8 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.Pin
-import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -39,7 +37,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -60,27 +57,32 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import app.pwhs.universalinstaller.R
+import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.universalinstaller.presentation.install.util.PackageFileFilter
 import app.pwhs.universalinstaller.util.extension.getDisplayName
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.koin.core.context.GlobalContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SendToTvScreen(
     initialPackageUri: Uri? = null,
+    initialPackageName: String? = null,
+    initialPackageLabel: String? = null,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val contentAccessor = remember { GlobalContext.get().get<ApkContentAccessor>() }
 
     var pendingUri by remember(initialPackageUri) { mutableStateOf(initialPackageUri) }
-    val pendingFileName = remember(pendingUri) {
-        pendingUri?.let { context.contentResolver.getDisplayName(it) }
+    var pendingPackageName by remember(initialPackageName) { mutableStateOf(initialPackageName) }
+    val pendingFileName = remember(pendingUri, initialPackageLabel) {
+        pendingUri?.let { context.contentResolver.getDisplayName(it) } ?: initialPackageLabel
     }
 
     var scanned by rememberSaveable { mutableStateOf<String?>(null) }
@@ -101,27 +103,8 @@ internal fun SendToTvScreen(
     val discoveredTvs by remember { TvDiscovery.discover(context) }.collectAsState(initial = emptyList())
 
     fun connectToTv(rawInput: String, isFromQr: Boolean = false) {
-        val trimmed = rawInput.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
-        val hostPart = trimmed.substringBefore("/").substringBefore("?")
-        val resolvedIp = if (hostPart.length in 4..6 && hostPart.all { it.isLetter() }) {
-            app.pwhs.core.receiver.IpEncoder.decode(hostPart, app.pwhs.core.receiver.LanAddress.siteLocalIpv4()) ?: hostPart
-        } else hostPart
-
-        val host: String
-        val port: Int
-        if (resolvedIp.contains(":")) {
-            host = resolvedIp.substringBefore(":")
-            port = resolvedIp.substringAfter(":").toIntOrNull() ?: 8787
-        } else {
-            host = resolvedIp
-            port = 8787
-        }
-
-        val isValidHost = android.util.Patterns.IP_ADDRESS.matcher(host).matches() ||
-            host == "localhost" ||
-            host.endsWith(".local")
-
-        if (host.isBlank() || !isValidHost || port !in 1..65535) {
+        val target = TvConnectionHelper.parseConnectInput(rawInput)
+        if (target == null) {
             val err = context.getString(R.string.tv_sync_error_invalid_input)
             if (isFromQr) Toast.makeText(context, err, Toast.LENGTH_SHORT).show() else manualError = err
             return
@@ -133,7 +116,7 @@ internal fun SendToTvScreen(
         }
 
         scope.launch {
-            val result = TvConnectionHelper.probeTvTarget(resolvedIp, host, port)
+            val result = TvConnectionHelper.probeTvTarget(target.resolvedIp, target.host, target.port)
             if (!isFromQr) isConnectingManual = false
 
             if (result != null) {
@@ -154,6 +137,45 @@ internal fun SendToTvScreen(
         onError = { error -> Toast.makeText(context, error, Toast.LENGTH_SHORT).show() },
     )
 
+    fun startUpload(
+        fileName: String,
+        transfer: suspend ((Long, Long, Int) -> Unit) -> TvUploadClient.Result,
+    ) {
+        currentFileName = fileName
+        uploading = true
+        uploadProgress = 0
+        uploadBytes = null
+        uploadSpeed = 0L
+        uploadEta = null
+        errorMessage = null
+        isSuccess = false
+
+        uploadJob?.cancel()
+        uploadJob = scope.launch {
+            val estimator = app.pwhs.core.util.TransferEstimator()
+            val result = transfer { copied, total, pct ->
+                val est = estimator.update(copied, total)
+                uploadProgress = pct
+                uploadBytes = Pair(copied, total)
+                uploadSpeed = est.speedBytesPerSec
+                uploadEta = est.etaSeconds
+            }
+            uploading = false
+            uploadJob = null
+            when (result) {
+                is TvUploadClient.Result.Success -> isSuccess = true
+                is TvUploadClient.Result.Cancelled -> {
+                    currentFileName = null
+                    uploadProgress = 0
+                    uploadBytes = null
+                    uploadSpeed = 0L
+                    uploadEta = null
+                }
+                is TvUploadClient.Result.Failure -> errorMessage = result.message
+            }
+        }
+    }
+
     val onApkPicked: (Uri?) -> Unit = { uri ->
         val target = scanned
         if (uri != null && target != null) {
@@ -165,45 +187,38 @@ internal fun SendToTvScreen(
                     Toast.LENGTH_LONG,
                 ).show()
             } else {
-                currentFileName = name
-                uploading = true
-                uploadProgress = 0
-                uploadBytes = null
-                uploadSpeed = 0L
-                uploadEta = null
-                errorMessage = null
-                isSuccess = false
-
-                uploadJob?.cancel()
-                uploadJob = scope.launch {
-                    val estimator = app.pwhs.core.util.TransferEstimator()
-                    val result = TvUploadClient.upload(context, target, uri, name) { copied, total, pct ->
-                        val est = estimator.update(copied, total)
-                        uploadProgress = pct
-                        uploadBytes = Pair(copied, total)
-                        uploadSpeed = est.speedBytesPerSec
-                        uploadEta = est.etaSeconds
-                    }
-                    uploading = false
-                    uploadJob = null
-                    when (result) {
-                        is TvUploadClient.Result.Success -> isSuccess = true
-                        is TvUploadClient.Result.Cancelled -> {
-                            currentFileName = null
-                            uploadProgress = 0
-                            uploadBytes = null
-                            uploadSpeed = 0L
-                            uploadEta = null
-                        }
-                        is TvUploadClient.Result.Failure -> errorMessage = result.message
-                    }
+                startUpload(name) { report ->
+                    TvUploadClient.upload(context, target, uri, name, report)
                 }
             }
         }
     }
 
+    val onInstalledPackagePicked: (String, String) -> Unit = { packageName, appLabel ->
+        val target = scanned
+        if (target != null) {
+            startUpload(appLabel) { report ->
+                TvUploadClient.uploadInstalledPackage(
+                    context = context,
+                    scanned = target,
+                    packageName = packageName,
+                    appLabel = appLabel,
+                    contentAccessor = contentAccessor,
+                    onProgress = report,
+                )
+            }
+        }
+    }
+
     // Auto-upload pre-selected package from Manage tab as soon as TV connects.
-    LaunchedEffect(scanned, pendingUri) {
+    LaunchedEffect(scanned, pendingUri, pendingPackageName) {
+        val packageNameToSend = pendingPackageName
+        if (scanned != null && packageNameToSend != null && !uploading && !isSuccess) {
+            pendingPackageName = null
+            onInstalledPackagePicked(packageNameToSend, initialPackageLabel ?: packageNameToSend)
+            return@LaunchedEffect
+        }
+
         val uriToSend = pendingUri
         if (scanned != null && uriToSend != null && !uploading && !isSuccess) {
             pendingUri = null
@@ -377,37 +392,15 @@ internal fun SendToTvScreen(
                 ) { mode ->
                     when (mode) {
                         TvScreenMode.Scan -> {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                TvDiscoveredDevicesSection(
-                                    devices = discoveredTvs,
-                                    isSearching = true,
-                                    onSelectTv = { tv -> connectToTv("${tv.host}:${tv.port}", isFromQr = true) },
-                                )
-                                OutlinedButton(
-                                    onClick = {
-                                        manualError = null
-                                        showManualDialog = true
-                                    },
-                                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                                    shape = RoundedCornerShape(16.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Pin, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        stringResource(R.string.tv_sync_btn_enter_code),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                                TextButton(onClick = launchQrScanner, modifier = Modifier.fillMaxWidth()) {
-                                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(stringResource(R.string.tv_sync_btn_scan), style = MaterialTheme.typography.bodyMedium)
-                                }
-                            }
+                            TvScanModeContent(
+                                discoveredTvs = discoveredTvs,
+                                onSelectTv = { tv -> connectToTv("${tv.host}:${tv.port}", isFromQr = true) },
+                                onEnterCode = {
+                                    manualError = null
+                                    showManualDialog = true
+                                },
+                                onScanQr = launchQrScanner,
+                            )
                         }
 
                         TvScreenMode.Connected -> {
@@ -430,16 +423,14 @@ internal fun SendToTvScreen(
                             }
                         }
 
-                        TvScreenMode.Uploading -> {
-                            TvUploadingProgressCard(
-                                fileName = currentFileName ?: "application.apk",
-                                progress = uploadProgress,
-                                bytes = uploadBytes,
-                                speedBytesPerSec = uploadSpeed,
-                                etaSeconds = uploadEta,
-                                onCancel = { cancelUpload() },
-                            )
-                        }
+                        TvScreenMode.Uploading -> TvUploadingProgressCard(
+                            fileName = currentFileName ?: "application.apk",
+                            progress = uploadProgress,
+                            bytes = uploadBytes,
+                            speedBytesPerSec = uploadSpeed,
+                            etaSeconds = uploadEta,
+                            onCancel = { cancelUpload() },
+                        )
 
                         TvScreenMode.Success -> Unit
 
@@ -465,40 +456,34 @@ internal fun SendToTvScreen(
         }
     }
 
-    if (isSuccess && scanned != null) {
-        val dismissSuccess = {
-            isSuccess = false
-            errorMessage = null
-            currentFileName = null
-            uploadProgress = 0
-            uploadBytes = null
-            uploadSpeed = 0L
-            uploadEta = null
-        }
-        Dialog(onDismissRequest = dismissSuccess) {
-            TvUploadSuccessCard(
-                fileName = currentFileName ?: "application.apk",
-                onSendAnother = {
-                    dismissSuccess()
-                    safeLaunchApkPicker()
-                },
-                onDone = dismissSuccess,
-            )
-        }
+    fun dismissSuccess() {
+        isSuccess = false
+        errorMessage = null
+        currentFileName = null
+        uploadProgress = 0
+        uploadBytes = null
+        uploadSpeed = 0L
+        uploadEta = null
     }
 
-    if (showManualDialog) {
-        ManualConnectDialog(
-            initialIp = savedTvIp,
-            isConnecting = isConnectingManual,
-            errorMessage = manualError,
-            onDismiss = {
-                if (!isConnectingManual) {
-                    showManualDialog = false
-                    manualError = null
-                }
-            },
-            onConnect = { ip -> connectToTv(ip) },
-        )
-    }
+    SendToTvDialogs(
+        showSuccess = isSuccess && scanned != null,
+        successFileName = currentFileName,
+        showManualConnect = showManualDialog,
+        savedTvIp = savedTvIp,
+        isConnectingManual = isConnectingManual,
+        manualError = manualError,
+        onDismissSuccess = { dismissSuccess() },
+        onSendAnother = {
+            dismissSuccess()
+            safeLaunchApkPicker()
+        },
+        onDismissManualConnect = {
+            if (!isConnectingManual) {
+                showManualDialog = false
+                manualError = null
+            }
+        },
+        onConnect = { ip -> connectToTv(ip) },
+    )
 }
