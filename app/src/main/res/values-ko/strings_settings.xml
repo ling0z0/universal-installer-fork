@@ -365,7 +365,7 @@
     <string name="setting_security_protection_off">보안 검사가 완전히 비활성화됨</string>
     <string name="setting_primary_scanner_header">기본 스캐너</string>
     <string name="setting_scanner_appshield_title">AppShield (내장 • 권장)</string>
-    <string name="setting_scanner_appshield_desc">내장 클라우드 검사 엔진 (매일 무료 3회, Pro 시 무제한).</string>
+    <string name="setting_scanner_appshield_desc">내장 클라우드 검사 엔진 (매일 무료 %1$d회, Pro 시 무제한).</string>
     <string name="setting_scanner_appshield_desc_opensource">내장 클라우드 스캔 엔진 (하루 %1$d회 무료 검사).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">개인 API 키를 사용하여 70개 이상의 글로벌 백신 엔진으로 교차 검사합니다.</string>
@@ -388,6 +388,7 @@
     <string name="quota_badge_remaining">무료 AppShield: 오늘 %1$d/%2$d회 남음</string>
     <string name="quota_badge_exhausted">오늘 무료 AppShield 검사 %1$d/%2$d회 사용함</string>
     <string name="quota_unlock_sheet_title">AppShield 검사 할당량</string>
+    <string name="quota_unlock_use_appshield_btn">대신 AppShield 사용</string>
     <string name="quota_unlock_vt_key_title">개인 VirusTotal API 키</string>
     <string name="quota_unlock_vt_key_desc">무제한 백업 검사를 위해 virustotal.com에서 발급받은 무료 API 키(16진수 64자)를 입력하세요.</string>
     <string name="quota_unlock_key_label">API 키 (64자)</string>
@@ -407,4 +408,11 @@
     <string name="setting_download_threads_subtitle">URL 다운로드당 최대 병렬 연결 수입니다. 값이 높을수록 대용량 파일이 빨라집니다 (기본값: 4x).</string>
     <string name="setting_telegram_channel_title">Telegram 채널</string>
     <string name="setting_telegram_channel_subtitle">업데이트 및 공지</string>
+    <string name="help_search_placeholder">도움말 주제 검색…</string>
+    <string name="help_search_empty">일치하는 주제를 찾을 수 없습니다</string>
+    <string name="help_footer_title">아직 도움이 필요하신가요?</string>
+    <string name="help_footer_sub">기기 정보를 복사하거나 GitHub에 이슈를 등록하면 더 빠르게 도와드릴 수 있습니다.</string>
+    <string name="help_report_bug">GitHub에 제보</string>
+    <string name="help_copy_device_info">기기 정보 복사</string>
+    <string name="help_device_info_copied">기기 정보가 클립보드에 복사되었습니다</string>
 </resources>

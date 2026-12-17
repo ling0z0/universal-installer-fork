@@ -74,6 +74,7 @@ fun ReceiveContent(
     onDisconnectClient: () -> Unit,
     onOpenUrlDownload: () -> Unit,
     onOpenQuickDrop: () -> Unit = {},
+    quickDropFocusRequester: FocusRequester? = null,
     onOpenCloudPair: () -> Unit = {},
     isCloudVaultLinked: Boolean = false,
 ) {
@@ -127,31 +128,12 @@ fun ReceiveContent(
                         if (s.ip == "0.0.0.0") {
                             NoNetworkState()
                         } else {
-                            CenteredHeroCard(url = s.url, ip = s.ip, port = s.port)
-                            Spacer(Modifier.height(12.dp))
-                            TvActionRowCard(
-                                icon = Icons.Rounded.Bolt,
-                                title = stringResource(R.string.tv_quick_drop_card_title),
-                                subtitle = stringResource(R.string.tv_quick_drop_card_subtitle),
-                                onClick = onOpenQuickDrop,
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            TvActionRowCard(
-                                icon = Icons.Rounded.Link,
-                                title = stringResource(R.string.tv_receive_card_url_download_title),
-                                subtitle = stringResource(R.string.tv_receive_card_url_download_subtitle),
-                                onClick = onOpenUrlDownload,
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            TvActionRowCard(
-                                icon = Icons.Rounded.CloudSync,
-                                title = stringResource(R.string.tv_cloud_pair_card_title),
-                                subtitle = if (isCloudVaultLinked) {
-                                    stringResource(R.string.tv_cloud_pair_card_linked_subtitle)
-                                } else {
-                                    stringResource(R.string.tv_cloud_pair_card_subtitle)
-                                },
-                                onClick = onOpenCloudPair,
+                            TvReceiveHeroStage(
+                                url = s.url,
+                                ip = s.ip,
+                                port = s.port,
+                                onOpenQuickDrop = onOpenQuickDrop,
+                                quickDropFocusRequester = quickDropFocusRequester,
                             )
                         }
                     }
@@ -187,15 +169,11 @@ fun HeroPendingCard(
     val shape = RoundedCornerShape(28.dp)
     LaunchedEffect(Unit) { runCatching { installFocus.requestFocus() } }
     Surface(
-        onClick = onInstall,
-        scale = TvNoScale,
         modifier = Modifier.width(600.dp),
-        shape = ClickableSurfaceDefaults.shape(shape),
-        colors = ClickableSurfaceDefaults.colors(
+        shape = shape,
+        colors = SurfaceDefaults.colors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
             contentColor = MaterialTheme.colorScheme.onSurface,
-            focusedContentColor = MaterialTheme.colorScheme.onSurface
         )
     ) {
         Row(Modifier.padding(32.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -316,7 +294,13 @@ fun HeroPendingCard(
                         modifier = Modifier
                             .focusRequester(installFocus)
                             .weight(1.2f),
-                        shape = ButtonDefaults.shape(btnShape)
+                        shape = ButtonDefaults.shape(btnShape),
+                        colors = ButtonDefaults.colors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            focusedContainerColor = MaterialTheme.colorScheme.primary,
+                            focusedContentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
                     ) {
                         Text(
                             text = if (isInstalling) stringResource(R.string.tv_receive_installing_plain) else stringResource(R.string.tv_receive_install),
@@ -335,6 +319,8 @@ fun HeroPendingCard(
                         colors = ButtonDefaults.colors(
                             containerColor = MaterialTheme.colorScheme.secondaryContainer,
                             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            focusedContainerColor = MaterialTheme.colorScheme.onSurface,
+                            focusedContentColor = MaterialTheme.colorScheme.surface,
                         )
                     ) {
                         Text(

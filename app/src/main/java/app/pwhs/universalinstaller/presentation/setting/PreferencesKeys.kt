@@ -2,6 +2,7 @@ package app.pwhs.universalinstaller.presentation.setting
 
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 
@@ -25,6 +26,8 @@ object PreferencesKeys {
     val HIDDEN_BOTTOM_TABS = stringSetPreferencesKey("hidden_bottom_tabs")
     val TIP_SESSION_COUNT = intPreferencesKey("tip_session_count")
     val NEXT_TIP_SESSION = intPreferencesKey("next_tip_session")
+    val TIP_FIRST_SEEN_AT = longPreferencesKey("tip_first_seen_at")
+    val TIP_LAST_SHOWN_AT = longPreferencesKey("tip_last_shown_at")
 
     /** Open the app automatically after a successful install (with a 3-second cancellable countdown). */
     val AUTO_OPEN_AFTER_INSTALL = booleanPreferencesKey("auto_open_after_install")
@@ -162,6 +165,8 @@ object PreferencesKeys {
     val MANAGE_SORT_DIRECTION = stringPreferencesKey("manage_sort_direction")
     val MANAGE_GROUP_BY = stringPreferencesKey("manage_group_by")
     val MANAGE_APP_FILTER = stringSetPreferencesKey("manage_app_filter")
+    val MANAGE_UNUSED_FILTER = stringPreferencesKey("manage_unused_filter")
+    val MANAGE_TECH_FILTERS = stringSetPreferencesKey("manage_tech_filters")
 
     // APK Extractor options
     val APK_EXTRACTOR_OUTPUT_PATH = stringPreferencesKey("apk_extractor_output_path")
@@ -170,8 +175,17 @@ object PreferencesKeys {
     val APK_EXTRACTOR_SPLIT_FORMAT = stringPreferencesKey("apk_extractor_split_format")
     /** Whether to include expansion files in /Android/obb/<package> when extracting/backing up apps. */
     val APK_EXTRACTOR_INCLUDE_OBB = booleanPreferencesKey("apk_extractor_include_obb")
+    /** Max backup files kept per package (0 = keep all). */
+    val BACKUP_MAX_VERSIONS_PER_PKG = intPreferencesKey("backup_max_versions_per_pkg")
 
     // Installer Profiles
     val INSTALLER_PROFILES = stringPreferencesKey("installer_profiles")
     val APP_PROFILE_MAPPING = stringPreferencesKey("app_profile_mapping")
+
+    // APKMirror contributor info (stored locally for convenience)
+    val APKMIRROR_FULL_NAME = stringPreferencesKey("apkmirror_full_name")
+    val APKMIRROR_EMAIL = stringPreferencesKey("apkmirror_email")
+
+    // Quick Drop local upload history (JSON array of recent drops)
+    val QUICK_DROP_HISTORY = stringPreferencesKey("quick_drop_history")
 }

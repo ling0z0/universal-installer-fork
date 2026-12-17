@@ -134,7 +134,7 @@
     <string name="pro_benefit_private_support_desc">समस्या निवारण, बग रिपोर्ट और फ़ीचर अनुरोधों के लिए सीधी 1-ऑन-1 प्राथमिकता सहायता</string>
     <string name="pro_plan_yearly_title">1 वर्ष की सदस्यता</string>
     <string name="pro_plan_yearly_tag">लोकप्रिय</string>
-    <string name="pro_plan_yearly_default">.99 / वर्ष</string>
+    <string name="pro_plan_yearly_default">$1.99 / वर्ष</string>
     <string name="pro_plan_yearly_desc">वार्षिक बिलिंग, कभी भी रद्द करें</string>
     <string name="pro_plan_lifetime_title">लाइफ़टाइम Pro</string>
     <string name="pro_plan_lifetime_tag">सर्वोत्तम मूल्य</string>
@@ -169,4 +169,17 @@
     <string name="setting_pro_banner_desc_active">हमारे प्रोजेक्ट का समर्थन करने के लिए धन्यवाद!</string>
     <string name="setting_pro_banner_badge_active">सक्रिय</string>
     <string name="setting_pro_banner_badge_upgrade">अपग्रेड</string>
+    <string name="apkmirror_upload_timeout_likely_received">फ़ाइल भेजना पूरा हो गया है, लेकिन APKMirror से जवाब आने में अधिक समय लगा। आपका अपलोड संभवतः प्राप्त हो गया है — कृपया दोबारा न भेजें।</string>
+    <string name="apkmirror_err_not_uploadable">APKMirror ने इन फ़ाइलों के लिए अपलोड योग्य स्थिति वापस नहीं की।</string>
+    <string name="apkmirror_err_upload_failed">अपलोड विफल रहा</string>
+    <string name="apkmirror_already_submitted">आप यह APK पहले ही APKMirror पर सबमिट कर चुके हैं। यह मॉडरेशन की प्रतीक्षा में है — कृपया इसे दोबारा न भेजें।</string>
+    <string name="apkmirror_history_title">APKMirror सबमिशन</string>
+    <string name="apkmirror_history_subtitle">अपने अपलोड की मॉडरेशन और प्रकाशन स्थिति ट्रैक करें</string>
+    <string name="apkmirror_history_refresh">स्थिति रीफ़्रेश करें</string>
+    <string name="apkmirror_history_empty">अभी तक कोई APKMirror सबमिशन नहीं</string>
+    <string name="apkmirror_history_view_on_site">APKMirror पर देखें</string>
+    <string name="apkmirror_status_published">प्रकाशित</string>
+    <string name="apkmirror_status_pending">मॉडरेशन की प्रतीक्षा में</string>
+    <string name="apkmirror_status_likely_received">संभवतः प्राप्त हुआ</string>
+    <string name="apkmirror_status_rejected">अस्वीकृत</string>
 </resources>

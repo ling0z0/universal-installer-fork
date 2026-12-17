@@ -365,7 +365,7 @@
     <string name="setting_security_protection_off">Проверка безопасности полностью отключена</string>
     <string name="setting_primary_scanner_header">Основной сканер</string>
     <string name="setting_scanner_appshield_title">AppShield (Встроенный • Рекомендуется)</string>
-    <string name="setting_scanner_appshield_desc">Встроенный облачный сканер (3 бесплатные проверки в день, безлимит с Pro).</string>
+    <string name="setting_scanner_appshield_desc">Встроенный облачный сканер (%1$d бесплатные проверки в день, безлимит с Pro).</string>
     <string name="setting_scanner_appshield_desc_opensource">Встроенный облачный сканер (%1$d бесплатных проверок в день).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">Проверка по 70+ антивирусам с вашим личным API-ключом.</string>
@@ -388,6 +388,7 @@
     <string name="quota_badge_remaining">Бесплатный AppShield: осталось %1$d/%2$d сегодня</string>
     <string name="quota_badge_exhausted">Использовано %1$d/%2$d бесплатных проверок AppShield сегодня</string>
     <string name="quota_unlock_sheet_title">Лимит проверок AppShield</string>
+    <string name="quota_unlock_use_appshield_btn">Использовать AppShield вместо этого</string>
     <string name="quota_unlock_vt_key_title">Личный API-ключ VirusTotal</string>
     <string name="quota_unlock_vt_key_desc">Введите бесплатный API-ключ с virustotal.com (64 hex-символа) для безлимитных резервных проверок.</string>
     <string name="quota_unlock_key_label">API-ключ (64 символа)</string>
@@ -407,4 +408,11 @@
     <string name="setting_download_threads_subtitle">Макс. число параллельных подключений на одну загрузку по URL. Ускоряет скачивание крупных файлов (по умолчанию: 4x).</string>
     <string name="setting_telegram_channel_title">Канал Telegram</string>
     <string name="setting_telegram_channel_subtitle">Обновления и анонсы</string>
+    <string name="help_search_placeholder">Поиск по разделам справки…</string>
+    <string name="help_search_empty">Подходящих тем не найдено</string>
+    <string name="help_footer_title">Всё ещё нужна помощь?</string>
+    <string name="help_footer_sub">Скопируйте данные устройства или создайте обращение на GitHub, чтобы мы помогли быстрее.</string>
+    <string name="help_report_bug">Сообщить на GitHub</string>
+    <string name="help_copy_device_info">Копировать данные</string>
+    <string name="help_device_info_copied">Данные устройства скопированы в буфер обмена</string>
 </resources>

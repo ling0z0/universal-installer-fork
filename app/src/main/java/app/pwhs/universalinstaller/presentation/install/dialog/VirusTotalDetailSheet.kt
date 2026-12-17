@@ -2,6 +2,7 @@ package app.pwhs.universalinstaller.presentation.install.dialog
 
 import android.content.ClipboardManager
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -122,26 +124,30 @@ fun VirusTotalDetailSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Shield,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
+                val isVirusTotalResult = vt.report == null && vt.engineResults.isNotEmpty()
+                Image(
+                    painter = painterResource(
+                        if (isVirusTotalResult) {
+                            app.pwhs.core.R.drawable.ic_virustotal_logo
+                        } else {
+                            app.pwhs.core.R.drawable.ic_virusdetec_logo
+                        }
+                    ),
+                    contentDescription = null,
+                    modifier = Modifier.size(38.dp),
+                )
 
                 Spacer(modifier = Modifier.width(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.security_detail_sheet_title),
+                        text = stringResource(
+                            if (isVirusTotalResult) {
+                                R.string.setting_scanner_virustotal_title
+                            } else {
+                                R.string.security_detail_sheet_title
+                            }
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -464,6 +470,7 @@ fun VirusTotalDetailSheet(
             sha256 = apkInfo.sha256,
             packageName = apkInfo.packageName,
             appName = apkInfo.appName,
+            certSha256 = apkInfo.certSha256,
             isCleanVerdict = isClean && vt.report?.verdict != Verdict.RISKWARE,
             verdictLabel = vt.report?.verdict?.name ?: vt.status.name,
             riskScore = vt.report?.riskScore,

@@ -2,11 +2,13 @@ package app.pwhs.universalinstaller.domain.backup
 
 import android.content.Context
 import android.os.Build
+import app.pwhs.core.billing.ProStatusStore
 import app.pwhs.core.network.SyncTokenStore
 import app.pwhs.core.network.sync.CloudSyncService
 import app.pwhs.core.network.sync.DeviceProSlotResponse
 import app.pwhs.core.network.sync.EmailOtpRequestResponse
 import app.pwhs.core.network.sync.EmailOtpVerifyResponse
+import app.pwhs.core.network.sync.TransferProResponse
 import app.pwhs.universalinstaller.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,6 +33,9 @@ data class CloudVaultMetaUi(
     val maxProDevices: Int = 0,
     val activeProDevices: Int = 0,
     val extraDeviceSlots: Int = 0,
+    val proBoundToOtherAccount: Boolean = false,
+    val proOwnerMaskedEmail: String = "",
+    val canTransferPro: Boolean = false,
 )
 
 data class CloudVaultSaveUi(
@@ -85,6 +90,10 @@ class CloudBackupManager(
 
     suspend fun getBoundEmail(): String? = SyncTokenStore.getBoundEmail(context)
 
+    suspend fun getLastSyncEmail(): String? = SyncTokenStore.getLastSyncEmail(context)
+
+    suspend fun markLastSyncEmail(email: String) = SyncTokenStore.markLastSyncEmail(context, email)
+
     suspend fun getCurrentLinkId(): String? = SyncTokenStore.getLinkId(context)
 
     suspend fun getSyncKey(): String? = SyncTokenStore.getSyncKey(context)
@@ -117,7 +126,16 @@ class CloudBackupManager(
             linkId = resp.linkId,
             email = resp.email.ifBlank { email.orEmpty() },
             syncKey = resp.syncKey,
+            isPro = resp.isPro,
+            proBoundOwnerEmail = if (resp.proBoundToOtherAccount) resp.proOwnerMaskedEmail else null,
         )
+        resp
+    }
+
+    suspend fun transferProToCurrentAccount(): Result<TransferProResponse> = runCatching {
+        val resp = service.transferPro().getOrThrow()
+        SyncTokenStore.updateProBoundOwnerEmail(context, null)
+        ProStatusStore.updateEmailPro(context, resp.isPro)
         resp
     }
 
@@ -127,13 +145,20 @@ class CloudBackupManager(
             runCatching { service.revokeDevice(linkId) }
         }
         SyncTokenStore.clearToken(context)
+        app.pwhs.core.network.sync.CloudSyncSessionRefresher.refreshGuestProStatus(context)
     }
 
     suspend fun clearLocalSession() {
         SyncTokenStore.clearToken(context)
+        app.pwhs.core.network.sync.CloudSyncSessionRefresher.refreshGuestProStatus(context)
     }
 
     suspend fun fetchVaultMeta(): Result<CloudVaultMetaUi> = service.getVaultMeta().map { resp ->
+        SyncTokenStore.updateProBoundOwnerEmail(
+            context,
+            if (resp.proBoundToOtherAccount) resp.proOwnerMaskedEmail else null,
+        )
+        ProStatusStore.updateEmailPro(context, resp.isPro)
         CloudVaultMetaUi(
             exists = resp.exists,
             revision = resp.revision,
@@ -151,6 +176,9 @@ class CloudBackupManager(
             maxProDevices = resp.maxProDevices,
             activeProDevices = resp.activeProDevices,
             extraDeviceSlots = resp.extraDeviceSlots,
+            proBoundToOtherAccount = resp.proBoundToOtherAccount,
+            proOwnerMaskedEmail = resp.proOwnerMaskedEmail,
+            canTransferPro = resp.canTransferPro,
         )
     }
 
@@ -244,7 +272,7 @@ class CloudBackupManager(
             deviceName = deviceName,
             formFactor = "PHONE",
         ).getOrThrow()
-        SyncTokenStore.saveToken(context, resp.syncToken, resp.expiresAt)
+        SyncTokenStore.saveToken(context, resp.syncToken, resp.expiresAt, linkId = resp.linkId)
     }
 
     suspend fun listDevicesWithQuota(): Result<CloudDevicesQuotaUi> =
@@ -268,7 +296,12 @@ class CloudBackupManager(
         }
 
     suspend fun setDeviceProSlot(linkId: String, enabled: Boolean): Result<DeviceProSlotResponse> =
-        service.setDeviceProSlot(linkId, enabled)
+        service.setDeviceProSlot(linkId, enabled).onSuccess { resp ->
+            val currentLinkId = SyncTokenStore.getLinkId(context)
+            if (currentLinkId == linkId) {
+                ProStatusStore.updateEmailPro(context, resp.proEnabled)
+            }
+        }
 
     suspend fun revokeDevice(linkId: String): Result<Unit> = service.revokeDevice(linkId)
 

@@ -365,7 +365,7 @@
     <string name="setting_security_protection_off">セキュリティスキャンは完全に無効です</string>
     <string name="setting_primary_scanner_header">プライマリスキャナー</string>
     <string name="setting_scanner_appshield_title">AppShield (内蔵 • 推奨)</string>
-    <string name="setting_scanner_appshield_desc">内蔵のクラウドスキャンエンジン（1日3回まで無料、Pro で無制限）。</string>
+    <string name="setting_scanner_appshield_desc">内蔵のクラウドスキャンエンジン（1日%1$d回まで無料、Pro で無制限）。</string>
     <string name="setting_scanner_appshield_desc_opensource">内蔵クラウドスキャンエンジン（1日 %1$d 回まで無料）。</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">個人の API キーを使って 70 以上のウイルス対策エンジンで照合します。</string>
@@ -388,6 +388,7 @@
     <string name="quota_badge_remaining">無料 AppShield: 本日残り %1$d/%2$d 回</string>
     <string name="quota_badge_exhausted">本日の無料 AppShield スキャン %1$d/%2$d 回使用済み</string>
     <string name="quota_unlock_sheet_title">AppShield スキャン利用枠</string>
+    <string name="quota_unlock_use_appshield_btn">代わりに AppShield を使用</string>
     <string name="quota_unlock_vt_key_title">個人用 VirusTotal API キー</string>
     <string name="quota_unlock_vt_key_desc">virustotal.com の無料 API キー（64桁の16進数）を入力すると、バックアップスキャンが無制限になります。</string>
     <string name="quota_unlock_key_label">API キー (64文字)</string>
@@ -407,4 +408,11 @@
     <string name="setting_download_threads_subtitle">URLダウンロードごとの最大並列接続数。値を大きくすると大容量ファイルが高速化されます（デフォルト: 4x）。</string>
     <string name="setting_telegram_channel_title">Telegram チャンネル</string>
     <string name="setting_telegram_channel_subtitle">アップデートとお知らせ</string>
+    <string name="help_search_placeholder">ヘルプトピックを検索…</string>
+    <string name="help_search_empty">一致するトピックが見つかりません</string>
+    <string name="help_footer_title">まだお困りですか？</string>
+    <string name="help_footer_sub">端末情報をコピーするか、GitHubでIssueを作成すると迅速にサポートできます。</string>
+    <string name="help_report_bug">GitHubで報告</string>
+    <string name="help_copy_device_info">端末情報をコピー</string>
+    <string name="help_device_info_copied">端末情報をクリップボードにコピーしました</string>
 </resources>

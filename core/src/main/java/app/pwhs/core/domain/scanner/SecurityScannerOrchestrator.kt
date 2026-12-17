@@ -73,7 +73,14 @@ class SecurityScannerOrchestrator(
             return backupScanner.lookupHash(context, sha256, metadata)
         }
 
-        return Result.failure(IllegalStateException("No operational security scanner configured"))
+        return Result.failure(
+            NoConfiguredScannerException(
+                ScanError.NoApiKey(
+                    provider = primaryId,
+                    message = "No operational security scanner configured",
+                ),
+            ),
+        )
     }
 
     fun scan(
@@ -180,4 +187,6 @@ class SecurityScannerOrchestrator(
             riskScore = maxOf(cloudResult.riskScore, offlineResult.riskScore),
         )
     }
+
+    class NoConfiguredScannerException(val error: ScanError.NoApiKey) : IllegalStateException(error.message)
 }

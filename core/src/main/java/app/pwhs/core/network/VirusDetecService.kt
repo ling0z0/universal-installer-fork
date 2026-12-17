@@ -4,6 +4,7 @@ import app.pwhs.core.domain.model.FalsePositiveRequest
 import app.pwhs.core.domain.model.FalsePositiveResponse
 import app.pwhs.core.domain.model.LookupRequest
 import app.pwhs.core.domain.model.LookupResponse
+import app.pwhs.core.domain.model.ProStatusResponse
 import app.pwhs.core.domain.model.ScanReport
 import app.pwhs.core.domain.model.ScanStepUpdate
 import app.pwhs.core.domain.model.UploadTicketResponse
@@ -39,6 +40,7 @@ open class VirusDetecService(
     var deviceIdProvider: (suspend () -> String?)? = null,
     var proTokenProvider: (suspend () -> String?)? = null,
     var syncTokenProvider: (suspend () -> String?)? = null,
+    var appFlavorProvider: (() -> String?)? = { VirusDetecHttpHelper.defaultAppFlavor },
 ) {
     companion object {
         const val PRIMARY_BASE_URL = "https://virusdetect.pwhs.app"
@@ -66,6 +68,7 @@ open class VirusDetecService(
         deviceIdProvider = { deviceIdProvider?.invoke() },
         proTokenProvider = { proTokenProvider?.invoke() },
         syncTokenProvider = { syncTokenProvider?.invoke() },
+        appFlavorProvider = { appFlavorProvider?.invoke() },
     )
     
     suspend fun computeSha256(input: InputStream): String = withContext(Dispatchers.IO) {
@@ -274,6 +277,7 @@ open class VirusDetecService(
                 if (request.category.isNotBlank()) put("category", request.category)
                 if (request.sourceUrl.isNotBlank()) put("source_url", request.sourceUrl)
                 if (request.installSource.isNotBlank()) put("install_source", request.installSource)
+                if (request.certSha256.isNotBlank()) put("cert_sha256", request.certSha256)
             }
             
             val response = httpHelper.executeWithFallback { url ->
@@ -310,6 +314,28 @@ open class VirusDetecService(
                 httpHelper.handleApiError(response)
             }
             parseTrialStatusResponse(JSONObject(response.bodyAsText()))
+        }
+    }
+
+    open suspend fun getProStatus(
+        language: String = Locale.getDefault().language.ifBlank { "vi" },
+    ): Result<ProStatusResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val response = httpHelper.executeWithFallback { url ->
+                client.get("$url/api/v1/billing/pro/status") {
+                    httpHelper.attachCommonHeaders(this, language)
+                }
+            }
+            if (!response.status.isSuccess()) {
+                httpHelper.handleApiError(response)
+            }
+            val json = JSONObject(response.bodyAsText())
+            ProStatusResponse(
+                isPro = json.optBoolean("is_pro", false),
+                proType = json.optString("pro_type", "free"),
+                proSlotRequired = json.optBoolean("pro_slot_required", false),
+                boundEmail = json.optString("bound_email", ""),
+            )
         }
     }
     

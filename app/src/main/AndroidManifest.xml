@@ -354,6 +354,11 @@
             android:exported="false"
             android:theme="@style/Theme.UniversalInstaller" />
         <activity
+            android:name=".presentation.manage.inspector.AppInspectorActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density"
+            android:exported="false"
+            android:theme="@style/Theme.UniversalInstaller" />
+        <activity
             android:name=".presentation.sync.SyncActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density"
             android:exported="false"
@@ -417,9 +422,28 @@
             android:name=".presentation.install.controller.MicroGInstallActivity"
             android:excludeFromRecents="true"
             android:exported="false"
+            android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Isolate Ackpine's install confirmation activities from the main app task so confirming
+             an external DialogInstallActivity install never pulls InstallActivity from background. -->
+        <activity
+            android:name="ru.solrudev.ackpine.impl.installer.activity.SessionBasedInstallConfirmationActivity"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            tools:node="merge" />
+        <activity
+            android:name="ru.solrudev.ackpine.impl.installer.activity.IntentBasedInstallActivity"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            tools:node="merge" />
         <activity
             android:name=".presentation.setting.autoapprove.AutoApproveActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density"
+            android:exported="false"
+            android:theme="@style/Theme.UniversalInstaller" />
+        <activity
+            android:name=".presentation.setting.backup.CloudSyncActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density"
             android:exported="false"
             android:theme="@style/Theme.UniversalInstaller" />
@@ -504,6 +528,9 @@
              window. Reachable only through our own PendingIntents. -->
         <receiver
             android:name=".presentation.install.InstallActionReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".data.remote.apkmirror.ApkMirrorUploadActionReceiver"
             android:exported="false" />
 
         <!-- Android 16+ AppFunctions service exposing app capabilities to on-device AI agents. -->

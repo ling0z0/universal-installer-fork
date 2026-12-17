@@ -11,6 +11,7 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
@@ -24,6 +25,12 @@ import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import app.pwhs.core.data.local.SharedPrefsKeys
+import app.pwhs.core.data.local.dataStore
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import app.pwhs.universalinstaller.R
@@ -57,6 +64,8 @@ internal fun LazyListScope.SettingsHubSections(
     onExportClick: () -> Unit,
     onRestoreClick: () -> Unit,
     onCloudSyncClick: () -> Unit = {},
+    showApkMirrorHistory: Boolean = false,
+    onApkMirrorHistoryClick: () -> Unit = {},
     onReplayTutorial: () -> Unit,
 ) {
     // ── 1. Interface & Personalization ───────────────────────────
@@ -166,7 +175,7 @@ internal fun LazyListScope.SettingsHubSections(
     }
 
     // ── 3. Security, Sync & Backup ───────────────────────────────
-    item(key = "hub_security_data") {
+    item(key = "hub_security") {
         val securityTitle = stringResource(R.string.setting_security_screen_title)
         val securitySub = stringResource(R.string.setting_security_entry_subtitle)
         val shieldTitle = stringResource(R.string.setting_advanced_security_title)
@@ -175,18 +184,6 @@ internal fun LazyListScope.SettingsHubSections(
         } else {
             stringResource(R.string.setting_advanced_security_desc_enabled)
         }
-        val syncTitle = stringResource(R.string.setting_sync_control_panel)
-        val syncSub = stringResource(R.string.sync_hero_subtitle)
-        val syncServerTitle = stringResource(R.string.sync_server_settings)
-        val syncServerSub = "${stringResource(R.string.sync_port)}: ${uiState.syncOptions.serverPort} • " +
-            if (uiState.syncOptions.requirePin) stringResource(R.string.sync_require_pin)
-            else stringResource(R.string.sync_require_pin_off)
-        val cloudSyncTitle = stringResource(R.string.cloud_vault_setting_title)
-        val cloudSyncSub = stringResource(R.string.cloud_vault_setting_subtitle)
-        val exportTitle = stringResource(R.string.setting_backup_export_title)
-        val exportSub = stringResource(R.string.setting_backup_export_subtitle)
-        val restoreTitle = stringResource(R.string.setting_backup_restore_title)
-        val restoreSub = stringResource(R.string.setting_backup_restore_subtitle)
 
         val rows = buildList<@Composable () -> Unit> {
             if (matchesQuery(q, listOf(securityTitle, securitySub, "security lock pin biometric fingerprint blacklist parental"))) {
@@ -201,14 +198,40 @@ internal fun LazyListScope.SettingsHubSections(
             }
             if (matchesQuery(q, listOf(shieldTitle, shieldSub, "appshield virustotal virusdetec scan malware advanced api key"))) {
                 add {
+                    val primaryScanner by remember(context) {
+                        context.dataStore.data.map { SharedPrefsKeys.getPrimaryScannerId(it) }
+                    }.collectAsState(initial = "virusdetec")
+                    val logoRes = if (primaryScanner == "virustotal") {
+                        app.pwhs.core.R.drawable.ic_virustotal_logo
+                    } else {
+                        app.pwhs.core.R.drawable.ic_virusdetec_logo
+                    }
                     SettingsNavRow(
                         title = shieldTitle,
                         subtitle = shieldSub,
-                        painter = painterResource(R.drawable.ic_appshield),
+                        painter = painterResource(logoRes),
+                        tintPainter = false,
                         onClick = { context.startActivity(Intent(context, VirusTotalSettingActivity::class.java)) },
                     )
                 }
             }
+        }
+        SettingsCardGroup(
+            title = stringResource(R.string.setting_section_security),
+            items = rows,
+        )
+    }
+
+    // ── 3b. Sync & Share ─────────────────────────────────────────
+    item(key = "hub_sync_share") {
+        val syncTitle = stringResource(R.string.setting_sync_control_panel)
+        val syncSub = stringResource(R.string.sync_hero_subtitle)
+        val syncServerTitle = stringResource(R.string.sync_server_settings)
+        val syncServerSub = "${stringResource(R.string.sync_port)}: ${uiState.syncOptions.serverPort} • " +
+            if (uiState.syncOptions.requirePin) stringResource(R.string.sync_require_pin)
+            else stringResource(R.string.sync_require_pin_off)
+
+        val rows = buildList<@Composable () -> Unit> {
             if (matchesQuery(q, listOf(syncTitle, syncSub, "sync wifi share"))) {
                 add {
                     SettingsNavRow(
@@ -229,6 +252,37 @@ internal fun LazyListScope.SettingsHubSections(
                     )
                 }
             }
+            if (showApkMirrorHistory) {
+                val apkMirrorTitle = stringResource(app.pwhs.core.R.string.apkmirror_history_title)
+                val apkMirrorSub = stringResource(app.pwhs.core.R.string.apkmirror_history_subtitle)
+                if (matchesQuery(q, listOf(apkMirrorTitle, apkMirrorSub, "apkmirror upload history submissions"))) {
+                    add {
+                        SettingsNavRow(
+                            title = apkMirrorTitle,
+                            subtitle = apkMirrorSub,
+                            icon = Icons.Rounded.History,
+                            onClick = onApkMirrorHistoryClick,
+                        )
+                    }
+                }
+            }
+        }
+        SettingsCardGroup(
+            title = stringResource(R.string.setting_section_sync),
+            items = rows,
+        )
+    }
+
+    // ── 3c. Backup & Restore ─────────────────────────────────────
+    item(key = "hub_backup_restore") {
+        val cloudSyncTitle = stringResource(R.string.cloud_vault_setting_title)
+        val cloudSyncSub = stringResource(R.string.cloud_vault_setting_subtitle)
+        val exportTitle = stringResource(R.string.setting_backup_export_title)
+        val exportSub = stringResource(R.string.setting_backup_export_subtitle)
+        val restoreTitle = stringResource(R.string.setting_backup_restore_title)
+        val restoreSub = stringResource(R.string.setting_backup_restore_subtitle)
+
+        val rows = buildList<@Composable () -> Unit> {
             if (matchesQuery(q, listOf(cloudSyncTitle, cloudSyncSub, "cloud vault backup sync e2ee tv pair"))) {
                 add {
                     SettingsNavRow(
@@ -261,7 +315,7 @@ internal fun LazyListScope.SettingsHubSections(
             }
         }
         SettingsCardGroup(
-            title = stringResource(R.string.setting_section_security),
+            title = stringResource(R.string.setting_section_backup),
             items = rows,
         )
     }

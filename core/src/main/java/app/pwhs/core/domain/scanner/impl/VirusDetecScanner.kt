@@ -15,6 +15,7 @@ import app.pwhs.core.domain.scanner.ScannerCapabilities
 import app.pwhs.core.domain.scanner.ScannerProviderId
 import app.pwhs.core.domain.scanner.SecurityScanResult
 import app.pwhs.core.domain.scanner.toSecurityScanResult
+import app.pwhs.core.install.isBundleFileName
 import app.pwhs.core.network.DeviceIdProvider
 import app.pwhs.core.network.ProTokenStore
 import app.pwhs.core.network.SyncTokenStore
@@ -34,6 +35,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import java.util.Locale
+import java.util.zip.ZipInputStream
 
 class VirusDetecScanner(
     private val service: VirusDetecService = VirusDetecService(),
@@ -52,7 +54,7 @@ class VirusDetecScanner(
     )
 
     companion object {
-        const val MAX_FILE_SIZE_BYTES = 300L * 1024 * 1024
+        const val MAX_FILE_SIZE_BYTES = 650L * 1024 * 1024
         private const val APK_MIME = "application/vnd.android.package-archive"
     }
 
@@ -107,11 +109,12 @@ class VirusDetecScanner(
         }
         VirusTotalQuotaStore.syncWithServer(service)
         if (!isBuiltInQuotaAvailable(context, sha256)) {
+            val limit = VirusTotalKeyManager.getAppShieldDailyLimit()
             return@withContext Result.failure(
                 ScanErrorException(
                     ScanError.RateLimited(
                         provider = providerId,
-                        message = "Daily free AppShield scan limit reached (3/3)",
+                        message = "Daily free AppShield scan limit reached ($limit/$limit)",
                     )
                 )
             )
@@ -166,19 +169,42 @@ class VirusDetecScanner(
         }
         VirusTotalQuotaStore.syncWithServer(service)
 
-        // 1. File size
-        val fileSize = if (metadata.fileSizeBytes > 0) metadata.fileSizeBytes else queryFileSize(context, uri)
-        if (fileSize > capabilities.maxFileSizeBytes) {
-            send(ScanStep.Failed(ScanError.FileTooLarge(providerId, fileSize, capabilities.maxFileSizeBytes)))
-            return@channelFlow
+        // 1. File size verification (with Tier-2 base.apk extraction for oversized bundles)
+        val rawFileSize = if (metadata.fileSizeBytes > 0) metadata.fileSizeBytes else queryFileSize(context, uri)
+        var extractedBaseApk: File? = null
+        val effectiveUri: Uri
+        val effectiveFileSize: Long
+        var sha256: String
+
+        if (rawFileSize > capabilities.maxFileSizeBytes) {
+            if (fileName.isBundleFileName()) {
+                send(ScanStep.Hashing(0))
+                extractedBaseApk = extractBaseApkFromBundle(context, uri)
+                if (extractedBaseApk != null && extractedBaseApk.length() in 1L..capabilities.maxFileSizeBytes) {
+                    effectiveUri = Uri.fromFile(extractedBaseApk)
+                    effectiveFileSize = extractedBaseApk.length()
+                    sha256 = ""
+                } else {
+                    runCatching { extractedBaseApk?.delete() }
+                    send(ScanStep.Failed(ScanError.FileTooLarge(providerId, rawFileSize, capabilities.maxFileSizeBytes)))
+                    return@channelFlow
+                }
+            } else {
+                send(ScanStep.Failed(ScanError.FileTooLarge(providerId, rawFileSize, capabilities.maxFileSizeBytes)))
+                return@channelFlow
+            }
+        } else {
+            effectiveUri = uri
+            effectiveFileSize = rawFileSize
+            sha256 = metadata.sha256
         }
 
         // 2. Hash —— 只走 accessor，它内部已覆盖 resolver / FileInputStream / root 全链路
-        var sha256 = metadata.sha256
         if (sha256.isBlank()) {
             send(ScanStep.Hashing(0))
-            val computed = contentAccessor?.sha256(context, uri)?.sha256
+            val computed = contentAccessor?.sha256(context, effectiveUri)?.sha256
             if (computed.isNullOrBlank()) {
+                runCatching { extractedBaseApk?.delete() }
                 send(ScanStep.Failed(ScanError.Generic(providerId, "Could not compute SHA-256 for $fileName")))
                 return@channelFlow
             }
@@ -188,10 +214,11 @@ class VirusDetecScanner(
 
         // 3. Cache lookup
         send(ScanStep.LookupCache(sha256))
-        val lookupResult = lookupHash(context, sha256, metadata.copy(sha256 = sha256))
+        val lookupResult = lookupHash(context, sha256, metadata.copy(sha256 = sha256, fileSizeBytes = effectiveFileSize))
         if (lookupResult.isSuccess) {
             val cached = lookupResult.getOrNull()
             if (cached != null && !cached.isPrecheckOnly && !options.forceRecheck) {
+                runCatching { extractedBaseApk?.delete() }
                 send(ScanStep.Completed(cached))
                 return@channelFlow
             }
@@ -199,20 +226,22 @@ class VirusDetecScanner(
             val err = lookupResult.exceptionOrNull()
             val scanError = if (err is ScanErrorException) err.error else mapExceptionToScanError(err)
             if (scanError.isEligibleForFallback()) {
+                runCatching { extractedBaseApk?.delete() }
                 send(ScanStep.Failed(scanError))
                 return@channelFlow
             }
         }
 
         if (!options.allowUpload) {
+            runCatching { extractedBaseApk?.delete() }
             send(ScanStep.Failed(ScanError.NotFound(providerId, sha256)))
             return@channelFlow
         }
 
         // 5. Upload —— channel → stream → tempFile
         val accessor = contentAccessor
-        val uploadSource = ApkUploadSource.probe(accessor, context, uri, "VirusDetecScanner") {
-            metadata.fileSizeBytes.takeIf { it > 0L } ?: fileSize
+        val uploadSource = ApkUploadSource.probe(accessor, context, effectiveUri, "VirusDetecScanner") {
+            metadata.fileSizeBytes.takeIf { it > 0L } ?: effectiveFileSize
         }
 
         if (uploadSource != null && accessor != null) {
@@ -239,7 +268,7 @@ class VirusDetecScanner(
                         ticket.uploadUrl,
                         uploadLength,
                         APK_MIME,
-                        { accessor.openChannel(context, uri) },
+                        { accessor.openChannel(context, effectiveUri) },
                         onProgress,
                     )
                 } else {
@@ -247,7 +276,7 @@ class VirusDetecScanner(
                         ticket.uploadUrl,
                         uploadLength,
                         APK_MIME,
-                        { accessor.openStream(context, uri) },
+                        { accessor.openStream(context, effectiveUri) },
                         onProgress,
                     )
                 }
@@ -301,17 +330,30 @@ class VirusDetecScanner(
         }
 
         // 兜底：tempFile 路径（accessor 不可用或拿不到流）
-        val directFile = if (uri.scheme == ContentResolver.SCHEME_FILE) {
-            uri.path?.let(::File)?.takeIf { it.isFile && it.canRead() }
+        val directFile = extractedBaseApk ?: if (effectiveUri.scheme == ContentResolver.SCHEME_FILE) {
+            effectiveUri.path?.let(::File)?.takeIf { it.isFile && it.canRead() }
         } else null
-        val tempFile = directFile ?: createTempUploadFile(context, uri, fileName)
-        val shouldDeleteTemp = directFile == null
+        val tempFile = directFile ?: createTempUploadFile(context, effectiveUri, fileName)
+        val shouldDeleteTemp = extractedBaseApk != null || directFile == null
         if (tempFile == null || !tempFile.exists()) {
             send(ScanStep.Failed(ScanError.Generic(providerId, "Could not prepare file for upload")))
             return@channelFlow
         }
 
         try {
+            val isBundleUpload = extractedBaseApk == null && fileName.isBundleFileName()
+            if (!isValidApkOrBundleZip(tempFile, isBundle = isBundleUpload)) {
+                Timber.w("VirusDetecScanner: rejecting corrupted/truncated archive before upload: $fileName (${tempFile.length()} bytes)")
+                send(
+                    ScanStep.Failed(
+                        ScanError.Generic(
+                            provider = providerId,
+                            message = "APK file is corrupted or incomplete",
+                        ),
+                    ),
+                )
+                return@channelFlow
+            }
             send(ScanStep.Uploading(progressPercent = 0, bytesUploaded = 0L, totalBytes = tempFile.length()))
             val ticketRes = service.createUploadTicket(sha256, tempFile.length(), options.preferredLanguage)
             if (ticketRes.isFailure) {
@@ -431,6 +473,36 @@ class VirusDetecScanner(
         }.getOrNull() ?: 0L
     }
 
+    private fun extractBaseApkFromBundle(context: Context, uri: Uri): File? {
+        return runCatching {
+            val outFile = File(context.cacheDir, "vd_base_${System.currentTimeMillis()}.apk")
+            var extracted = false
+            context.contentResolver.openInputStream(uri)?.use { raw ->
+                ZipInputStream(raw.buffered(128 * 1024)).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        val name = entry.name.substringAfterLast('/').lowercase(Locale.US)
+                        val isBase = !entry.isDirectory && (
+                            name == "base.apk" ||
+                                (name.endsWith(".apk") && !name.startsWith("split_") && !name.startsWith("config."))
+                            )
+                        if (isBase) {
+                            outFile.outputStream().use { out -> zis.copyTo(out, bufferSize = 128 * 1024) }
+                            extracted = true
+                            if (name == "base.apk") break
+                        }
+                        zis.closeEntry()
+                        entry = zis.nextEntry
+                    }
+                }
+            }
+            if (extracted && outFile.length() > 0L) outFile else {
+                runCatching { outFile.delete() }
+                null
+            }
+        }.getOrNull()
+    }
+
     private fun createTempUploadFile(context: Context, uri: Uri, fileName: String): File? {
         return runCatching {
             val ext = fileName.substringAfterLast('.', "apk").ifBlank { "apk" }
@@ -441,6 +513,20 @@ class VirusDetecScanner(
             f
         }.getOrNull()
     }
+
+    /**
+     * Fast (<5ms, no decompression) ZIP integrity check reading End of Central Directory.
+     * Prevents uploading truncated/corrupted APKs or non-ZIP files renamed to .apk.
+     */
+    private fun isValidApkOrBundleZip(file: File, isBundle: Boolean): Boolean = runCatching {
+        java.util.zip.ZipFile(file).use { zip ->
+            if (isBundle) {
+                zip.entries().asSequence().any { !it.isDirectory && it.name.endsWith(".apk", ignoreCase = true) }
+            } else {
+                zip.getEntry("AndroidManifest.xml") != null
+            }
+        }
+    }.getOrDefault(false)
 
     class ScanErrorException(val error: ScanError) : Exception(error.message, error.cause)
 }

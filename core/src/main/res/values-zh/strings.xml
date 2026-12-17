@@ -134,7 +134,7 @@
     <string name="pro_benefit_private_support_desc">针对问题排查、漏洞反馈与功能建议提供一对一优先协助</string>
     <string name="pro_plan_yearly_title">1 年订阅</string>
     <string name="pro_plan_yearly_tag">热门</string>
-    <string name="pro_plan_yearly_default">.99 / 年</string>
+    <string name="pro_plan_yearly_default">$1.99 / 年</string>
     <string name="pro_plan_yearly_desc">按年计费，随时可取消</string>
     <string name="pro_plan_lifetime_title">终身版 Pro</string>
     <string name="pro_plan_lifetime_tag">超值推荐</string>
@@ -169,4 +169,17 @@
     <string name="setting_pro_banner_desc_active">感谢你支持我们的项目！</string>
     <string name="setting_pro_banner_badge_active">已激活</string>
     <string name="setting_pro_banner_badge_upgrade">升级</string>
+    <string name="apkmirror_upload_timeout_likely_received">文件已发送完成，但 APKMirror 响应时间超出预期。您的上传很可能已被接收，请勿重复提交。</string>
+    <string name="apkmirror_err_not_uploadable">APKMirror 未返回这些文件的可上传状态。</string>
+    <string name="apkmirror_err_upload_failed">上传失败</string>
+    <string name="apkmirror_already_submitted">您已向 APKMirror 提交过此 APK。正在等待审核，请勿重复提交。</string>
+    <string name="apkmirror_history_title">APKMirror 提交记录</string>
+    <string name="apkmirror_history_subtitle">追踪您上传文件的审核与发布状态</string>
+    <string name="apkmirror_history_refresh">刷新状态</string>
+    <string name="apkmirror_history_empty">暂无 APKMirror 提交记录</string>
+    <string name="apkmirror_history_view_on_site">在 APKMirror 上查看</string>
+    <string name="apkmirror_status_published">已发布</string>
+    <string name="apkmirror_status_pending">等待审核</string>
+    <string name="apkmirror_status_likely_received">可能已收到</string>
+    <string name="apkmirror_status_rejected">未通过</string>
 </resources>

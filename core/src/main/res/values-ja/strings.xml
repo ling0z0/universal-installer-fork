@@ -134,7 +134,7 @@
     <string name="pro_benefit_private_support_desc">トラブルシューティング、バグ報告、機能要望に対する 1対1 の優先サポート</string>
     <string name="pro_plan_yearly_title">1年間サブスクリプション</string>
     <string name="pro_plan_yearly_tag">人気</string>
-    <string name="pro_plan_yearly_default">.99 / 年</string>
+    <string name="pro_plan_yearly_default">$1.99 / 年</string>
     <string name="pro_plan_yearly_desc">年額請求・いつでも解約可能</string>
     <string name="pro_plan_lifetime_title">買い切り Pro</string>
     <string name="pro_plan_lifetime_tag">一番お得</string>
@@ -169,4 +169,17 @@
     <string name="setting_pro_banner_desc_active">プロジェクトへのご支援ありがとうございます！</string>
     <string name="setting_pro_banner_badge_active">有効</string>
     <string name="setting_pro_banner_badge_upgrade">アップグレード</string>
+    <string name="apkmirror_upload_timeout_likely_received">送信は完了しましたが、APKMirrorの応答に時間がかかっています。アップロードは受け付けられた可能性が高いため、再送信しないでください。</string>
+    <string name="apkmirror_err_not_uploadable">APKMirror はこれらのファイルのアップロード可能ステータスを返しませんでした。</string>
+    <string name="apkmirror_err_upload_failed">アップロードに失敗しました</string>
+    <string name="apkmirror_already_submitted">この APK はすでに APKMirror に送信済みです。審査待ちのため、再送信しないでください。</string>
+    <string name="apkmirror_history_title">APKMirror 送信履歴</string>
+    <string name="apkmirror_history_subtitle">アップロードの審査・公開状況を確認</string>
+    <string name="apkmirror_history_refresh">ステータスを更新</string>
+    <string name="apkmirror_history_empty">APKMirror への送信履歴はまだありません</string>
+    <string name="apkmirror_history_view_on_site">APKMirror で見る</string>
+    <string name="apkmirror_status_published">公開済み</string>
+    <string name="apkmirror_status_pending">審査待ち</string>
+    <string name="apkmirror_status_likely_received">受信済みの可能性あり</string>
+    <string name="apkmirror_status_rejected">却下</string>
 </resources>

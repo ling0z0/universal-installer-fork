@@ -1,5 +1,5 @@
 <resources>    <string name="onboarding_skip">Saltar</string>
-    <string name="onboarding_next">Próximo</string>
+    <string name="onboarding_next">Siguiente</string>
     <string name="onboarding_get_started">Empezar</string>
     <string name="onboarding_permission_granted">Permiso concedido</string>
     <string name="onboarding_grant_permission">Conceder permiso</string>
@@ -134,7 +134,7 @@
     <string name="pro_benefit_private_support_desc">Asistencia prioritaria directa 1 a 1 para resolver problemas, reportar errores y pedir funciones</string>
     <string name="pro_plan_yearly_title">Suscripción de 1 año</string>
     <string name="pro_plan_yearly_tag">Popular</string>
-    <string name="pro_plan_yearly_default">.99 / año</string>
+    <string name="pro_plan_yearly_default">$1.99 / año</string>
     <string name="pro_plan_yearly_desc">Facturación anual, cancela cuando quieras</string>
     <string name="pro_plan_lifetime_title">Pro de por vida</string>
     <string name="pro_plan_lifetime_tag">Mejor valor</string>
@@ -169,4 +169,17 @@
     <string name="setting_pro_banner_desc_active">¡Gracias por apoyar nuestro proyecto!</string>
     <string name="setting_pro_banner_badge_active">Activo</string>
     <string name="setting_pro_banner_badge_upgrade">Mejorar</string>
+    <string name="apkmirror_upload_timeout_likely_received">El envío finalizó, pero APKMirror tardó más de lo esperado en responder. Es probable que se haya recibido — por favor, no lo reenvíes.</string>
+    <string name="apkmirror_err_not_uploadable">APKMirror no devolvió un estado subible para estos archivos.</string>
+    <string name="apkmirror_err_upload_failed">Error al subir</string>
+    <string name="apkmirror_already_submitted">Ya enviaste este APK a APKMirror. Está pendiente de moderación — por favor no lo envíes de nuevo.</string>
+    <string name="apkmirror_history_title">Envíos a APKMirror</string>
+    <string name="apkmirror_history_subtitle">Sigue el estado de moderación y publicación de tus subidas</string>
+    <string name="apkmirror_history_refresh">Actualizar estado</string>
+    <string name="apkmirror_history_empty">Aún no hay envíos a APKMirror</string>
+    <string name="apkmirror_history_view_on_site">Ver en APKMirror</string>
+    <string name="apkmirror_status_published">Publicado</string>
+    <string name="apkmirror_status_pending">En moderación</string>
+    <string name="apkmirror_status_likely_received">Probablemente recibido</string>
+    <string name="apkmirror_status_rejected">No aceptado</string>
 </resources>

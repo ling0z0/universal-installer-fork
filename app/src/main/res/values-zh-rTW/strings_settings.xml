@@ -350,7 +350,7 @@
     <string name="setting_security_protection_off">安全性掃描已完全停用</string>
     <string name="setting_primary_scanner_header">主要掃描器</string>
     <string name="setting_scanner_appshield_title">AppShield（內建 • 建議使用）</string>
-    <string name="setting_scanner_appshield_desc">內建雲端掃描引擎（每日 3 次免費掃描，Pro 版享無限次）。</string>
+    <string name="setting_scanner_appshield_desc">內建雲端掃描引擎（每日 %1$d 次免費掃描，Pro 版享無限次）。</string>
     <string name="setting_scanner_appshield_desc_opensource">內建雲端掃描引擎（每日 %1$d 次免費掃描）。</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">使用您的個人 API 金鑰，透過超過 70 種國際防毒引擎交叉比對。</string>
@@ -373,6 +373,7 @@
     <string name="quota_badge_remaining">免費 AppShield：今日剩餘 %1$d/%2$d 次</string>
     <string name="quota_badge_exhausted">今日已使用 %1$d/%2$d 次免費 AppShield 掃描</string>
     <string name="quota_unlock_sheet_title">AppShield 掃描配額</string>
+    <string name="quota_unlock_use_appshield_btn">改用 AppShield</string>
     <string name="quota_unlock_vt_key_title">個人 VirusTotal API 金鑰</string>
     <string name="quota_unlock_vt_key_desc">輸入來自 virustotal.com 的免費 API 金鑰（64 個十六進位字元）即可享有無限次備援掃描。</string>
     <string name="quota_unlock_key_label">API 金鑰（64 個字元）</string>
@@ -392,4 +393,11 @@
     <string name="setting_download_threads_subtitle">每個 URL 下載的最大平行連線數。數值越高，大檔案下載越快（預設：4x）。</string>
     <string name="setting_telegram_channel_title">Telegram 頻道</string>
     <string name="setting_telegram_channel_subtitle">更新與公告</string>
+    <string name="help_search_placeholder">搜尋說明主題…</string>
+    <string name="help_search_empty">找不到相符的主題</string>
+    <string name="help_footer_title">仍需要協助嗎？</string>
+    <string name="help_footer_sub">複製您的裝置資訊或在 GitHub 上回報問題，以便我們更快為您提供協助。</string>
+    <string name="help_report_bug">在 GitHub 回報</string>
+    <string name="help_copy_device_info">複製裝置資訊</string>
+    <string name="help_device_info_copied">裝置資訊已複製到剪貼簿</string>
 </resources>

@@ -134,7 +134,7 @@
     <string name="pro_benefit_private_support_desc">Прямая приоритетная помощь, разбор ошибок и рассмотрение ваших пожеланий</string>
     <string name="pro_plan_yearly_title">Подписка на 1 год</string>
     <string name="pro_plan_yearly_tag">Популярный</string>
-    <string name="pro_plan_yearly_default">.99 / год</string>
+    <string name="pro_plan_yearly_default">$1.99 / год</string>
     <string name="pro_plan_yearly_desc">Оплата раз в год, отмена в любое время</string>
     <string name="pro_plan_lifetime_title">Pro навсегда</string>
     <string name="pro_plan_lifetime_tag">Выгодно</string>
@@ -169,4 +169,17 @@
     <string name="setting_pro_banner_desc_active">Спасибо за поддержку нашего проекта!</string>
     <string name="setting_pro_banner_badge_active">Активен</string>
     <string name="setting_pro_banner_badge_upgrade">Улучшить</string>
+    <string name="apkmirror_upload_timeout_likely_received">Отправка завершена, но APKMirror отвечает дольше обычного. Файл, скорее всего, получен — пожалуйста, не отправляйте его повторно.</string>
+    <string name="apkmirror_err_not_uploadable">APKMirror не вернул статус доступности загрузки для этих файлов.</string>
+    <string name="apkmirror_err_upload_failed">Ошибка загрузки</string>
+    <string name="apkmirror_already_submitted">Вы уже отправили этот APK на APKMirror. Он ожидает модерации — пожалуйста</string>
+    <string name="apkmirror_history_title">Отправки на APKMirror</string>
+    <string name="apkmirror_history_subtitle">Отслеживайте статус модерации и публикации ваших загрузок</string>
+    <string name="apkmirror_history_refresh">Обновить статус</string>
+    <string name="apkmirror_history_empty">Отправок на APKMirror пока нет</string>
+    <string name="apkmirror_history_view_on_site">Открыть на APKMirror</string>
+    <string name="apkmirror_status_published">Опубликовано</string>
+    <string name="apkmirror_status_pending">На модерации</string>
+    <string name="apkmirror_status_likely_received">Вероятно получено</string>
+    <string name="apkmirror_status_rejected">Отклонено</string>
 </resources>

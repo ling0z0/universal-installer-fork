@@ -42,6 +42,17 @@ android {
         }
     }
 
+    val localProps = Properties().apply {
+        val f = rootProject.file("local.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+
+    fun secretProp(key: String): String =
+        (System.getenv(key) ?: localProps.getProperty(key) ?: "")
+            .trim()
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+
     defaultConfig {
         // One Play listing, three form factors. Play tells the artifacts apart by their
         // uses-feature requirements — leanback here, watch in :wearos, neither in :app — so each
@@ -49,8 +60,11 @@ android {
         applicationId = "app.universalinstaller"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 2038
-        versionName = "2.1.0"
+        versionCode = 2043
+        versionName = "2.2.4"
+
+        buildConfigField("String", "APKMIRROR_API_USER", "\"${secretProp("APKMIRROR_API_USER")}\"")
+        buildConfigField("String", "APKMIRROR_API_PASS", "\"${secretProp("APKMIRROR_API_PASS")}\"")
 
         // 固定产出 universal APK：:tv 通过 :core 间接引入 libsu / ackpine 的 native 库，
         // 一次性打进所有受支持的 ABI，不再按 -PabiFilter 切换。

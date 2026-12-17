@@ -31,6 +31,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import app.pwhs.core.data.local.dataStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +50,10 @@ import app.pwhs.core.presentation.adaptive.LocalAdaptiveLayoutInfo
 import app.pwhs.core.domain.AppThemePreset
 import app.pwhs.core.domain.ThemeMode
 import app.pwhs.universalinstaller.R
+import app.pwhs.universalinstaller.data.remote.apkmirror.ApkMirrorTarget
 import app.pwhs.universalinstaller.domain.model.InstallUiStyle
+import app.pwhs.universalinstaller.domain.model.VtStatus
+import app.pwhs.universalinstaller.presentation.apkmirror.ApkMirrorSubmitSheet
 import app.pwhs.universalinstaller.presentation.install.DialogStage
 import app.pwhs.universalinstaller.presentation.install.DialogTarget
 import app.pwhs.universalinstaller.presentation.install.InstallUiState
@@ -126,6 +131,14 @@ fun DialogInstallContent(
     onScanVirusTotal: (Context) -> Unit,
 ) {
     val context = LocalContext.current
+    val prefs by context.dataStore.data.collectAsState(initial = null)
+    val isUsingSystemInstaller = prefs?.let {
+        it[app.pwhs.universalinstaller.presentation.setting.PreferencesKeys.USE_SHIZUKU] != true &&
+            it[app.pwhs.universalinstaller.presentation.setting.PreferencesKeys.USE_ROOT] != true &&
+            it[app.pwhs.universalinstaller.presentation.setting.PreferencesKeys.USE_DHIZUKU] != true &&
+            it[app.pwhs.universalinstaller.presentation.setting.PreferencesKeys.USE_CUSTOM_AUTHORIZER] != true &&
+            it[app.pwhs.universalinstaller.presentation.setting.PreferencesKeys.USE_MICROG] != true
+    } ?: true
     var pendingRisks by remember { mutableStateOf<List<InstallRisk>>(emptyList()) }
 
     LaunchedEffect(autoBlockedRisks) {
@@ -191,6 +204,7 @@ fun DialogInstallContent(
 
     val scope = rememberCoroutineScope()
     var showAntiSplitPrompt by remember { mutableStateOf(false) }
+    var apkMirrorTarget by remember { mutableStateOf<ApkMirrorTarget?>(null) }
     val antiSplitLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -220,6 +234,21 @@ fun DialogInstallContent(
                         showAntiSplitPrompt = true
                     }
                 }
+            }
+        } else null
+    }
+
+    val onSubmitToApkMirror: (() -> Unit)? = remember(uiState.pendingApkInfo, viewModel.pendingOriginalUri) {
+        val info = uiState.pendingApkInfo
+        val originalUri = viewModel.pendingOriginalUri
+        if (info != null && originalUri != null && info.vtResult?.status != VtStatus.MALICIOUS) {
+            {
+                apkMirrorTarget = ApkMirrorTarget.UriTarget(
+                    uri = originalUri,
+                    appName = info.appName,
+                    versionName = info.versionName,
+                    fileFormat = info.fileFormat,
+                )
             }
         } else null
     }
@@ -394,8 +423,9 @@ fun DialogInstallContent(
                                     }
                                     onDismissAndFinish()
                                 }
-                            }.takeIf { (dialogTarget?.apkUri ?: viewModel.pendingOriginalUri) != null },
+                            }.takeIf { !isUsingSystemInstaller && (dialogTarget?.apkUri ?: viewModel.pendingOriginalUri) != null },
                             onMergeSplits = onMergeSplits,
+                            onSubmitToApkMirror = onSubmitToApkMirror,
                             uiStyle = uiStyle,
                             onChangeEngine = { showEnginePicker = true },
                             onOpenSecurity = { viewModel.dialogShowMenu(initialTab = 1) },
@@ -425,6 +455,13 @@ fun DialogInstallContent(
             AntiSplitPromptDialog(
                 onDismiss = { showAntiSplitPrompt = false },
                 onDownload = { AntiSplitBridge.openDownloadPage(context) },
+            )
+        }
+
+        apkMirrorTarget?.let { target ->
+            ApkMirrorSubmitSheet(
+                target = target,
+                onDismiss = { apkMirrorTarget = null },
             )
         }
     }

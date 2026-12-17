@@ -10,6 +10,7 @@
     <string name="quick_drop_send_title">Send via 6-Digit PIN</string>
     <string name="quick_drop_send_subtitle">Upload an APK, APKS, XAPK, or APKM package to get a temporary 15-minute PIN.</string>
     <string name="quick_drop_tier_limit_free">Free limit: up to 50 MB per drop</string>
+    <string name="quick_drop_tier_limit_free_opensource">Limit: up to 50 MB per drop</string>
     <string name="quick_drop_tier_limit_trial">Trial limit: up to 200 MB per drop</string>
     <string name="quick_drop_tier_limit_pro">Pro limit: up to 2 GB per drop</string>
     <string name="quick_drop_pick_package_btn">Select APK / Bundle</string>
@@ -24,10 +25,20 @@
     <string name="quick_drop_new_drop">Send Another</string>
     <string name="quick_drop_upgrade_pro_btn">Upgrade to Pro (Up to 2 GB)</string>
     <string name="quick_drop_err_size_exceeded_free">File size (%1$s) exceeds the 50 MB Free limit. Upgrade to Pro to send packages up to 2 GB.</string>
+    <string name="quick_drop_err_size_exceeded_opensource">File size (%1$s) exceeds the 50 MB Quick Drop limit.</string>
     <string name="quick_drop_err_size_exceeded_trial">File size (%1$s) exceeds the 200 MB Trial limit. Purchase Pro to send packages up to 2 GB.</string>
     <string name="quick_drop_err_size_exceeded_pro">File size (%1$s) exceeds the maximum 2 GB Quick Drop limit.</string>
+    <string name="quick_drop_err_file_too_large">File exceeds the maximum allowed size of %1$s per drop.</string>
+    <string name="quick_drop_err_file_too_large_upsell">File exceeds your %1$s limit per drop. Upgrade to Pro to send packages up to 2 GB.</string>
     <string name="quick_drop_err_max_active_drops">You already have 2 active drops. Cancel an active drop or wait for it to expire before sending another.</string>
+    <string name="quick_drop_err_max_active_drops_count">You already have %1$d active drop(s) waiting to expire (15 min). Cancel an active drop before sending another.</string>
     <string name="quick_drop_err_quota_exceeded">Daily Quick Drop transfer quota reached. Upgrade to Pro for higher cloud relay limits.</string>
+    <string name="quick_drop_err_quota_exceeded_opensource">Daily Quick Drop transfer limit reached. Please try again tomorrow.</string>
+    <string name="quick_drop_err_quota_exceeded_week">Weekly Quick Drop quota reached. Upgrade to Pro for 30 drops/day up to 2 GB each.</string>
+    <string name="quick_drop_err_quota_exceeded_week_opensource">Weekly Quick Drop limit reached. Please try again next week.</string>
+    <string name="quick_drop_err_daily_bytes_exceeded">Daily Pro transfer volume limit (%1$s/day) reached. Please try again tomorrow.</string>
+    <string name="quick_drop_quota_chip_week">%1$d/%2$d left this week · Max %3$s/file</string>
+    <string name="quick_drop_quota_chip_day">%1$d/%2$d left today · Max %3$s/file</string>
     <string name="quick_drop_deleted_toast">Active drop deleted and slot freed</string>
 
     <!-- Receive Card -->
@@ -132,4 +143,27 @@
     <string name="cloud_sync_slot_pack_10">+10 Pro Devices</string>
     <string name="cloud_sync_slot_popular_badge">Best Value</string>
     <string name="cloud_sync_slot_added_toast">Extra Pro device slots added!</string>
+    <string name="cloud_sync_pro_conflict_free_banner">Google Play Pro on this device is linked to %1$s. This email is currently on the Free plan.</string>
+    <string name="cloud_sync_pro_conflict_own_pro_banner">Google Play Pro on this device is linked to %1$s. This account uses its own Pro plan.</string>
+    <string name="cloud_sync_transfer_pro_btn">Move Pro to this email</string>
+    <string name="cloud_sync_transfer_pro_dialog_title">Move Pro subscription?</string>
+    <string name="cloud_sync_transfer_pro_dialog_desc">This will move your Google Play Pro binding from %1$s to %2$s. Devices signed into %1$s will lose Pro slots (Cloud Sync stays active). You can transfer once every 30 days.</string>
+    <string name="cloud_sync_transfer_pro_confirm_btn">Move Pro</string>
+    <string name="cloud_sync_transfer_pro_success_toast">Pro moved to %1$s</string>
+    <string name="cloud_sync_err_transfer_cooldown">Pro was recently moved. Try again in %1$d day(s).</string>
+    <string name="cloud_sync_err_purchase_inactive">This Google Play Pro purchase is expired or refunded.</string>
+    <string name="cloud_sync_err_transfer_unavailable">Unable to verify the Google Play Pro purchase on this device.</string>
+    <string name="cloud_sync_switch_restore_title">Cloud backup found for this account</string>
+    <string name="cloud_sync_switch_restore_desc">You switched to %1$s. Restore its cloud backup before uploading so local data does not overwrite it.</string>
+    <string name="cloud_sync_switch_restore_btn">Restore now</string>
+    <string name="cloud_sync_switch_keep_local_btn">Keep local</string>
+    <string name="pro_bound_other_account_title">Pro Linked to Another Account</string>
+    <string name="pro_bound_other_account_desc">The Google Play Pro purchase on this device is already linked to %1$s. To use Pro on %2$s, open Cloud Sync to move Pro to this email, or sign back into %1$s.</string>
+    <string name="pro_bound_other_account_got_it">Got it</string>
+    <string name="cloud_sync_support_title">Lost account or need Pro recovery?</string>
+    <string name="cloud_sync_support_desc">Contact support with your Google Play receipt (GPA order ID) to recover your Pro subscription.</string>
+    <string name="cloud_sync_support_btn">Contact Support</string>
+    <string name="cloud_sync_device_connected_toast">Device connected: %1$s</string>
+    <string name="pro_manage_cloud_sync_btn">Manage Cloud Sync &amp; Devices</string>
+    <string name="cloud_sync_err_pro_required">This feature requires an active Pro account.</string>
 </resources>

@@ -365,7 +365,7 @@
     <string name="setting_security_protection_off">Перевірку безпеки повністю вимкнено</string>
     <string name="setting_primary_scanner_header">Основний сканер</string>
     <string name="setting_scanner_appshield_title">AppShield (Вбудований • Рекомендовано)</string>
-    <string name="setting_scanner_appshield_desc">Вбудований хмарний сканер (3 безкоштовні перевірки на день, безліміт із Pro).</string>
+    <string name="setting_scanner_appshield_desc">Вбудований хмарний сканер (%1$d безкоштовні перевірки на день, безліміт із Pro).</string>
     <string name="setting_scanner_appshield_desc_opensource">Вбудований хмарний сканер (%1$d безкоштовні перевірки на день).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">Перевірка за понад 70 антивірусними рушіями з використанням вашого API-ключа.</string>
@@ -388,6 +388,7 @@
     <string name="quota_badge_remaining">Безкоштовний AppShield: залишилось %1$d/%2$d</string>
     <string name="quota_badge_exhausted">Використано %1$d/%2$d безкоштовних перевірок AppShield сьогодні</string>
     <string name="quota_unlock_sheet_title">Ліміт перевірок AppShield</string>
+    <string name="quota_unlock_use_appshield_btn">Використати AppShield натомість</string>
     <string name="quota_unlock_vt_key_title">Особистий API-ключ VirusTotal</string>
     <string name="quota_unlock_vt_key_desc">Введіть безкоштовний API-ключ із virustotal.com (64 hex-символи) для необмежених резервних перевірок.</string>
     <string name="quota_unlock_key_label">API-ключ (64 символи)</string>
@@ -407,4 +408,11 @@
     <string name="setting_download_threads_subtitle">Макс. кількість паралельних підключень на одне завантаження за URL. Пришвидшує великі файли (типово: 4x).</string>
     <string name="setting_telegram_channel_title">Канал Telegram</string>
     <string name="setting_telegram_channel_subtitle">Оновлення та анонси</string>
+    <string name="help_search_placeholder">Пошук тем довідки…</string>
+    <string name="help_search_empty">Відповідних тем не знайдено</string>
+    <string name="help_footer_title">Усе ще потрібна допомога?</string>
+    <string name="help_footer_sub">Скопіюйте дані пристрою або створіть звернення на GitHub, щоб ми допомогли швидше.</string>
+    <string name="help_report_bug">Повідомити на GitHub</string>
+    <string name="help_copy_device_info">Копіювати дані</string>
+    <string name="help_device_info_copied">Дані пристрою скопійовано до буфера обміну</string>
 </resources>

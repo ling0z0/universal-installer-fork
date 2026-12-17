@@ -31,7 +31,7 @@ import java.io.File
 import java.io.InputStream
 
 class VirusTotalScanner(
-    private val service: VirusTotalService,
+    private val service: VirusTotalService = VirusTotalService(),
     private val keyManager: VirusTotalKeyManager = VirusTotalKeyManager,
     private val contentAccessor: ApkContentAccessor? = null,
 ) : ApkSecurityScanner {

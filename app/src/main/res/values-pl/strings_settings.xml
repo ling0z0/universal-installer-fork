@@ -350,7 +350,7 @@
     <string name="setting_security_protection_off">Skanowanie bezpieczeństwa jest całkowicie wyłączone</string>
     <string name="setting_primary_scanner_header">Główny skaner</string>
     <string name="setting_scanner_appshield_title">AppShield (Wbudowany • Zalecany)</string>
-    <string name="setting_scanner_appshield_desc">Wbudowany silnik skanowania w chmurze (3 darmowe skany dziennie, bez limitu z Pro).</string>
+    <string name="setting_scanner_appshield_desc">Wbudowany silnik skanowania w chmurze (%1$d darmowe skany dziennie, bez limitu z Pro).</string>
     <string name="setting_scanner_appshield_desc_opensource">Wbudowany silnik skanowania w chmurze (%1$d bezpłatne skanowania dziennie).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">Weryfikacja w ponad 70 silnikach antywirusowych z użyciem własnego klucza API.</string>
@@ -373,6 +373,7 @@
     <string name="quota_badge_remaining">Darmowy AppShield: pozostało %1$d/%2$d dziś</string>
     <string name="quota_badge_exhausted">Wykorzystano dziś %1$d/%2$d darmowych skanów AppShield</string>
     <string name="quota_unlock_sheet_title">Limit skanów AppShield</string>
+    <string name="quota_unlock_use_appshield_btn">Użyj zamiast tego AppShield</string>
     <string name="quota_unlock_vt_key_title">Własny klucz API VirusTotal</string>
     <string name="quota_unlock_vt_key_desc">Wpisz darmowy klucz API z virustotal.com (64 znaki hex) dla nielimitowanych skanów zapasowych.</string>
     <string name="quota_unlock_key_label">Klucz API (64 znaki)</string>
@@ -392,4 +393,11 @@
     <string name="setting_download_threads_subtitle">Maks. liczba równoległych połączeń na pobieranie z URL. Wyższe wartości przyspieszają duże pliki (domyślnie: 4x).</string>
     <string name="setting_telegram_channel_title">Kanał Telegram</string>
     <string name="setting_telegram_channel_subtitle">Aktualizacje i ogłoszenia</string>
+    <string name="help_search_placeholder">Szukaj tematów pomocy…</string>
+    <string name="help_search_empty">Nie znaleziono pasujących tematów</string>
+    <string name="help_footer_title">Nadal potrzebujesz pomocy?</string>
+    <string name="help_footer_sub">Skopiuj dane urządzenia lub utwórz zgłoszenie na GitHubie, abyśmy mogli szybciej pomóc.</string>
+    <string name="help_report_bug">Zgłoś na GitHubie</string>
+    <string name="help_copy_device_info">Kopiuj dane urządzenia</string>
+    <string name="help_device_info_copied">Dane urządzenia skopiowano do schowka</string>
 </resources>

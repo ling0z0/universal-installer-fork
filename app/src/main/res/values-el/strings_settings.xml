@@ -365,7 +365,7 @@
     <string name="setting_security_protection_off">Η σάρωση ασφαλείας είναι πλήρως απενεργοποιημένη</string>
     <string name="setting_primary_scanner_header">Κύριος σαρωτής</string>
     <string name="setting_scanner_appshield_title">AppShield (Ενσωματωμένο • Προτείνεται)</string>
-    <string name="setting_scanner_appshield_desc">Ενσωματωμένη μηχανή σάρωσης cloud (3 δωρεάν σαρώσεις ημερησίως, απεριόριστες με Pro).</string>
+    <string name="setting_scanner_appshield_desc">Ενσωματωμένη μηχανή σάρωσης cloud (%1$d δωρεάν σαρώσεις ημερησίως, απεριόριστες με Pro).</string>
     <string name="setting_scanner_appshield_desc_opensource">Ενσωματωμένη μηχανή ελέγχου cloud (%1$d δωρεάν έλεγχοι ημερησίως).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">Διασταύρωση με 70+ διεθνείς μηχανές antivirus χρησιμοποιώντας το προσωπικό σας κλειδί API.</string>
@@ -388,6 +388,7 @@
     <string name="quota_badge_remaining">Δωρεάν AppShield: απομένουν %1$d/%2$d σήμερα</string>
     <string name="quota_badge_exhausted">Χρησιμοποιήθηκαν %1$d/%2$d δωρεάν σαρώσεις AppShield σήμερα</string>
     <string name="quota_unlock_sheet_title">Όριο σαρώσεων AppShield</string>
+    <string name="quota_unlock_use_appshield_btn">Χρήση του AppShield αντ\' αυτού</string>
     <string name="quota_unlock_vt_key_title">Προσωπικό κλειδί API VirusTotal</string>
     <string name="quota_unlock_vt_key_desc">Εισαγάγετε ένα δωρεάν κλειδί API από το virustotal.com (64 δεκαεξαδικοί χαρακτήρες) για απεριόριστες εφεδρικές σαρώσεις.</string>
     <string name="quota_unlock_key_label">Κλειδί API (64 χαρακτήρες)</string>
@@ -407,4 +408,11 @@
     <string name="setting_download_threads_subtitle">Μέγιστες παράλληλες συνδέσεις ανά λήψη URL. Υψηλότερες τιμές επιταχύνουν μεγάλα αρχεία (προεπιλογή: 4x).</string>
     <string name="setting_telegram_channel_title">Κανάλι Telegram</string>
     <string name="setting_telegram_channel_subtitle">Ενημερώσεις &amp; ανακοινώσεις</string>
+    <string name="help_search_placeholder">Αναζήτηση θεμάτων βοήθειας…</string>
+    <string name="help_search_empty">Δεν βρέθηκαν σχετικά θέματα</string>
+    <string name="help_footer_title">Χρειάζεστε ακόμη βοήθεια;</string>
+    <string name="help_footer_sub">Αντιγράψτε τα στοιχεία της συσκευής σας ή ανοίξτε ένα θέμα στο GitHub για ταχύτερη βοήθεια.</string>
+    <string name="help_report_bug">Αναφορά στο GitHub</string>
+    <string name="help_copy_device_info">Αντιγραφή στοιχείων</string>
+    <string name="help_device_info_copied">Τα στοιχεία συσκευής αντιγράφηκαν στο πρόχειρο</string>
 </resources>

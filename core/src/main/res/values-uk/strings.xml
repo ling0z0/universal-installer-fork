@@ -134,7 +134,7 @@
     <string name="pro_benefit_private_support_desc">Пряма пріоритетна допомога 1-на-1 із вирішенням проблем, багами та побажаннями</string>
     <string name="pro_plan_yearly_title">Підписка на 1 рік</string>
     <string name="pro_plan_yearly_tag">Популярний</string>
-    <string name="pro_plan_yearly_default">.99 / рік</string>
+    <string name="pro_plan_yearly_default">$1.99 / рік</string>
     <string name="pro_plan_yearly_desc">Щорічне списання, скасування будь-коли</string>
     <string name="pro_plan_lifetime_title">Довічний Pro</string>
     <string name="pro_plan_lifetime_tag">Найвигідніше</string>
@@ -169,4 +169,17 @@
     <string name="setting_pro_banner_desc_active">Дякуємо за підтримку нашого проєкту!</string>
     <string name="setting_pro_banner_badge_active">Активний</string>
     <string name="setting_pro_banner_badge_upgrade">Перейти</string>
+    <string name="apkmirror_upload_timeout_likely_received">Надсилання завершено, але APKMirror відповідає довше, ніж очікувалося. Файл, імовірно, отримано — будь ласка, не надсилайте повторно.</string>
+    <string name="apkmirror_err_not_uploadable">APKMirror не повернув статус можливості завантаження для цих файлів.</string>
+    <string name="apkmirror_err_upload_failed">Помилка завантаження</string>
+    <string name="apkmirror_already_submitted">Ви вже надіслали цей APK на APKMirror. Він очікує модерації — будь ласка</string>
+    <string name="apkmirror_history_title">Надсилання на APKMirror</string>
+    <string name="apkmirror_history_subtitle">Відстежуйте статус модерації та публікації ваших завантажень</string>
+    <string name="apkmirror_history_refresh">Оновити статус</string>
+    <string name="apkmirror_history_empty">Надсилань на APKMirror ще немає</string>
+    <string name="apkmirror_history_view_on_site">Переглянути на APKMirror</string>
+    <string name="apkmirror_status_published">Опубліковано</string>
+    <string name="apkmirror_status_pending">Очікує модерації</string>
+    <string name="apkmirror_status_likely_received">Імовірно отримано</string>
+    <string name="apkmirror_status_rejected">Не прийнято</string>
 </resources>

@@ -41,6 +41,8 @@ fun QuickDropTab(
     onInstallApk: (File) -> Unit,
     onUpgradePro: () -> Unit,
     modifier: Modifier = Modifier,
+    initialPackageUri: Uri? = null,
+    onConsumeInitialUri: () -> Unit = {},
     viewModel: QuickDropViewModel = viewModel(),
 ) {
     val context = LocalContext.current
@@ -70,6 +72,12 @@ fun QuickDropTab(
                 ).show()
             }
         }
+    }
+
+    LaunchedEffect(initialPackageUri) {
+        val uri = initialPackageUri ?: return@LaunchedEffect
+        onConsumeInitialUri()
+        viewModel.sendPackageUri(uri)
     }
 
     LaunchedEffect(uiState.downloadedFile) {
@@ -104,6 +112,17 @@ fun QuickDropTab(
             onClearResolved = viewModel::clearResolvedDrop,
         )
     }
+    val historyCard: @Composable () -> Unit = {
+        QuickDropHistoryCard(
+            items = uiState.recentDrops,
+            deletingDropIds = uiState.deletingDropIds,
+            onCopyPin = {
+                Toast.makeText(context, context.getString(R.string.quick_drop_pin_copied), Toast.LENGTH_SHORT).show()
+            },
+            onDeleteItem = viewModel::deleteHistoryDrop,
+            onClearExpired = viewModel::clearExpiredHistory,
+        )
+    }
 
     if (adaptiveInfo.useTwoPane) {
         AdaptiveTwoPane(
@@ -117,6 +136,9 @@ fun QuickDropTab(
                 ) {
                     item(key = "qd_hero") { QuickDropHeroBanner() }
                     item(key = "qd_send") { sendCard() }
+                    if (uiState.recentDrops.isNotEmpty()) {
+                        item(key = "qd_history") { historyCard() }
+                    }
                 }
             },
             second = {
@@ -137,6 +159,9 @@ fun QuickDropTab(
         ) {
             item(key = "qd_hero") { QuickDropHeroBanner() }
             item(key = "qd_send") { sendCard() }
+            if (uiState.recentDrops.isNotEmpty()) {
+                item(key = "qd_history") { historyCard() }
+            }
             item(key = "qd_receive") { receiveCard() }
         }
     }

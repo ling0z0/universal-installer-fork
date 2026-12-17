@@ -63,11 +63,18 @@ class RootInstaller(private val context: Context) {
             val grant = prefs[SharedPrefsKeys.TV_ROOT_GRANT] ?: false
             val test = prefs[SharedPrefsKeys.TV_ROOT_TEST] ?: false
             val allUsers = prefs[SharedPrefsKeys.TV_ROOT_ALL_USERS] ?: false
+            val setInstallSource = prefs[SharedPrefsKeys.TV_ROOT_SET_INSTALL_SOURCE] ?: false
+            val safeInstaller = if (setInstallSource) {
+                prefs[SharedPrefsKeys.TV_ROOT_INSTALLER_PACKAGE]
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() && it.matches(Regex("[A-Za-z0-9._]+")) }
+                    ?: SharedPrefsKeys.DEFAULT_INSTALLER_PACKAGE
+            } else null
 
             val splits = collectSplits(uri, isBundle)
             require(splits.isNotEmpty()) { "No APK found to install" }
 
-            val sessionId = createSession(replace, downgrade, grant, test, allUsers)
+            val sessionId = createSession(replace, downgrade, grant, test, allUsers, safeInstaller)
             val knownTotal = splits.sumOf { it.size.coerceAtLeast(0L) }
             var written = 0L
             splits.forEachIndexed { idx, split ->
@@ -228,6 +235,7 @@ class RootInstaller(private val context: Context) {
         grant: Boolean,
         test: Boolean,
         allUsers: Boolean,
+        safeInstaller: String? = null,
     ): String {
         val flags = buildString {
             if (replace) append(" -r")
@@ -235,6 +243,7 @@ class RootInstaller(private val context: Context) {
             if (grant) append(" -g")
             if (test) append(" -t")
             if (allUsers) append(" --user 0")
+            if (safeInstaller != null) append(" -i $safeInstaller")
         }
         val r = RootShell.exec("pm install-create$flags")
         if (!r.isSuccess) throw RuntimeException("pm install-create failed: ${r.output.trim()}")

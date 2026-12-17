@@ -365,7 +365,7 @@
     <string name="setting_security_protection_off">El análisis de seguridad está completamente desactivado</string>
     <string name="setting_primary_scanner_header">Escáner principal</string>
     <string name="setting_scanner_appshield_title">AppShield (Integrado • Recomendado)</string>
-    <string name="setting_scanner_appshield_desc">Motor de análisis en la nube integrado (3 análisis diarios gratis, ilimitados con Pro).</string>
+    <string name="setting_scanner_appshield_desc">Motor de análisis en la nube integrado (%1$d análisis diarios gratis, ilimitados con Pro).</string>
     <string name="setting_scanner_appshield_desc_opensource">Motor de análisis en la nube integrado (%1$d análisis gratis al día).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">Compara con más de 70 motores antivirus internacionales usando tu clave de API personal.</string>
@@ -388,6 +388,7 @@
     <string name="quota_badge_remaining">AppShield gratis: quedan %1$d/%2$d hoy</string>
     <string name="quota_badge_exhausted">Usados %1$d/%2$d análisis gratis de AppShield hoy</string>
     <string name="quota_unlock_sheet_title">Cuota de análisis de AppShield</string>
+    <string name="quota_unlock_use_appshield_btn">Usar AppShield en su lugar</string>
     <string name="quota_unlock_vt_key_title">Clave de API personal de VirusTotal</string>
     <string name="quota_unlock_vt_key_desc">Introduce una clave de API gratuita de virustotal.com (64 caracteres hex) para análisis de respaldo ilimitados.</string>
     <string name="quota_unlock_key_label">Clave de API (64 caracteres)</string>
@@ -407,4 +408,11 @@
     <string name="setting_download_threads_subtitle">Máximo de conexiones paralelas por descarga de URL. Valores más altos aceleran archivos grandes (predeterminado: 4x).</string>
     <string name="setting_telegram_channel_title">Canal de Telegram</string>
     <string name="setting_telegram_channel_subtitle">Actualizaciones y anuncios</string>
+    <string name="help_search_placeholder">Buscar temas de ayuda…</string>
+    <string name="help_search_empty">No se encontraron temas coincidentes</string>
+    <string name="help_footer_title">¿Todavía necesitas ayuda?</string>
+    <string name="help_footer_sub">Copia los datos de tu dispositivo o abre un reporte en GitHub para ayudarte más rápido.</string>
+    <string name="help_report_bug">Reportar en GitHub</string>
+    <string name="help_copy_device_info">Copiar info del equipo</string>
+    <string name="help_device_info_copied">Información del dispositivo copiada al portapapeles</string>
 </resources>

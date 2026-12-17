@@ -3,7 +3,9 @@ package app.pwhs.universalinstaller.presentation.setting.backup
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudSync
@@ -35,14 +38,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -63,6 +67,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pwhs.core.billing.BillingManager
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.domain.backup.CloudVaultMetaUi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import org.koin.compose.koinInject
 import java.time.Instant
 import java.time.ZoneId
@@ -71,21 +77,29 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CloudSyncBottomSheet(
-    onDismiss: () -> Unit,
+fun CloudSyncScreen(
+    onBack: () -> Unit,
     onUpgradePro: () -> Unit,
     cloudViewModel: CloudSyncViewModel = viewModel(),
     billingManager: BillingManager = koinInject(),
 ) {
     val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val state by cloudViewModel.uiState.collectAsState()
+    val isBillingAvailable by billingManager.isBillingAvailable.collectAsState()
     var showPassphrase by remember { mutableStateOf(false) }
     var showMoreOptions by remember { mutableStateOf(false) }
     var showAddSlotsDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         cloudViewModel.refreshAccessAndVault()
+    }
+
+    LaunchedEffect(state.isSignedIn) {
+        if (!state.isSignedIn) return@LaunchedEffect
+        while (isActive) {
+            delay(5_000L)
+            cloudViewModel.pollLinkedDevicesQuietly()
+        }
     }
 
     LaunchedEffect(state.statusMessage) {
@@ -95,36 +109,58 @@ fun CloudSyncBottomSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-    ) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudSync,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.cloud_vault_sheet_title),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = null,
+                        )
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(innerPadding)
                 .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 32.dp),
+                .padding(top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.CloudSync,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(26.dp),
-                )
-                Text(
-                    text = stringResource(R.string.cloud_vault_sheet_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
 
             if (!state.isSignedIn) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painter = painterResource(app.pwhs.core.R.drawable.mascot_cloud_sync),
+                        contentDescription = null,
+                        modifier = Modifier.size(120.dp),
+                    )
+                }
                 CloudSyncEmailAuthSection(
                     emailInput = state.emailInput,
                     otpInput = state.otpInput,
@@ -157,6 +193,13 @@ fun CloudSyncBottomSheet(
                     onSignOut = cloudViewModel::signOut,
                 )
 
+                CloudSyncAccountSwitchBanners(
+                    state = state,
+                    onRestoreNow = { cloudViewModel.restoreFromCloudVault() },
+                    onDismissSwitchPrompt = cloudViewModel::dismissAccountSwitchRestorePrompt,
+                    onConfirmTransferPro = cloudViewModel::transferProToCurrentAccount,
+                )
+
                 if (state.accountHasPro && state.proDeviceLimitReached && state.maxProDevices > 0) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -187,7 +230,7 @@ fun CloudSyncBottomSheet(
                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 )
                             }
-                            if (billingManager.isAvailable) {
+                            if (isBillingAvailable) {
                                 TextButton(onClick = { showAddSlotsDialog = true }) {
                                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -213,7 +256,7 @@ fun CloudSyncBottomSheet(
                     linkedDevices = state.linkedDevices,
                     currentLinkId = state.currentLinkId,
                     accountHasPro = state.accountHasPro,
-                    canBuySlots = billingManager.isAvailable && state.accountHasPro,
+                    canBuySlots = isBillingAvailable && state.accountHasPro,
                     togglingProLinkId = state.togglingProLinkId,
                     isLoadingDevices = state.isLoadingDevices,
                     revokingLinkId = state.revokingLinkId,
@@ -295,12 +338,14 @@ fun CloudSyncBottomSheet(
                             )
                         }
 
-                        CloudSyncTvPairingCodeSection(
-                            activePairingCode = state.activePairingCode,
-                            remainingSeconds = state.pairingRemainingSeconds,
-                            isCreatingCode = state.isCreatingPairingCode,
-                            onGenerateCode = cloudViewModel::generatePairingCode,
-                        )
+                        if (state.accountHasPro) {
+                            CloudSyncTvPairingCodeSection(
+                                activePairingCode = state.activePairingCode,
+                                remainingSeconds = state.pairingRemainingSeconds,
+                                isCreatingCode = state.isCreatingPairingCode,
+                                onGenerateCode = cloudViewModel::generatePairingCode,
+                            )
+                        }
                     }
                 }
             }
@@ -330,6 +375,8 @@ fun CloudSyncBottomSheet(
                     }
                 }
             }
+
+            CloudSyncSupportCard()
         }
     }
 

@@ -350,7 +350,7 @@
     <string name="setting_security_protection_off">اسکن امنیتی کاملاً غیرفعال است</string>
     <string name="setting_primary_scanner_header">اسکنر اصلی</string>
     <string name="setting_scanner_appshield_title">AppShield (داخلی • پیشنهادی)</string>
-    <string name="setting_scanner_appshield_desc">موتور اسکن ابری داخلی (۳ اسکن رایگان روزانه، نامحدود با Pro).</string>
+    <string name="setting_scanner_appshield_desc">موتور اسکن ابری داخلی (%1$d اسکن رایگان روزانه، نامحدود با Pro).</string>
     <string name="setting_scanner_appshield_desc_opensource">موتور اسکن ابری داخلی (%1$d اسکن رایگان روزانه).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">بررسی هم‌زمان با بیش از ۷۰ موتور آنتی‌ویروس بین‌المللی با کلید API شخصی شما.</string>
@@ -373,6 +373,7 @@
     <string name="quota_badge_remaining">AppShield رایگان: %1$d/%2$d باقی‌مانده امروز</string>
     <string name="quota_badge_exhausted">%1$d/%2$d اسکن رایگان AppShield امروز مصرف شده</string>
     <string name="quota_unlock_sheet_title">سهمیه اسکن AppShield</string>
+    <string name="quota_unlock_use_appshield_btn">استفاده از AppShield به جای آن</string>
     <string name="quota_unlock_vt_key_title">کلید API شخصی VirusTotal</string>
     <string name="quota_unlock_vt_key_desc">یک کلید API رایگان از virustotal.com (۶۴ کاراکتر هگزادسیمال) برای اسکن پشتیبان نامحدود وارد کنید.</string>
     <string name="quota_unlock_key_label">کلید API (۶۴ کاراکتر)</string>
@@ -392,4 +393,11 @@
     <string name="setting_download_threads_subtitle">حداکثر اتصال همزمان برای هر دانلود از لینک. مقادیر بیشتر سرعت فایل‌های حجیم را افزایش می‌دهد (پیش‌فرض: 4x).</string>
     <string name="setting_telegram_channel_title">کانال تلگرام</string>
     <string name="setting_telegram_channel_subtitle">به‌روزرسانی‌ها و اطلاعیه‌ها</string>
+    <string name="help_search_placeholder">جستجوی موضوعات راهنما…</string>
+    <string name="help_search_empty">موضوع مطابقی پیدا نشد</string>
+    <string name="help_footer_title">هنوز به کمک نیاز دارید؟</string>
+    <string name="help_footer_sub">مشخصات دستگاه خود را کپی کنید یا در GitHub گزارش ثبت کنید تا سریع‌تر کمک کنیم.</string>
+    <string name="help_report_bug">گزارش در GitHub</string>
+    <string name="help_copy_device_info">کپی مشخصات دستگاه</string>
+    <string name="help_device_info_copied">مشخصات دستگاه در کلیپ‌بورد کپی شد</string>
 </resources>

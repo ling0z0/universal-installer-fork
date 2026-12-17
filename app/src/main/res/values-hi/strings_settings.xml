@@ -365,7 +365,7 @@
     <string name="setting_security_protection_off">सुरक्षा स्कैनिंग पूरी तरह से बंद है</string>
     <string name="setting_primary_scanner_header">प्राथमिक स्कैनर</string>
     <string name="setting_scanner_appshield_title">AppShield (बिल्ट-इन • अनुशंसित)</string>
-    <string name="setting_scanner_appshield_desc">बिल्ट-इन क्लाउड स्कैनिंग इंजन (प्रतिदिन 3 निःशुल्क स्कैन, Pro के साथ असीमित)।</string>
+    <string name="setting_scanner_appshield_desc">बिल्ट-इन क्लाउड स्कैनिंग इंजन (प्रतिदिन %1$d निःशुल्क स्कैन, Pro के साथ असीमित)।</string>
     <string name="setting_scanner_appshield_desc_opensource">इनबिल्ट क्लाउड स्कैनिंग इंजन (प्रतिदिन %1$d मुफ्त स्कैन)।</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">अपनी व्यक्तिगत API कुंजी का उपयोग करके 70+ अंतरराष्ट्रीय एंटीवायरस इंजन से जांच करें।</string>
@@ -388,6 +388,7 @@
     <string name="quota_badge_remaining">निःशुल्क AppShield: आज %1$d/%2$d शेष</string>
     <string name="quota_badge_exhausted">आज %1$d/%2$d निःशुल्क AppShield स्कैन उपयोग किए गए</string>
     <string name="quota_unlock_sheet_title">AppShield स्कैन कोटा</string>
+    <string name="quota_unlock_use_appshield_btn">इसके बजाय AppShield उपयोग करें</string>
     <string name="quota_unlock_vt_key_title">व्यक्तिगत VirusTotal API कुंजी</string>
     <string name="quota_unlock_vt_key_desc">असीमित बैकअप स्कैन के लिए virustotal.com से निःशुल्क API कुंजी (64 हेक्स अक्षर) दर्ज करें।</string>
     <string name="quota_unlock_key_label">API कुंजी (64 अक्षर)</string>
@@ -407,4 +408,11 @@
     <string name="setting_download_threads_subtitle">प्रति URL डाउनलोड अधिकतम समानांतर कनेक्शन। अधिक मान बड़ी फ़ाइलों को तेज़ करते हैं (डिफ़ॉल्ट: 4x)।</string>
     <string name="setting_telegram_channel_title">Telegram चैनल</string>
     <string name="setting_telegram_channel_subtitle">अपडेट और घोषणाएँ</string>
+    <string name="help_search_placeholder">सहायता विषय खोजें…</string>
+    <string name="help_search_empty">कोई मिलता-जुलता विषय नहीं मिला</string>
+    <string name="help_footer_title">अभी भी मदद चाहिए?</string>
+    <string name="help_footer_sub">अपनी डिवाइस की जानकारी कॉपी करें या GitHub पर इश्यू खोलें ताकि हम जल्दी मदद कर सकें।</string>
+    <string name="help_report_bug">GitHub पर रिपोर्ट करें</string>
+    <string name="help_copy_device_info">डिवाइस जानकारी कॉपी करें</string>
+    <string name="help_device_info_copied">डिवाइस जानकारी क्लिपबोर्ड पर कॉपी हो गई</string>
 </resources>

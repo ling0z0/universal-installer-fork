@@ -202,6 +202,8 @@ private fun SettingUi(
     var showInstallPrioritySheet by rememberSaveable { mutableStateOf(false) }
     var showSyncOptionsSheet by rememberSaveable { mutableStateOf(false) }
     var showUpgradeProSheet by rememberSaveable { mutableStateOf(false) }
+    var showApkMirrorHistorySheet by rememberSaveable { mutableStateOf(false) }
+    val apkMirrorService: app.pwhs.universalinstaller.data.remote.apkmirror.ApkMirrorService = koinInject()
     var showManageVisibleTabsSheet by rememberSaveable { mutableStateOf(false) }
     val billingManager: BillingManager = koinInject()
     val isProUser by billingManager.isProUser.collectAsState()
@@ -338,7 +340,8 @@ private fun SettingUi(
 
             // Whether any (currently-applicable) section survives the filter — drives the
             // "no results" state. Shizuku/Root only count when they'd be shown at all.
-            val anyVisible = ((billingManager.isAvailable || isProUser) && matchesQuery(q, proLabels)) ||
+            val isBillingAvailable by billingManager.isBillingAvailable.collectAsState()
+            val anyVisible = ((isBillingAvailable || isProUser) && matchesQuery(q, proLabels)) ||
                     matchesQuery(q, installLabels) ||
                     matchesQuery(q, profileLabels) ||
                     matchesQuery(q, interfaceLabels) ||
@@ -367,7 +370,7 @@ private fun SettingUi(
                     SettingProBanner(
                         isProUser = isProUser,
                         proEntitlement = proEntitlement,
-                        isBillingAvailable = billingManager.isAvailable,
+                        isBillingAvailable = isBillingAvailable,
                         onUpgradeClick = { showUpgradeProSheet = true },
                     )
                 }
@@ -386,6 +389,8 @@ private fun SettingUi(
                     onExportClick = { backupViewModel.showExportSheet(true) },
                     onRestoreClick = { openRestorePicker?.invoke() },
                     onCloudSyncClick = { backupViewModel.showCloudSyncSheet(true) },
+                    showApkMirrorHistory = apkMirrorService.isConfigured(),
+                    onApkMirrorHistoryClick = { showApkMirrorHistorySheet = true },
                     onReplayTutorial = onReplayTutorial,
                 )
 
@@ -405,6 +410,13 @@ private fun SettingUi(
         } // end of Column
         } // end of MaxWidthContainer
     } // end of Scaffold
+
+    if (showApkMirrorHistorySheet) {
+        app.pwhs.universalinstaller.presentation.apkmirror.ApkMirrorHistorySheet(
+            onDismiss = { showApkMirrorHistorySheet = false },
+            service = apkMirrorService,
+        )
+    }
 
     SettingSheetsHost(
         backupViewModel = backupViewModel,

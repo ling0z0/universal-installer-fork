@@ -16,8 +16,8 @@ import java.util.Locale
 
 /**
  * Shared HTTP helper for all VirusDetec / AppShield backend services.
- * Attaches common headers (`X-API-Key`, `Accept-Language`, `X-Device-ID`, `X-Pro-Token`,
- * and `X-Sync-Token` when `X-Pro-Token` is absent), handles primary -> fallback failover,
+ * Attaches common headers (`X-API-Key`, `Accept-Language`, `X-Device-ID`, `X-App-Flavor`,
+ * `X-Pro-Token`, and `X-Sync-Token`), handles primary -> fallback failover,
  * and normalizes error responses into [VirusDetecApiException].
  */
 class VirusDetecHttpHelper(
@@ -28,8 +28,18 @@ class VirusDetecHttpHelper(
     var deviceIdProvider: (suspend () -> String?)? = null,
     var proTokenProvider: (suspend () -> String?)? = null,
     var syncTokenProvider: (suspend () -> String?)? = null,
+    var appFlavorProvider: (() -> String?)? = { defaultAppFlavor },
 ) {
     companion object {
+        const val HEADER_APP_FLAVOR = "X-App-Flavor"
+
+        /**
+         * Process-wide app flavor identifier (e.g. `"play"`, `"opensource"`, `"wearos"`),
+         * set once at startup by each application module (`:app`, `:tv`, `:wearos`).
+         */
+        @Volatile
+        var defaultAppFlavor: String? = null
+
         fun defaultLanguage(): String = Locale.getDefault().language.ifBlank { "vi" }
 
         fun fromContext(
@@ -64,6 +74,10 @@ class VirusDetecHttpHelper(
         if (!devId.isNullOrBlank()) {
             builder.header("X-Device-ID", devId)
         }
+        val appFlavor = runCatching { appFlavorProvider?.invoke() }.getOrNull()?.trim()
+        if (!appFlavor.isNullOrBlank()) {
+            builder.header(HEADER_APP_FLAVOR, appFlavor)
+        }
         val proToken = runCatching { proTokenProvider?.invoke() }.getOrNull()
         if (!proToken.isNullOrBlank()) {
             builder.header("X-Pro-Token", proToken)
@@ -91,6 +105,7 @@ class VirusDetecHttpHelper(
         val body = runCatching { response.bodyAsText() }.getOrDefault("")
         val json = runCatching { JSONObject(body) }.getOrNull()
         val errorCode = json?.optNullableString("error_code")
+        val detailsJson = json?.optJSONObject("details")?.toString()
         val message = json?.optNullableString("message")
             ?: json?.optNullableString("error")
             ?: "Request failed with HTTP ${response.status.value}"
@@ -99,6 +114,7 @@ class VirusDetecHttpHelper(
             errorCode = errorCode,
             message = message,
             rateLimit = rateLimit,
+            detailsJson = detailsJson,
         )
     }
 

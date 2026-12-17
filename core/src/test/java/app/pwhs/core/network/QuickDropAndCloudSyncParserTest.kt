@@ -60,6 +60,81 @@ class QuickDropAndCloudSyncParserTest {
         assertEquals("mp_123", multi.multipart?.uploadId)
         assertEquals(2, multi.multipart?.partUrls?.size)
         assertEquals(2, multi.multipart?.partUrls?.get(1)?.partNumber)
+        assertNull(multi.quota)
+    }
+
+    @Test
+    fun parseDropQuota_standaloneAndInitEmbedded_parsesCorrectly() {
+        val proQuotaJson = JSONObject(
+            """
+            {
+              "success": true,
+              "tier": "PURCHASED_PRO",
+              "scope": "account",
+              "max_drops": 30,
+              "used_drops": 4,
+              "remaining_drops": 26,
+              "window_seconds": 86400,
+              "max_active_drops": 2,
+              "active_drops": 1,
+              "max_file_bytes": 2147483648,
+              "max_daily_bytes": 16106127360,
+              "used_bytes": 104857600,
+              "remaining_bytes": 16001269760
+            }
+            """.trimIndent()
+        )
+        val proQuota = QuickDropJsonParser.parseQuota(proQuotaJson)
+        assertEquals("PURCHASED_PRO", proQuota.tier)
+        assertEquals("account", proQuota.scope)
+        assertEquals(30, proQuota.maxDrops)
+        assertEquals(4, proQuota.usedDrops)
+        assertEquals(26, proQuota.remainingDrops)
+        assertEquals(86_400L, proQuota.windowSeconds)
+        assertFalse(proQuota.isWeeklyWindow)
+        assertTrue(proQuota.hasDailyByteCap)
+        assertEquals(2, proQuota.maxActiveDrops)
+        assertEquals(1, proQuota.activeDrops)
+        assertEquals(2_147_483_648L, proQuota.maxFileBytes)
+        assertEquals(16_106_127_360L, proQuota.maxDailyBytes)
+        assertEquals(104_857_600L, proQuota.usedBytes)
+        assertEquals(16_001_269_760L, proQuota.remainingBytes)
+
+        val initWithFreeQuotaJson = JSONObject(
+            """
+            {
+              "drop_id": "drop_free_1",
+              "pin_code": "482915",
+              "upload_mode": "SINGLE_PUT",
+              "upload_url": "https://r2.example.com/put/free",
+              "expires_in_seconds": 900,
+              "quota": {
+                "tier": "FREE",
+                "scope": "device",
+                "max_drops": 2,
+                "used_drops": 1,
+                "remaining_drops": 1,
+                "window_seconds": 604800,
+                "max_active_drops": 1,
+                "active_drops": 1,
+                "max_file_bytes": 52428800,
+                "max_daily_bytes": 0,
+                "used_bytes": 12582912,
+                "remaining_bytes": 0
+              }
+            }
+            """.trimIndent()
+        )
+        val initResp = QuickDropJsonParser.parseInitResponse(initWithFreeQuotaJson)
+        val freeQuota = initResp.quota
+        assertNotNull(freeQuota)
+        assertEquals("FREE", freeQuota!!.tier)
+        assertEquals("device", freeQuota.scope)
+        assertEquals(2, freeQuota.maxDrops)
+        assertEquals(1, freeQuota.remainingDrops)
+        assertTrue(freeQuota.isWeeklyWindow)
+        assertFalse(freeQuota.hasDailyByteCap)
+        assertEquals(52_428_800L, freeQuota.maxFileBytes)
     }
 
     @Test
@@ -198,5 +273,72 @@ class QuickDropAndCloudSyncParserTest {
         assertEquals(1, arrayDevices.size)
         assertEquals("l2", arrayDevices[0].linkId)
         assertNotNull(CloudSyncJsonParser.parseVaultSave(JSONObject()))
+    }
+
+    @Test
+    fun parseCloudSyncAccountSwitchConflictAndTransferPro() {
+        val verifyResp = CloudSyncJsonParser.parseEmailOtpVerify(
+            JSONObject(
+                """
+                {
+                  "sync_token": "tok_b",
+                  "link_id": "link_b",
+                  "expires_at": 1799999999000,
+                  "email": "bob.free@gmail.com",
+                  "is_pro": false,
+                  "account_has_pro": false,
+                  "has_backup": true,
+                  "pro_bound_to_other_account": true,
+                  "pro_owner_masked_email": "a***e@gmail.com",
+                  "can_transfer_pro": true
+                }
+                """.trimIndent()
+            )
+        )
+        assertTrue(verifyResp.proBoundToOtherAccount)
+        assertEquals("a***e@gmail.com", verifyResp.proOwnerMaskedEmail)
+        assertTrue(verifyResp.canTransferPro)
+        assertTrue(verifyResp.hasBackup)
+
+        val metaResp = CloudSyncJsonParser.parseVaultMeta(
+            JSONObject(
+                """
+                {
+                  "exists": false,
+                  "bound_email": "bob.free@gmail.com",
+                  "pro_bound_to_other_account": true,
+                  "pro_owner_masked_email": "a***e@gmail.com",
+                  "can_transfer_pro": false
+                }
+                """.trimIndent()
+            )
+        )
+        assertTrue(metaResp.proBoundToOtherAccount)
+        assertEquals("a***e@gmail.com", metaResp.proOwnerMaskedEmail)
+        assertFalse(metaResp.canTransferPro)
+
+        val transferResp = CloudSyncJsonParser.parseTransferPro(
+            JSONObject(
+                """
+                {
+                  "success": true,
+                  "transferred": true,
+                  "email": "bob.free@gmail.com",
+                  "is_pro": true,
+                  "account_has_pro": true,
+                  "pro_tier": "subscription",
+                  "max_pro_devices": 3,
+                  "active_pro_devices": 1,
+                  "extra_device_slots": 0
+                }
+                """.trimIndent()
+            )
+        )
+        assertTrue(transferResp.transferred)
+        assertTrue(transferResp.isPro)
+        assertTrue(transferResp.accountHasPro)
+        assertEquals("subscription", transferResp.proTier)
+        assertEquals(3, transferResp.maxProDevices)
+        assertEquals(1, transferResp.activeProDevices)
     }
 }

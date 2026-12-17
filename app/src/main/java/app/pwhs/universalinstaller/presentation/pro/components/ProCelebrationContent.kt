@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -69,32 +71,17 @@ fun ProCelebrationContent(
                 .padding(bottom = 32.dp, top = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Glowing Gold Crown
-            Box(
+            // AppShield Knight Pro Mascot
+            Image(
+                painter = painterResource(app.pwhs.core.R.drawable.mascot_appshield_pro),
+                contentDescription = null,
                 modifier = Modifier
-                    .size(76.dp)
+                    .size(120.dp)
                     .graphicsLayer {
                         scaleX = crownScale
                         scaleY = crownScale
-                    }
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary,
-                                MaterialTheme.colorScheme.tertiary,
-                            )
-                        )
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.WorkspacePremium,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(44.dp),
-                )
-            }
+                    },
+            )
 
         Spacer(modifier = Modifier.height(18.dp))
 
@@ -129,11 +116,13 @@ fun ProCelebrationContent(
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                PerkItem(text = stringResource(R.string.pro_thank_you_perk1))
-                PerkItem(text = stringResource(R.string.pro_thank_you_perk2))
-                PerkItem(text = stringResource(R.string.pro_thank_you_perk3))
+                PerkItem(text = stringResource(R.string.pro_big_benefit_shield_title))
+                PerkItem(text = stringResource(R.string.pro_big_benefit_quick_drop_title))
+                PerkItem(text = stringResource(R.string.pro_big_benefit_cloud_sync_title))
+                PerkItem(text = stringResource(R.string.pro_big_benefit_doctor_radar_title))
+                PerkItem(text = stringResource(R.string.pro_big_benefit_debloater_support_title))
             }
         }
 

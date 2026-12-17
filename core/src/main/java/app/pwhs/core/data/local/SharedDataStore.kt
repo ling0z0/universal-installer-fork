@@ -28,6 +28,21 @@ object SharedPrefsKeys {
     val TV_ROOT_TEST = booleanPreferencesKey("tv_root_test")
     val TV_SHIZUKU_ALL_USERS = booleanPreferencesKey("tv_shizuku_all_users")
     val TV_ROOT_ALL_USERS = booleanPreferencesKey("tv_root_all_users")
+    val TV_SHIZUKU_SET_INSTALL_SOURCE = booleanPreferencesKey("tv_shizuku_set_install_source")
+    val TV_SHIZUKU_INSTALLER_PACKAGE = stringPreferencesKey("tv_shizuku_installer_package")
+    val TV_ROOT_SET_INSTALL_SOURCE = booleanPreferencesKey("tv_root_set_install_source")
+    val TV_ROOT_INSTALLER_PACKAGE = stringPreferencesKey("tv_root_installer_package")
+
+    const val DEFAULT_INSTALLER_PACKAGE = "com.android.vending"
+
+    /** Common installer source presets for Shizuku / Root `-i` spoofing on TV & Wear OS. */
+    val INSTALL_SOURCE_PRESETS: List<Pair<String, String>> = listOf(
+        "Google Play Store" to "com.android.vending",
+        "Android Shell" to "com.android.shell",
+        "Package Installer" to "com.google.android.packageinstaller",
+        "F-Droid" to "org.fdroid.fdroid",
+        "Aurora Store" to "com.aurora.store",
+    )
 
     /**
      * "Normal" or "Strict". Declared here because onboarding lives in :core but the setting is
@@ -75,8 +90,12 @@ object SharedPrefsKeys {
     /** Monotonic timestamp tracking for anti-date-manipulation quota check. */
     val QUOTA_LAST_MAX_RECORDED_TIMESTAMP = longPreferencesKey("quota_last_max_recorded_timestamp")
 
-    /** Whether the user has unlocked Universal Installer Pro (unlimited built-in VirusTotal). */
+    /** Whether the user has unlocked Universal Installer Pro (Play Billing OR Email Cloud Sync). */
     val IS_PRO_USER = booleanPreferencesKey("is_pro_user")
+    /** Whether Google Play Billing currently reports an active Pro purchase on this device. */
+    val IS_PLAY_PRO = booleanPreferencesKey("is_play_pro")
+    /** Whether the signed-in Cloud Sync email account grants an active Pro slot on this device. */
+    val IS_EMAIL_PRO = booleanPreferencesKey("is_email_pro")
     val PRO_PLAN_TYPE = stringPreferencesKey("pro_plan_type")
     /** Signed Pro JWT issued by VirusDetec backend after verifying Google Play purchase. */
     val PRO_TOKEN = stringPreferencesKey("pro_token")
@@ -91,6 +110,20 @@ object SharedPrefsKeys {
     val SYNC_LINK_ID = stringPreferencesKey("sync_link_id")
     /** Email address bound to the current Cloud Sync session. */
     val SYNC_EMAIL = stringPreferencesKey("sync_email")
+    /** Last email address that was signed into Cloud Sync on this device (detects account switches). */
+    val LAST_SYNC_EMAIL = stringPreferencesKey("last_sync_email")
+    /** Masked email owning this device's Play Pro purchase when signed into a different Free account or signed out with slot required. */
+    val PRO_BOUND_OWNER_EMAIL = stringPreferencesKey("pro_bound_owner_email")
+    /** Whether the backend requires an active Cloud Sync Pro slot for this device's Play purchase (blocks guest Play Pro fallback). */
+    val PRO_SLOT_REQUIRED = booleanPreferencesKey("pro_slot_required")
+    /** Next epoch ms timestamp when the "Link email to protect Pro" reminder may be shown. */
+    val PRO_LINK_EMAIL_NEXT_PROMPT_AT = longPreferencesKey("pro_link_email_next_prompt_at")
+    /** Number of times the user dismissed the "Link email" reminder (powers 2d -> 4d -> 8d... backoff). */
+    val PRO_LINK_EMAIL_DISMISS_COUNT = intPreferencesKey("pro_link_email_dismiss_count")
+    /** Newline-delimited lowercase MD5 hashes of APKs already submitted to APKMirror (prevents duplicate spam). */
+    val APKMIRROR_SUBMITTED_MD5_HISTORY = stringPreferencesKey("apkmirror_submitted_md5_history")
+    /** JSON array of structured APKMirror submission records for tracking moderation/publish status & Cloud Sync. */
+    val APKMIRROR_SUBMITTED_RECORDS = stringPreferencesKey("apkmirror_submitted_records")
     /** Server-issued 32-byte hex key used for 1-tap AES-256-GCM encryption/decryption. */
     val SYNC_KEY = stringPreferencesKey("sync_key")
     /** Epoch ms timestamp of the last privacy-preserving Play Store certificate contribution batch. */
@@ -165,6 +198,10 @@ object SharedPrefsKeys {
 
     /** Whether to run offline static checks concurrently with cloud scanner. Default: false */
     val SECURITY_RUN_OFFLINE_CHECKS = booleanPreferencesKey("security_run_offline_checks")
+
+    // --- APKMirror Contributor Preferences ---
+    val APKMIRROR_FULLNAME = stringPreferencesKey("apkmirror_fullname")
+    val APKMIRROR_EMAIL = stringPreferencesKey("apkmirror_email")
 
     // --- Backward Compatibility Helpers ---
 

@@ -365,7 +365,7 @@
     <string name="setting_security_protection_off">الفحص الأمني معطّل بالكامل</string>
     <string name="setting_primary_scanner_header">الماسح الأساسي</string>
     <string name="setting_scanner_appshield_title">AppShield (مدمج • موصى به)</string>
-    <string name="setting_scanner_appshield_desc">محرك فحص سحابي مدمج (3 فحوصات مجانية يومياً، غير محدود مع Pro).</string>
+    <string name="setting_scanner_appshield_desc">محرك فحص سحابي مدمج (%1$d فحوصات مجانية يومياً، غير محدود مع Pro).</string>
     <string name="setting_scanner_appshield_desc_opensource">محرك فحص سحابي مدمج (%1$d فحوصات مجانية يوميًا).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">فحص متقاطع عبر أكثر من 70 محرك مكافحة فيروسات عالمي باستخدام مفتاح API الشخصي.</string>
@@ -388,6 +388,7 @@
     <string name="quota_badge_remaining">AppShield المجاني: متبقٍ %1$d/%2$d اليوم</string>
     <string name="quota_badge_exhausted">تم استخدام %1$d/%2$d فحوصات AppShield المجانية اليوم</string>
     <string name="quota_unlock_sheet_title">حصة فحص AppShield</string>
+    <string name="quota_unlock_use_appshield_btn">استخدام AppShield بدلاً من ذلك</string>
     <string name="quota_unlock_vt_key_title">مفتاح VirusTotal API الشخصي</string>
     <string name="quota_unlock_vt_key_desc">أدخل مفتاح API مجانياً من virustotal.com (64 حرفاً ست عشرياً) لفحص احتياطي غير محدود.</string>
     <string name="quota_unlock_key_label">مفتاح API (64 حرفاً)</string>
@@ -407,4 +408,11 @@
     <string name="setting_download_threads_subtitle">الحد الأقصى للاتصالات المتوازية لكل تنزيل عبر الرابط. القيم الأعلى تسرّع تنزيل الملفات الكبيرة (الافتراضي: 4x).</string>
     <string name="setting_telegram_channel_title">قناة Telegram</string>
     <string name="setting_telegram_channel_subtitle">التحديثات والإعلانات</string>
+    <string name="help_search_placeholder">البحث في مواضيع المساعدة…</string>
+    <string name="help_search_empty">لم يتم العثور على مواضيع مطابقة</string>
+    <string name="help_footer_title">هل ما زلت بحاجة إلى مساعدة؟</string>
+    <string name="help_footer_sub">انسخ تفاصيل جهازك أو افتح بلاغاً على GitHub حتى نتمكن من مساعدتك بشكل أسرع.</string>
+    <string name="help_report_bug">الإبلاغ على GitHub</string>
+    <string name="help_copy_device_info">نسخ معلومات الجهاز</string>
+    <string name="help_device_info_copied">تم نسخ معلومات الجهاز إلى الحافظة</string>
 </resources>

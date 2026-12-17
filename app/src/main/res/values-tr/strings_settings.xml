@@ -365,7 +365,7 @@
     <string name="setting_security_protection_off">Güvenlik taraması tamamen devre dışı</string>
     <string name="setting_primary_scanner_header">Birincil Tarayıcı</string>
     <string name="setting_scanner_appshield_title">AppShield (Yerleşik • Önerilen)</string>
-    <string name="setting_scanner_appshield_desc">Yerleşik bulut tarama motoru (günde 3 ücretsiz tarama, Pro ile sınırsız).</string>
+    <string name="setting_scanner_appshield_desc">Yerleşik bulut tarama motoru (günde %1$d ücretsiz tarama, Pro ile sınırsız).</string>
     <string name="setting_scanner_appshield_desc_opensource">Yerleşik bulut tarama motoru (günde %1$d ücretsiz tarama).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">Kişisel API anahtarınızı kullanarak 70\'ten fazla uluslararası antivirüs motoruyla çapraz kontrol yapın.</string>
@@ -388,6 +388,7 @@
     <string name="quota_badge_remaining">Ücretsiz AppShield: Bugün %1$d/%2$d kaldı</string>
     <string name="quota_badge_exhausted">Bugün %1$d/%2$d ücretsiz AppShield taraması kullanıldı</string>
     <string name="quota_unlock_sheet_title">AppShield Tarama Kotası</string>
+    <string name="quota_unlock_use_appshield_btn">Bunun yerine AppShield kullan</string>
     <string name="quota_unlock_vt_key_title">Kişisel VirusTotal API Anahtarı</string>
     <string name="quota_unlock_vt_key_desc">Sınırsız yedek taramalar için virustotal.com adresinden ücretsiz bir API anahtarı (64 onaltılık karakter) girin.</string>
     <string name="quota_unlock_key_label">API Anahtarı (64 karakter)</string>
@@ -407,4 +408,11 @@
     <string name="setting_download_threads_subtitle">URL indirmesi başına maks. paralel bağlantı. Daha yüksek değerler büyük dosyaları hızlandırır (varsayılan: 4x).</string>
     <string name="setting_telegram_channel_title">Telegram Kanalı</string>
     <string name="setting_telegram_channel_subtitle">Güncellemeler ve duyurular</string>
+    <string name="help_search_placeholder">Yardım konularında ara…</string>
+    <string name="help_search_empty">Eşleşen konu bulunamadı</string>
+    <string name="help_footer_title">Hâlâ yardıma mı ihtiyacınız var?</string>
+    <string name="help_footer_sub">Daha hızlı yardımcı olabilmemiz için cihaz bilgilerinizi kopyalayın veya GitHub\'da sorun bildirin.</string>
+    <string name="help_report_bug">GitHub\'da Bildir</string>
+    <string name="help_copy_device_info">Cihaz bilgisini kopyala</string>
+    <string name="help_device_info_copied">Cihaz bilgileri panoya kopyalandı</string>
 </resources>
