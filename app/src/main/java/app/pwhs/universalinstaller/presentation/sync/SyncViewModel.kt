@@ -41,6 +41,7 @@ data class SyncUiState(
 
     // Tab 1: Share / Send files
     val sharedFiles: List<File> = emptyList(),
+    val sharedApps: List<SyncSharedApp> = emptyList(),
 
     // Tab 2: Received packages
     val receivedFiles: List<File> = emptyList(),
@@ -63,13 +64,18 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
     private val _receivedFiles = MutableStateFlow<List<File>>(emptyList())
 
     private val serverSubState = combine(
-        SyncManager.state,
-        SyncManager.serverUrl,
-        SyncManager.pinCode,
-        SyncManager.activeConnections,
-        SyncManager.sharedFiles,
-    ) { state, serverUrl, pinCode, activeConns, sharedFiles ->
-        ServerCoreState(state, serverUrl, pinCode, activeConns, sharedFiles)
+        combine(
+            SyncManager.state,
+            SyncManager.serverUrl,
+            SyncManager.pinCode,
+            SyncManager.activeConnections,
+            SyncManager.sharedFiles,
+        ) { state, serverUrl, pinCode, activeConns, sharedFiles ->
+            ServerCoreState(state, serverUrl, pinCode, activeConns, sharedFiles)
+        },
+        SyncManager.sharedApps,
+    ) { server, sharedApps ->
+        server.copy(sharedApps = sharedApps)
     }
 
     val uiState: StateFlow<SyncUiState> = combine(
@@ -90,6 +96,7 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
             pinCode = server.pinCode,
             activeConnections = server.activeConnections,
             sharedFiles = server.sharedFiles,
+            sharedApps = server.sharedApps,
             activeTransfers = transfers,
             syncOptions = syncOptions,
             receivedFiles = receivedFiles,
@@ -227,7 +234,12 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 e.printStackTrace()
             }
+
         }
+    }
+
+    fun deleteSharedApp(app: SyncSharedApp) {
+        SyncSharedAppQueue.remove(app.packageName)
     }
 
     fun deleteReceivedFile(file: File) {
@@ -285,4 +297,5 @@ private data class ServerCoreState(
     val pinCode: String?,
     val activeConnections: Int,
     val sharedFiles: List<File>,
+    val sharedApps: List<SyncSharedApp> = emptyList(),
 )

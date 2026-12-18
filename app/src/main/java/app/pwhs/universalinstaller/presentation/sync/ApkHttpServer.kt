@@ -3,7 +3,10 @@ package app.pwhs.universalinstaller.presentation.sync
 import android.content.Context
 import android.os.Environment
 import app.pwhs.core.install.ZipPackageInspector
+import app.pwhs.core.util.ApkContentAccessor
 import fi.iki.elonen.NanoHTTPD
+import org.koin.core.context.GlobalContext
+import timber.log.Timber
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -19,6 +22,7 @@ class ApkHttpServer(
     private val pinCode: String,
     private val onConnectionChange: (Int) -> Unit
 ) : NanoHTTPD(port) {
+    private val contentAccessor: ApkContentAccessor = GlobalContext.get().get()
 
     private val baseDir: File = File(
         Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
@@ -74,6 +78,10 @@ class ApkHttpServer(
         // 3. Serve Files
         if (uri == "/") {
             return serveDirectoryList()
+        }
+
+        if (uri.startsWith("/apps/")) {
+            return serveInstalledApp(uri.removePrefix("/apps/"))
         }
 
         // 4. Serve File Content
@@ -314,11 +322,12 @@ class ApkHttpServer(
                     it.name.endsWith(".xapk", true) || it.name.endsWith(".apkm", true) ||
                     it.name.endsWith(".apk+", true))
         }?.sortedBy { it.name } ?: emptyList()
+        val apps = SyncManager.sharedApps.value
 
-        val listHtml = if (files.isEmpty()) {
-            """<div class="empty"><div class="empty-icon">📭</div><div class="empty-text">No packages found.<br>Add files via Universal Installer app.</div></div>"""
+        val listHtml = if (files.isEmpty() && apps.isEmpty()) {
+            """<div class="empty"><div class="empty-icon">📭</div><div class="empty-text">No packages found.<br>Add files or apps via Universal Installer.</div></div>"""
         } else {
-            files.joinToString("\n") { file ->
+            val fileItems = files.map { file ->
                 val size = formatFileSize(file.length())
                 val encodedName = URLEncoder.encode(file.name, "UTF-8").replace("+", "%20")
                 """
@@ -334,11 +343,26 @@ class ApkHttpServer(
                 </a>
                 """.trimIndent()
             }
+            val appItems = apps.map { app ->
+                """
+                <a href="/apps/${app.packageName}" class="file-item">
+                    <div class="file-icon">📱</div>
+                    <div class="file-info">
+                        <div class="file-name">${escapeHtml(app.appName)}</div>
+                        <div class="file-size">${formatFileSize(app.sizeBytes)} · ${if (app.hasSplits) "APKS" else "APK"}</div>
+                    </div>
+                    <div class="download-btn">
+                        <svg viewBox="0 0 24 24"><path d="M12 4v12m0 0l-4-4m4 4l4-4M5 18h14" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+                    </div>
+                </a>
+                """.trimIndent()
+            }
+            (appItems + fileItems).joinToString("\n")
         }
 
-        val totalBytes = files.sumOf { it.length() }
+        val totalBytes = files.sumOf { it.length() } + apps.sumOf { it.sizeBytes }
         val totalSize = formatFileSize(totalBytes)
-        val fileCount = files.size.toString()
+        val fileCount = (files.size + apps.size).toString()
 
         val templateHtml = try {
             context.assets.open("sync_index.html").bufferedReader().use { it.readText() }
@@ -355,17 +379,47 @@ class ApkHttpServer(
         )
     }
 
-    private fun formatFileSize(bytes: Long): String {
-        val kb = bytes / 1024.0
-        val mb = kb / 1024.0
-        val gb = mb / 1024.0
-        return when {
-            gb >= 1.0 -> "%.1f GB".format(gb)
-            mb >= 1.0 -> "%.1f MB".format(mb)
-            kb >= 1.0 -> "%.0f KB".format(kb)
-            else -> "$bytes B"
+    private fun serveInstalledApp(packageName: String): Response {
+        if (!packageName.matches(Regex("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")) ||
+            SyncManager.sharedApps.value.none { it.packageName == packageName }
+        ) {
+            return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Shared app not found.")
+        }
+
+        val sharedApp = SyncManager.sharedApps.value.first { it.packageName == packageName }
+        return try {
+            val download = InstalledAppWebStream.prepare(context, sharedApp, contentAccessor)
+                ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Installed APK is unavailable.")
+            val transferId = SyncManager.nextTransferId()
+            onConnectionChange(1)
+            val trackingStream = TrackingInputStream(
+                stream = download.stream,
+                transferId = transferId,
+                fileName = download.fileName,
+                totalBytes = download.totalBytes,
+                onClose = {
+                    SyncManager.removeTransfer(transferId)
+                    onConnectionChange(-1)
+                },
+            )
+            newChunkedResponse(
+                Response.Status.OK,
+                download.mimeType,
+                trackingStream,
+            ).apply {
+                val safeName = download.fileName.replace("\"", "\\\"")
+                val encodedName = URLEncoder.encode(download.fileName, "UTF-8").replace("+", "%20")
+                addHeader(
+                    "Content-Disposition",
+                    "attachment; filename=\"$safeName\"; filename*=UTF-8''$encodedName",
+                )
+            }
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to stream installed app %s", packageName)
+            newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT, "Error reading installed app.")
         }
     }
+
 }
 
 /**

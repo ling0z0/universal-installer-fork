@@ -22,7 +22,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
@@ -33,6 +35,7 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedButton
@@ -44,6 +47,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -143,6 +147,7 @@ fun SyncLanQueueSheet(
     onSelectSegment: (Int) -> Unit,
     onPickFiles: () -> Unit,
     onDeleteSharedFile: (File) -> Unit,
+    onDeleteSharedApp: (SyncSharedApp) -> Unit,
     onInstallReceivedApk: (File) -> Unit,
     onDeleteReceivedFile: (File) -> Unit,
     onToggleServer: (Boolean) -> Unit,
@@ -173,7 +178,7 @@ fun SyncLanQueueSheet(
                     },
                 ) {
                     Text(
-                        text = "${stringResource(R.string.sync_tab_send)} (${uiState.sharedFiles.size})",
+                        text = "${stringResource(R.string.sync_tab_send)} (${uiState.sharedFiles.size + uiState.sharedApps.size})",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -201,7 +206,13 @@ fun SyncLanQueueSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (selectedSegment == 0) {
-                    if (uiState.sharedFiles.isNotEmpty()) {
+                    if (uiState.sharedFiles.isNotEmpty() || uiState.sharedApps.isNotEmpty()) {
+                        items(
+                            items = uiState.sharedApps,
+                            key = { "shared_app_${it.packageName}" },
+                        ) { app ->
+                            SyncSharedAppCard(app = app, onDelete = { onDeleteSharedApp(app) })
+                        }
                         items(uiState.sharedFiles, key = { it.absolutePath }) { file ->
                             SyncPackageItemCard(
                                 file = file,
@@ -338,6 +349,67 @@ fun SyncHelpBottomSheet(onDismiss: () -> Unit) {
             SyncSendHowItWorksCard()
             SyncReceiveHowItWorksCard()
             Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+internal fun SyncSharedAppCard(
+    app: SyncSharedApp,
+    onDelete: () -> Unit,
+) {
+    val context = LocalContext.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Android,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = app.appName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = buildString {
+                        append(app.packageName)
+                        if (app.versionName.isNotBlank()) append(" • v${app.versionName}")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${formatPackageSize(context, app.sizeBytes)} • ${if (app.hasSplits) "APKS" else "APK"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    imageVector = Icons.Outlined.Delete,
+                    contentDescription = stringResource(R.string.sync_delete_cd),
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }

@@ -28,6 +28,7 @@ import app.pwhs.universalinstaller.presentation.manage.util.ManageExtractHelper
 import app.pwhs.universalinstaller.presentation.manage.util.ManageFilterHelper
 import app.pwhs.universalinstaller.presentation.manage.util.ManagePrivilegedActionHelper
 import app.pwhs.universalinstaller.presentation.manage.util.ManageScanHelper
+import app.pwhs.universalinstaller.presentation.manage.util.ManageServerQueueDelegate
 import app.pwhs.universalinstaller.presentation.manage.util.ManageUninstallHelper
 import app.pwhs.universalinstaller.presentation.manage.util.ManageUsageStatsHelper
 import app.pwhs.core.telemetry.AnalyticsHelper
@@ -73,6 +74,7 @@ class ManageViewModel(
     private val _usageAccess = MutableStateFlow(false)
     private val _systemAppPrompt = MutableStateFlow<SystemAppPrompt?>(null)
     private val _extractState = MutableStateFlow<ExtractState>(ExtractState.Idle)
+    private val serverQueueDelegate = ManageServerQueueDelegate(application, viewModelScope, _extractState)
     private val _batchExtractState = MutableStateFlow<BatchExtractState>(BatchExtractState.Idle)
     private val _privilegedReady = MutableStateFlow(false)
     private val _privilegedActionResult = MutableStateFlow<PrivilegedActionResult?>(null)
@@ -128,10 +130,7 @@ class ManageViewModel(
     fun reinstallApp(packageName: String, appName: String) =
         runExtraction(packageName, appName, ExtractMode.Reinstall, outputDir = cleanCacheSubdir("reinstall"))
 
-    fun addToServer(packageName: String, appName: String) {
-        val serverDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "UniversalInstaller").apply { mkdirs() }
-        runExtraction(packageName, appName, ExtractMode.Server, outputDir = serverDir)
-    }
+    fun addToServer(packageName: String, appName: String) = serverQueueDelegate.add(packageName, appName)
 
     fun sendToTv(packageName: String, appName: String) =
         runExtraction(packageName, appName, ExtractMode.SendToTv, outputDir = null)

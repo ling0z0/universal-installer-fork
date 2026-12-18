@@ -55,6 +55,17 @@ internal fun ManageSnackbars(
 
     LaunchedEffect(extractState) {
         when (val s = extractState) {
+            is ExtractState.ServerQueued -> {
+                val result = snackbarHostState.showSnackbar(
+                    message = resource.getString(R.string.manage_action_added_to_server, s.appName),
+                    actionLabel = resource.getString(R.string.manage_action_open_sync),
+                    withDismissAction = true,
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    context.startActivity(Intent(context, SyncActivity::class.java))
+                }
+                onDismissExtractResult()
+            }
             is ExtractState.SendToTvReady -> {
                 val intent = Intent(context, SendToTvActivity::class.java).apply {
                     putExtra(SendToTvActivity.EXTRA_PENDING_PACKAGE_NAME, s.packageName)

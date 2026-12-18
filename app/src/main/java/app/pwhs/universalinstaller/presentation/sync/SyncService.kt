@@ -46,6 +46,7 @@ object SyncManager {
     val pinCode = MutableStateFlow<String?>("1234")
     val activeConnections = MutableStateFlow(0)
     val sharedFiles = MutableStateFlow<List<java.io.File>>(emptyList())
+    val sharedApps = MutableStateFlow<List<SyncSharedApp>>(emptyList())
     val activeTransfers = MutableStateFlow<Map<String, TransferProgress>>(emptyMap())
     val fileReceived = kotlinx.coroutines.flow.MutableSharedFlow<java.io.File>(replay = 1, extraBufferCapacity = 8)
 
@@ -130,10 +131,16 @@ class SyncService : Service() {
                 // If there's an existing server running, stop it
                 server?.stop()
 
-                server = ApkHttpServer(this@SyncService, port, requirePin, pin) { delta ->
-                    if (delta > 0) SyncManager.incrementConnections()
-                    else SyncManager.decrementConnections()
-                }
+                server = ApkHttpServer(
+                    context = this@SyncService,
+                    port = port,
+                    requirePin = requirePin,
+                    pinCode = pin,
+                    onConnectionChange = { delta ->
+                        if (delta > 0) SyncManager.incrementConnections()
+                        else SyncManager.decrementConnections()
+                    },
+                )
                 server?.start()
                 
                 val ip = getLocalIpAddress()
@@ -238,6 +245,7 @@ class SyncService : Service() {
         server?.stop()
         SyncManager.state.value = SyncState.STOPPED
         SyncManager.serverUrl.value = null
+        SyncManager.sharedApps.value = emptyList()
         SyncManager.resetConnections()
     }
 

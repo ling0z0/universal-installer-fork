@@ -255,6 +255,7 @@ fun SyncScreen(
             onSelectSegment = { lanQueueSegment = it },
             onPickFiles = launchLanPicker,
             onDeleteSharedFile = { viewModel.deleteSharedFile(it) },
+            onDeleteSharedApp = viewModel::deleteSharedApp,
             onInstallReceivedApk = {
                 showLanQueueSheet = false
                 viewModel.installApk(context, it)
@@ -339,7 +340,7 @@ fun SyncScreen(
         bottomBar = {
             SyncBottomPeekBar(
                 isQuickDropMode = selectedMode == MODE_QUICK_DROP,
-                sharedCount = uiState.sharedFiles.size,
+                sharedCount = uiState.sharedFiles.size + uiState.sharedApps.size,
                 receivedCount = uiState.receivedFiles.size,
                 quickDropHistoryCount = qdState.recentDrops.size,
                 onClick = {
