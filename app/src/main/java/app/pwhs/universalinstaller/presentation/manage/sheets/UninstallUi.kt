@@ -167,6 +167,7 @@ internal fun UninstallUi(
     onInstallToSecureFolder: (String, String, Int) -> Unit = { _, _, _ -> },
     onCheckVirusTotal: (InstalledApp) -> Unit = {},
     onAddToServer: (String, String) -> Unit = { _, _ -> },
+    onSendToTv: (String) -> Unit = {},
     onForceStop: (String, String) -> Unit = { _, _ -> },
     onSetEnabled: (String, String, Boolean) -> Unit = { _, _, _ -> },
     onClearData: (String, String) -> Unit = { _, _ -> },
@@ -174,6 +175,7 @@ internal fun UninstallUi(
     queryUsage: suspend (String) -> List<UsageBucket> = { emptyList() },
     onDismissExtractResult: () -> Unit = {},
     onDismissPrivilegedResult: () -> Unit = {},
+    onDismissServerShareResult: () -> Unit = {},
     onRefreshPrivileged: () -> Unit = {},
     onToggleSelection: (String) -> Unit = {},
     onClearSelection: () -> Unit = {},
@@ -302,6 +304,10 @@ internal fun UninstallUi(
                 if (!asInline) actionTarget = null
                 onAddToServer(target.packageName, target.appName)
             },
+            onSendToTv = {
+                if (!asInline) actionTarget = null
+                onSendToTv(target.packageName)
+            },
             onForceStop = {
                 if (!asInline) actionTarget = null
                 onForceStop(target.packageName, target.appName)
@@ -341,11 +347,13 @@ internal fun UninstallUi(
     app.pwhs.universalinstaller.presentation.manage.ManageSnackbars(
         batchExtractState = uiState.batchExtractState,
         privilegedActionResult = uiState.privilegedActionResult,
+        serverShareResult = uiState.serverShareResult,
         extractState = uiState.extractState,
         snackbarHostState = snackbarHostState,
         onOpenBackups = onOpenBackups,
         onDismissBatchExtractResult = onDismissBatchExtractResult,
         onDismissPrivilegedResult = onDismissPrivilegedResult,
+        onDismissServerShareResult = onDismissServerShareResult,
         onDismissExtractResult = onDismissExtractResult,
     )
     // Search bar visibility — toggled by the top-bar search button. Saved across config

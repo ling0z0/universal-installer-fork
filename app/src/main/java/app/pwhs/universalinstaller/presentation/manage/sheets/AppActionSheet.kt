@@ -18,24 +18,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallMerge
-import androidx.compose.material.icons.automirrored.rounded.Launch
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
-import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Store
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +78,7 @@ internal fun AppActionSheet(
     onCheckVirusTotal: () -> Unit,
     vtDisabled: Boolean = false,
     onAddToServer: () -> Unit,
+    onSendToTv: () -> Unit,
     onExtract: () -> Unit,
     onForceStop: () -> Unit,
     onSetEnabled: (Boolean) -> Unit,
@@ -130,6 +128,7 @@ internal fun AppActionSheet(
             onCheckVirusTotal = onCheckVirusTotal,
             vtDisabled = vtDisabled,
             onAddToServer = onAddToServer,
+            onSendToTv = onSendToTv,
             onExtract = onExtract,
             onForceStop = onForceStop,
             onSetEnabled = onSetEnabled,
@@ -181,6 +180,7 @@ private fun AppActionSheetBody(
     onCheckVirusTotal: () -> Unit,
     vtDisabled: Boolean,
     onAddToServer: () -> Unit,
+    onSendToTv: () -> Unit,
     onExtract: () -> Unit,
     onForceStop: () -> Unit,
     onSetEnabled: (Boolean) -> Unit,
@@ -243,51 +243,15 @@ private fun AppActionSheetBody(
 
     val interactionArea: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Spacer(Modifier.height(4.dp))
-
-            // Quick Actions Hero Row
-            val quickActions = buildList {
-                if (launchable) {
-                    add(
-                        AppActionItem(
-                            icon = Icons.AutoMirrored.Rounded.Launch,
-                            iconTint = MaterialTheme.colorScheme.primary,
-                            label = stringResource(R.string.manage_action_open_app),
-                            onClick = onOpenApp,
-                        )
-                    )
-                }
-                add(
-                    AppActionItem(
-                        icon = if (app.hasSplits) Icons.Rounded.FolderZip else Icons.Rounded.Inventory2,
-                        iconTint = MaterialTheme.colorScheme.primary,
-                        label = stringResource(R.string.extract_action),
-                        enabled = !extractInProgress,
-                        onClick = onExtract,
-                    )
-                )
-                add(
-                    AppActionItem(
-                        icon = Icons.Rounded.Share,
-                        iconTint = MaterialTheme.colorScheme.primary,
-                        label = stringResource(R.string.manage_action_share),
-                        enabled = !extractInProgress,
-                        onClick = onShare,
-                    )
-                )
-                add(
-                    AppActionItem(
-                        icon = Icons.Rounded.Info,
-                        iconTint = MaterialTheme.colorScheme.primary,
-                        label = stringResource(R.string.manage_action_app_info),
-                        onClick = onOpenAppInfo,
-                    )
-                )
-            }
-
-            AppQuickActionsRow(items = quickActions)
-
-            Spacer(Modifier.height(4.dp))
+            AppQuickActionsSection(
+                app = app,
+                launchable = launchable,
+                extractInProgress = extractInProgress,
+                onOpenApp = onOpenApp,
+                onExtract = onExtract,
+                onShare = onShare,
+                onOpenAppInfo = onOpenAppInfo,
+            )
 
             // Utilities & Tools Grid
             val storeInfo = remember(app.installerPackage, app.packageName) {
@@ -389,6 +353,15 @@ private fun AppActionSheetBody(
                         subtitle = stringResource(R.string.manage_action_add_to_server_sub),
                         enabled = !extractInProgress,
                         onClick = onAddToServer,
+                    )
+                )
+                add(
+                    AppActionItem(
+                        icon = Icons.Rounded.Tv,
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        label = stringResource(R.string.manage_action_send_to_tv),
+                        subtitle = stringResource(R.string.manage_action_send_to_tv_subtitle),
+                        onClick = onSendToTv,
                     )
                 )
                 if (app.hasSplits) {

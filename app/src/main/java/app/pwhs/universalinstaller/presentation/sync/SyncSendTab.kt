@@ -38,6 +38,7 @@ fun SyncSendTab(
     onOpenSettings: () -> Unit,
     onPickFiles: () -> Unit,
     onDeleteFile: (File) -> Unit,
+    onDeleteInstalledApp: (String) -> Unit,
 ) {
     val adaptiveInfo = LocalAdaptiveLayoutInfo.current
     val tabletopPosture = adaptiveInfo.posture as? FoldablePosture.Tabletop
@@ -91,7 +92,10 @@ fun SyncSendTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = stringResource(R.string.sync_shared_files_count, uiState.sharedFiles.size),
+                    text = stringResource(
+                        R.string.sync_shared_files_count,
+                        uiState.sharedFiles.size + uiState.sharedInstalledApps.size,
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
@@ -131,7 +135,21 @@ fun SyncSendTab(
                     onDelete = { onDeleteFile(file) },
                 )
             }
-        } else {
+        }
+
+        if (uiState.sharedInstalledApps.isNotEmpty()) {
+            items(
+                items = uiState.sharedInstalledApps,
+                key = { "installed_${it.packageName}" },
+            ) { app ->
+                SyncInstalledAppCard(
+                    app = app,
+                    onDelete = { onDeleteInstalledApp(app.packageName) },
+                )
+            }
+        }
+
+        if (uiState.sharedFiles.isEmpty() && uiState.sharedInstalledApps.isEmpty()) {
             item(key = "shared_packages_empty") {
                 SyncEmptyStateCard(
                     icon = Icons.Rounded.FolderOpen,

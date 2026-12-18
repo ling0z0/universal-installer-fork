@@ -1,10 +1,14 @@
 package app.pwhs.universalinstaller.presentation.install.util
 
 import android.app.Application
+import android.content.Context
+import android.net.Uri
 import app.pwhs.core.domain.scanner.ScannerProviderId
 import app.pwhs.core.domain.scanner.SecurityScannerOrchestrator
 import app.pwhs.core.domain.scanner.impl.MockSecurityScanner
 import app.pwhs.core.network.VirusDetecService
+import app.pwhs.core.util.ApkContentAccessor
+import app.pwhs.core.util.ApkHashResult
 import app.pwhs.universalinstaller.data.remote.VirusTotalNotifier
 import app.pwhs.universalinstaller.testutil.TestContext
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +18,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
+import java.io.InputStream
+import java.nio.channels.FileChannel
 
 class InstallParseDelegateTest {
 
@@ -24,6 +30,15 @@ class InstallParseDelegateTest {
     private lateinit var orchestrator: SecurityScannerOrchestrator
     private lateinit var notifier: VirusTotalNotifier
     private lateinit var obbDelegate: InstallObbDelegate
+    private val contentAccessor = object : ApkContentAccessor {
+        override fun sha256(context: Context, uri: Uri): ApkHashResult? = null
+
+        override fun openStream(context: Context, uri: Uri, preferPath: String?): InputStream? = null
+
+        override fun openChannel(context: Context, uri: Uri, preferPath: String?): FileChannel? = null
+
+        override fun length(context: Context, uri: Uri, preferPath: String?): Long = 0L
+    }
 
     @Before
     fun setUp() {
@@ -45,6 +60,7 @@ class InstallParseDelegateTest {
             obbDelegate = obbDelegate,
             onProfileMatched = {},
             onParseFailed = {},
+            contentAccessor = contentAccessor,
         )
 
         assertNotNull(delegate)
@@ -62,6 +78,7 @@ class InstallParseDelegateTest {
             obbDelegate = obbDelegate,
             onProfileMatched = {},
             onParseFailed = {},
+            contentAccessor = contentAccessor,
         )
 
         assertNotNull(delegate)
@@ -77,6 +94,7 @@ class InstallParseDelegateTest {
             virusTotalNotifier = notifier,
             obbDelegate = obbDelegate,
             onProfileMatched = {},
+            contentAccessor = contentAccessor,
         )
 
         delegate.dismissPendingInstall()

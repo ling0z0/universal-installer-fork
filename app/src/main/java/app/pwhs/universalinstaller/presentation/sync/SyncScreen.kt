@@ -283,6 +283,7 @@ fun SyncScreen(
                                     }
                                 },
                                 onDeleteFile = { viewModel.deleteSharedFile(it) },
+                                onDeleteInstalledApp = viewModel::deleteInstalledApp,
                             )
 
                             1 -> SyncReceiveTab(

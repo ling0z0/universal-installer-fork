@@ -173,6 +173,15 @@ fun ManageScreen(
         onInstallToSecureFolder = viewModel::installToSecureFolder,
         onCheckVirusTotal = { app -> viewModel.scanVirusTotal(context, app) },
         onAddToServer = viewModel::addToServer,
+        onSendToTv = { packageName ->
+            context.startActivity(
+                Intent(context, app.pwhs.universalinstaller.presentation.sync.SendToTvActivity::class.java)
+                    .putExtra(
+                        app.pwhs.universalinstaller.presentation.sync.SendToTvActivity.EXTRA_INSTALLED_PACKAGE,
+                        packageName,
+                    ),
+            )
+        },
         onForceStop = viewModel::forceStop,
         onSetEnabled = viewModel::setEnabled,
         onClearData = viewModel::clearAllData,
@@ -180,6 +189,7 @@ fun ManageScreen(
         queryUsage = viewModel::queryUsageBuckets,
         onDismissExtractResult = viewModel::dismissExtractResult,
         onDismissPrivilegedResult = viewModel::dismissPrivilegedActionResult,
+        onDismissServerShareResult = viewModel::dismissServerShareResult,
         onRefreshPrivileged = viewModel::refreshPrivilegedReady,
         onToggleSelection = viewModel::toggleSelection,
         onClearSelection = viewModel::clearSelection,

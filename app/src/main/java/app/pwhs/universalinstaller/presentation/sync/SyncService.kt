@@ -15,6 +15,7 @@ import androidx.core.app.ServiceCompat
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.presentation.setting.PreferencesKeys
 import app.pwhs.core.data.local.dataStore
+import app.pwhs.core.util.ApkContentAccessor
 import timber.log.Timber
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.koin.android.ext.android.inject
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -40,20 +42,41 @@ data class TransferProgress(
         get() = if (totalBytes > 0) ((bytesTransferred * 100) / totalBytes).toInt().coerceIn(0, 100) else 0
 }
 
+data class SharedInstalledApp(
+    val packageName: String,
+    val appName: String,
+    val sizeBytes: Long,
+    val hasSplits: Boolean,
+)
+
 object SyncManager {
     val state = MutableStateFlow(SyncState.STOPPED)
     val serverUrl = MutableStateFlow<String?>(null)
     val pinCode = MutableStateFlow<String?>("1234")
     val activeConnections = MutableStateFlow(0)
     val sharedFiles = MutableStateFlow<List<java.io.File>>(emptyList())
+    val sharedInstalledApps = MutableStateFlow<List<SharedInstalledApp>>(emptyList())
     val activeTransfers = MutableStateFlow<Map<String, TransferProgress>>(emptyMap())
     val fileReceived = kotlinx.coroutines.flow.MutableSharedFlow<java.io.File>(replay = 1, extraBufferCapacity = 8)
 
     private val connectionCounter = java.util.concurrent.atomic.AtomicInteger(0)
     private val transferIdCounter = java.util.concurrent.atomic.AtomicLong(0)
     private val estimators = java.util.concurrent.ConcurrentHashMap<String, app.pwhs.core.util.TransferEstimator>()
+    private val installedApps = java.util.concurrent.ConcurrentHashMap<String, SharedInstalledApp>()
 
     fun nextTransferId(): String = "transfer_${transferIdCounter.incrementAndGet()}"
+
+    @Synchronized
+    fun addInstalledApp(packageName: String, appName: String, sizeBytes: Long, hasSplits: Boolean) {
+        installedApps[packageName] = SharedInstalledApp(packageName, appName, sizeBytes, hasSplits)
+        sharedInstalledApps.value = installedApps.values.sortedBy { it.appName.lowercase() }
+    }
+
+    @Synchronized
+    fun removeInstalledApp(packageName: String) {
+        installedApps.remove(packageName)
+        sharedInstalledApps.value = installedApps.values.sortedBy { it.appName.lowercase() }
+    }
 
     fun emitFileReceived(file: java.io.File) {
         fileReceived.tryEmit(file)
@@ -99,6 +122,7 @@ object SyncManager {
 enum class SyncState { STOPPED, STARTING, RUNNING, ERROR }
 
 class SyncService : Service() {
+    private val contentAccessor: ApkContentAccessor by inject()
     private var server: ApkHttpServer? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var serverUrlCache: String? = null
@@ -130,7 +154,7 @@ class SyncService : Service() {
                 // If there's an existing server running, stop it
                 server?.stop()
 
-                server = ApkHttpServer(this@SyncService, port, requirePin, pin) { delta ->
+                server = ApkHttpServer(this@SyncService, port, requirePin, pin, contentAccessor) { delta ->
                     if (delta > 0) SyncManager.incrementConnections()
                     else SyncManager.decrementConnections()
                 }

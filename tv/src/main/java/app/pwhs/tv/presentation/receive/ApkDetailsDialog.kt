@@ -41,6 +41,7 @@ import app.pwhs.core.domain.scanner.impl.OfflineStaticScanner
 import app.pwhs.core.domain.scanner.impl.VirusDetecScanner
 import app.pwhs.core.domain.scanner.impl.VirusTotalScanner
 import app.pwhs.core.domain.scanner.toVtResult
+import app.pwhs.core.network.VirusTotalService
 import app.pwhs.core.receiver.ReceivedApk
 import app.pwhs.tv.BuildConfig
 import app.pwhs.tv.presentation.receive.components.ApkOverviewPane
@@ -117,7 +118,7 @@ fun ApkDetailsDialog(
         SecurityScannerOrchestrator(
             scanners = mapOf(
                 ScannerProviderId.VIRUSDETEC to VirusDetecScanner(),
-                ScannerProviderId.VIRUSTOTAL to VirusTotalScanner(),
+                ScannerProviderId.VIRUSTOTAL to VirusTotalScanner(VirusTotalService()),
                 ScannerProviderId.OFFLINE_STATIC to OfflineStaticScanner(),
             )
         )

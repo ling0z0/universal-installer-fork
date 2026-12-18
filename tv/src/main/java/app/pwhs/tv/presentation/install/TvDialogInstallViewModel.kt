@@ -24,6 +24,7 @@ import app.pwhs.core.domain.scanner.impl.VirusTotalScanner
 import app.pwhs.core.domain.scanner.toVtResult
 import app.pwhs.core.install.ApkInstaller
 import app.pwhs.core.install.RootInstaller
+import app.pwhs.core.network.VirusTotalService
 import app.pwhs.core.telemetry.AnalyticsHelper
 import app.pwhs.core.telemetry.TelemetryEvents
 import app.pwhs.core.util.RootShell
@@ -52,7 +53,7 @@ class TvDialogInstallViewModel(application: Application) : AndroidViewModel(appl
     private val scannerOrchestrator = SecurityScannerOrchestrator(
         scanners = mapOf(
             ScannerProviderId.VIRUSDETEC to VirusDetecScanner(),
-            ScannerProviderId.VIRUSTOTAL to VirusTotalScanner(),
+            ScannerProviderId.VIRUSTOTAL to VirusTotalScanner(VirusTotalService()),
             ScannerProviderId.OFFLINE_STATIC to OfflineStaticScanner(),
         )
     )

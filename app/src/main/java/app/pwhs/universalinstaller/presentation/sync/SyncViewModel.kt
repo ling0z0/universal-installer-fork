@@ -41,6 +41,7 @@ data class SyncUiState(
 
     // Tab 1: Share / Send files
     val sharedFiles: List<File> = emptyList(),
+    val sharedInstalledApps: List<SharedInstalledApp> = emptyList(),
 
     // Tab 2: Received packages
     val receivedFiles: List<File> = emptyList(),
@@ -63,13 +64,18 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
     private val _receivedFiles = MutableStateFlow<List<File>>(emptyList())
 
     private val serverSubState = combine(
-        SyncManager.state,
-        SyncManager.serverUrl,
-        SyncManager.pinCode,
-        SyncManager.activeConnections,
-        SyncManager.sharedFiles,
-    ) { state, serverUrl, pinCode, activeConns, sharedFiles ->
-        ServerCoreState(state, serverUrl, pinCode, activeConns, sharedFiles)
+        combine(
+            SyncManager.state,
+            SyncManager.serverUrl,
+            SyncManager.pinCode,
+            SyncManager.activeConnections,
+            SyncManager.sharedFiles,
+        ) { state, serverUrl, pinCode, activeConns, sharedFiles ->
+            ServerCoreState(state, serverUrl, pinCode, activeConns, sharedFiles, emptyList())
+        },
+        SyncManager.sharedInstalledApps,
+    ) { server, installedApps ->
+        server.copy(sharedInstalledApps = installedApps)
     }
 
     val uiState: StateFlow<SyncUiState> = combine(
@@ -90,6 +96,7 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
             pinCode = server.pinCode,
             activeConnections = server.activeConnections,
             sharedFiles = server.sharedFiles,
+            sharedInstalledApps = server.sharedInstalledApps,
             activeTransfers = transfers,
             syncOptions = syncOptions,
             receivedFiles = receivedFiles,
@@ -230,6 +237,10 @@ class SyncViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun deleteInstalledApp(packageName: String) {
+        SyncManager.removeInstalledApp(packageName)
+    }
+
     fun deleteReceivedFile(file: File) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -285,4 +296,5 @@ private data class ServerCoreState(
     val pinCode: String?,
     val activeConnections: Int,
     val sharedFiles: List<File>,
+    val sharedInstalledApps: List<SharedInstalledApp>,
 )

@@ -20,11 +20,13 @@ import app.pwhs.universalinstaller.util.extension.getDisplayName
 internal fun ManageSnackbars(
     batchExtractState: BatchExtractState,
     privilegedActionResult: PrivilegedActionResult?,
+    serverShareResult: ServerShareResult?,
     extractState: ExtractState,
     snackbarHostState: SnackbarHostState,
     onOpenBackups: () -> Unit,
     onDismissBatchExtractResult: () -> Unit,
     onDismissPrivilegedResult: () -> Unit,
+    onDismissServerShareResult: () -> Unit,
     onDismissExtractResult: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -50,6 +52,19 @@ internal fun ManageSnackbars(
         val result = privilegedActionResult ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message = result.message, withDismissAction = true)
         onDismissPrivilegedResult()
+    }
+
+    LaunchedEffect(serverShareResult) {
+        val result = serverShareResult ?: return@LaunchedEffect
+        val action = snackbarHostState.showSnackbar(
+            message = resource.getString(R.string.manage_action_added_to_server, result.appName),
+            actionLabel = resource.getString(R.string.manage_action_open_sync),
+            withDismissAction = true,
+        )
+        if (action == SnackbarResult.ActionPerformed) {
+            context.startActivity(Intent(context, SyncActivity::class.java))
+        }
+        onDismissServerShareResult()
     }
 
     LaunchedEffect(extractState) {

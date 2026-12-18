@@ -100,6 +100,8 @@ sealed interface PrivilegedActionResult {
     data class Failure(override val message: String) : PrivilegedActionResult
 }
 
+data class ServerShareResult(val appName: String)
+
 data class ManageUiState(
     val apps: List<InstalledApp> = emptyList(),
     val filteredApps: List<InstalledApp> = emptyList(),
@@ -120,4 +122,5 @@ data class ManageUiState(
     /** True when Root or Shizuku is currently ready to run shell commands. */
     val privilegedReady: Boolean = false,
     val privilegedActionResult: PrivilegedActionResult? = null,
+    val serverShareResult: ServerShareResult? = null,
 )

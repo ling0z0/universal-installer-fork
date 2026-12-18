@@ -2,6 +2,7 @@ package app.pwhs.universalinstaller.presentation.sync
 
 import android.content.Context
 import android.os.Environment
+import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.core.install.ZipPackageInspector
 import fi.iki.elonen.NanoHTTPD
 import java.io.ByteArrayOutputStream
@@ -17,6 +18,7 @@ class ApkHttpServer(
     port: Int,
     private val requirePin: Boolean,
     private val pinCode: String,
+    private val contentAccessor: ApkContentAccessor,
     private val onConnectionChange: (Int) -> Unit
 ) : NanoHTTPD(port) {
 
@@ -69,6 +71,10 @@ class ApkHttpServer(
         // 2. Handle File Upload
         if (session.method == Method.POST && (uri == "/upload" || uri.startsWith("/upload"))) {
             return handleUpload(session)
+        }
+
+        if (session.method == Method.GET && uri == "/installed") {
+            return serveInstalledApp(session)
         }
 
         // 3. Serve Files
@@ -124,6 +130,46 @@ class ApkHttpServer(
     }
 
     private val validExtensions = listOf("apk", "apks", "xapk", "apkm", "zip", "apk+")
+
+    private fun serveInstalledApp(session: IHTTPSession): Response {
+        val packageName = session.parameters["package"]?.firstOrNull()
+            ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Missing package")
+        val app = SyncManager.sharedInstalledApps.value.firstOrNull { it.packageName == packageName }
+            ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "App is no longer shared")
+        var connectionOpened = false
+        return try {
+            val payload = InstalledApkPayload.fromPackage(context, packageName, contentAccessor)
+            val input = payload.openStream()
+                ?: return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT, "Could not read installed APK")
+            onConnectionChange(1)
+            connectionOpened = true
+            val transferId = SyncManager.nextTransferId()
+            val trackingStream = TrackingInputStream(
+                stream = input,
+                transferId = transferId,
+                fileName = payload.fileName,
+                totalBytes = payload.contentLength,
+                onClose = {
+                    SyncManager.removeTransfer(transferId)
+                    onConnectionChange(-1)
+                },
+            )
+            val mime = if (payload.fileName.endsWith(".apks")) "application/vnd.apks"
+            else "application/vnd.android.package-archive"
+            newFixedLengthResponse(Response.Status.OK, mime, trackingStream, payload.contentLength).apply {
+                val safeName = payload.fileName.replace("\"", "\\\"")
+                val encodedName = URLEncoder.encode(payload.fileName, "UTF-8").replace("+", "%20")
+                addHeader("Content-Disposition", "attachment; filename=\"$safeName\"; filename*=UTF-8''$encodedName")
+            }
+        } catch (t: Throwable) {
+            if (connectionOpened) onConnectionChange(-1)
+            newFixedLengthResponse(
+                Response.Status.INTERNAL_ERROR,
+                MIME_PLAINTEXT,
+                "Could not stream ${app.appName}: ${t.message}",
+            )
+        }
+    }
 
     private fun handleUpload(session: IHTTPSession): Response {
         val contentLength = session.headers["content-length"]?.toLongOrNull() ?: 0L
@@ -315,10 +361,11 @@ class ApkHttpServer(
                     it.name.endsWith(".apk+", true))
         }?.sortedBy { it.name } ?: emptyList()
 
-        val listHtml = if (files.isEmpty()) {
+        val installedApps = SyncManager.sharedInstalledApps.value
+        val listHtml = if (files.isEmpty() && installedApps.isEmpty()) {
             """<div class="empty"><div class="empty-icon">📭</div><div class="empty-text">No packages found.<br>Add files via Universal Installer app.</div></div>"""
         } else {
-            files.joinToString("\n") { file ->
+            val fileItems = files.joinToString("\n") { file ->
                 val size = formatFileSize(file.length())
                 val encodedName = URLEncoder.encode(file.name, "UTF-8").replace("+", "%20")
                 """
@@ -334,11 +381,27 @@ class ApkHttpServer(
                 </a>
                 """.trimIndent()
             }
+            val installedItems = installedApps.joinToString("\n") { app ->
+                val encodedPackage = URLEncoder.encode(app.packageName, "UTF-8")
+                """
+                <a href="/installed?package=$encodedPackage" class="file-item">
+                    <div class="file-icon">📦</div>
+                    <div class="file-info">
+                        <div class="file-name">${escapeHtml(app.appName)}</div>
+                        <div class="file-size">${escapeHtml(app.packageName)} · ${formatFileSize(app.sizeBytes)} · ${if (app.hasSplits) "APKS" else "APK"}</div>
+                    </div>
+                    <div class="download-btn">
+                        <svg viewBox="0 0 24 24"><path d="M12 4v12m0 0l-4-4m4 4l4-4M5 18h14" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+                    </div>
+                </a>
+                """.trimIndent()
+            }
+            listOf(fileItems, installedItems).filter(String::isNotBlank).joinToString("\n")
         }
 
-        val totalBytes = files.sumOf { it.length() }
+        val totalBytes = files.sumOf { it.length() } + installedApps.sumOf { it.sizeBytes }
         val totalSize = formatFileSize(totalBytes)
-        val fileCount = files.size.toString()
+        val fileCount = (files.size + installedApps.size).toString()
 
         val templateHtml = try {
             context.assets.open("sync_index.html").bufferedReader().use { it.readText() }
@@ -366,6 +429,13 @@ class ApkHttpServer(
             else -> "$bytes B"
         }
     }
+
+    private fun escapeHtml(value: String): String = value
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&#39;")
 }
 
 /**

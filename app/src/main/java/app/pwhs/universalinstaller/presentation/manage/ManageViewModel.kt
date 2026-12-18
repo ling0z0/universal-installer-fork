@@ -13,7 +13,6 @@ import app.pwhs.universalinstaller.domain.model.InstalledApp
 import app.pwhs.universalinstaller.domain.provider.PrivilegedExecutor
 import app.pwhs.universalinstaller.domain.provider.PrivilegedProvider
 import android.content.Context
-import android.os.Environment
 import app.pwhs.core.domain.model.VtResult
 import app.pwhs.core.domain.model.VtStatus
 import app.pwhs.core.domain.scanner.SecurityScannerOrchestrator
@@ -26,6 +25,7 @@ import app.pwhs.universalinstaller.presentation.manage.util.ManageExtractHelper
 import app.pwhs.universalinstaller.presentation.manage.util.ManageFilterHelper
 import app.pwhs.universalinstaller.presentation.manage.util.ManagePrivilegedActionHelper
 import app.pwhs.universalinstaller.presentation.manage.util.ManageScanHelper
+import app.pwhs.universalinstaller.presentation.manage.util.ManageServerShareHelper
 import app.pwhs.universalinstaller.presentation.manage.util.ManageUninstallHelper
 import app.pwhs.universalinstaller.presentation.manage.util.ManageUsageStatsHelper
 import app.pwhs.core.telemetry.AnalyticsHelper
@@ -72,6 +72,7 @@ class ManageViewModel(
     private val _batchExtractState = MutableStateFlow<BatchExtractState>(BatchExtractState.Idle)
     private val _privilegedReady = MutableStateFlow(false)
     private val _privilegedActionResult = MutableStateFlow<PrivilegedActionResult?>(null)
+    private val _serverShareResult = MutableStateFlow<ServerShareResult?>(null)
     private val _securityScanTarget = MutableStateFlow<InstalledApp?>(null)
     private val _securityScanResult = MutableStateFlow<VtResult?>(null)
     private val _securityScanSha256 = MutableStateFlow("")
@@ -92,7 +93,7 @@ class ManageViewModel(
             _apps, _searchQuery, _isLoading, _appFilter, _selectedPackages,
             _sortBy, _sortDirection, _usageAccess, _systemAppPrompt, _extractState,
             _privilegedReady, _privilegedActionResult, _groupBy, _batchExtractState, _isRefreshing,
-            blacklist
+            blacklist, _serverShareResult,
         )
     ) { flows ->
         ManageFilterHelper.buildManageUiState(flows)
@@ -153,8 +154,11 @@ class ManageViewModel(
     }
 
     fun addToServer(packageName: String, appName: String) {
-        val serverDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "UniversalInstaller").apply { mkdirs() }
-        runExtraction(packageName, appName, ExtractMode.Server, outputDir = serverDir)
+        _serverShareResult.value = ManageServerShareHelper.register(packageName, appName, _apps.value)
+    }
+
+    fun dismissServerShareResult() {
+        _serverShareResult.value = null
     }
 
     private fun runExtraction(

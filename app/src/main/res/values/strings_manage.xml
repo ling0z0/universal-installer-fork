@@ -176,6 +176,8 @@
     <string name="manage_action_add_to_server_sub">Share on local Wi-Fi</string>
     <string name="manage_action_added_to_server">Added %s to Sync &amp; Share</string>
     <string name="manage_action_open_sync">Open Sync</string>
+    <string name="manage_action_send_to_tv">Send to TV</string>
+    <string name="manage_action_send_to_tv_subtitle">Send this installed app directly</string>
     <string name="backup_export_sheet_title">Export Backup</string>
     <string name="backup_export_sheet_subtitle">Select the items you want to include in the backup file.</string>
     <string name="backup_include_settings">App Settings &amp; Profiles</string>
