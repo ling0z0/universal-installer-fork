@@ -387,36 +387,40 @@ class ApkHttpServer(
         }
 
         val sharedApp = SyncManager.sharedApps.value.first { it.packageName == packageName }
+        var connectionOpened = false
         return try {
-            val download = InstalledAppWebStream.prepare(context, sharedApp, contentAccessor)
-                ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Installed APK is unavailable.")
+            val payload = InstalledApkPayload.fromPackage(context, packageName, contentAccessor)
             val transferId = SyncManager.nextTransferId()
             onConnectionChange(1)
+            connectionOpened = true
             val trackingStream = TrackingInputStream(
-                stream = download.stream,
+                stream = payload.openStream(),
                 transferId = transferId,
-                fileName = download.fileName,
-                totalBytes = download.totalBytes,
+                fileName = payload.fileName,
+                totalBytes = payload.contentLength,
                 onClose = {
                     SyncManager.removeTransfer(transferId)
                     onConnectionChange(-1)
                 },
             )
-            newChunkedResponse(
-                Response.Status.OK,
-                download.mimeType,
-                trackingStream,
-            ).apply {
-                val safeName = download.fileName.replace("\"", "\\\"")
-                val encodedName = URLEncoder.encode(download.fileName, "UTF-8").replace("+", "%20")
+            val mime = if (payload.fileName.endsWith(".apks")) "application/vnd.apks"
+            else "application/vnd.android.package-archive"
+            newFixedLengthResponse(Response.Status.OK, mime, trackingStream, payload.contentLength).apply {
+                val safeName = payload.fileName.replace("\"", "\\\"")
+                val encodedName = URLEncoder.encode(payload.fileName, "UTF-8").replace("+", "%20")
                 addHeader(
                     "Content-Disposition",
                     "attachment; filename=\"$safeName\"; filename*=UTF-8''$encodedName",
                 )
             }
         } catch (e: Exception) {
+            if (connectionOpened) onConnectionChange(-1)
             Timber.e(e, "Failed to stream installed app %s", packageName)
-            newFixedLengthResponse(Response.Status.INTERNAL_ERROR, MIME_PLAINTEXT, "Error reading installed app.")
+            newFixedLengthResponse(
+                Response.Status.INTERNAL_ERROR,
+                MIME_PLAINTEXT,
+                "Could not stream ${sharedApp.appName}: ${e.message}",
+            )
         }
     }
 
