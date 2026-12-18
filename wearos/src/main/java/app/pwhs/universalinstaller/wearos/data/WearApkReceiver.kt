@@ -50,30 +50,37 @@ object WearApkReceiver {
                 return@withContext
             }
 
-            val target = repository.createTempApkFile(fileName)
-            val written = runCatching {
+            val downloadUri = runCatching { repository.createIncomingDownload(fileName) }.getOrElse { e ->
+                Log.e(TAG, "Could not create Downloads entry for $fileName", e)
+                WearReceiveProgress.update(WearReceiveState.Failed(fileName))
+                return@withContext
+            }
+            val target = runCatching {
                 Tasks.await(channelClient.getInputStream(channel)).use { input ->
-                    target.outputStream().use { out -> copyReporting(input, out, fileName, expectedBytes) }
+                    repository.openIncomingDownload(downloadUri).use { out ->
+                        copyReporting(input, out, fileName, expectedBytes)
+                    }
                 }
-                target.length()
+                repository.publishIncomingDownload(downloadUri)
             }.getOrElse { e ->
                 Log.e(TAG, "Transfer failed: ${e.message}", e)
-                target.delete()
+                discardDownload(repository, downloadUri)
                 WearReceiveProgress.update(WearReceiveState.Failed(fileName))
                 return@withContext
             }
 
+            val written = target.length()
             if (written <= 0L || (expectedBytes > 0 && written != expectedBytes)) {
                 Log.e(TAG, "Truncated or empty transfer: got $written of $expectedBytes bytes")
-                target.delete()
+                discardDownload(repository, downloadUri)
                 WearReceiveProgress.update(WearReceiveState.Failed(fileName))
                 return@withContext
             }
 
-            val apkInfo = repository.addApk(target)
+            val apkInfo = repository.addApk(target, downloadUri)
             if (apkInfo == null) {
                 Log.e(TAG, "Could not parse package info from ${target.name}")
-                target.delete()
+                discardDownload(repository, downloadUri)
                 WearReceiveProgress.update(WearReceiveState.Failed(fileName))
                 return@withContext
             }
@@ -85,6 +92,11 @@ object WearApkReceiver {
             runCatching { Tasks.await(channelClient.close(channel)) }
             if (wakeLock.isHeld) wakeLock.release()
         }
+    }
+
+    private fun discardDownload(repository: WearApkRepository, uri: android.net.Uri) {
+        runCatching { repository.deleteIncomingDownload(uri) }
+            .onFailure { Log.e(TAG, "Could not remove incomplete package $uri", it) }
     }
 
     private fun copyReporting(

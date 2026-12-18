@@ -1,16 +1,19 @@
 package app.pwhs.core.receiver
 
 import android.content.Context
+import android.media.MediaScannerConnection
+import android.os.Environment
 import android.util.Log
 import fi.iki.elonen.NanoHTTPD
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.util.UUID
 
 /**
  * LAN receiver: a phone (scanning the TV's QR) opens the upload page or POSTs an APK here;
- * the file is staged in cache and emitted via [TvReceiverState] for the TV UI to install.
+ * the file is saved under Downloads and emitted via [TvReceiverState] for the TV UI to install.
  *
  * Streams uploads directly from the socket input stream with live progress updates.
  */
@@ -19,7 +22,12 @@ class ApkReceiverServer(
     port: Int,
 ) : NanoHTTPD(port) {
 
-    private val stageDir: File = File(context.cacheDir, "received").apply { mkdirs() }
+    private val downloadsDir: File = File(
+        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+        "UniversalInstaller/Received",
+    ).apply {
+        if (!exists() && !mkdirs()) error("Could not create Downloads directory")
+    }
 
     override fun serve(session: IHTTPSession): Response {
         return when {
@@ -124,7 +132,7 @@ class ApkReceiverServer(
 
         return try {
             val savedFile = if (!boundary.isNullOrBlank()) {
-                streamMultipartUpload(session.inputStream, boundary, contentLength, stageDir)
+                streamMultipartUpload(session.inputStream, boundary, contentLength, downloadsDir)
             } else {
                 val files = HashMap<String, String>()
                 session.parseBody(files)
@@ -132,11 +140,19 @@ class ApkReceiverServer(
                     ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "No file")
                 val original = session.parameters["apk"]?.firstOrNull()?.substringAfterLast('/')
                     ?.takeIf { it.isNotBlank() } ?: "received-${System.currentTimeMillis()}.apk"
-                val dest = File(stageDir, sanitize(original))
-                File(tempPath).copyTo(dest, overwrite = true)
-                dest
+                val dest = File(downloadsDir, sanitize(original))
+                val temp = File(downloadsDir, "${dest.name}.${UUID.randomUUID()}.tmp")
+                try {
+                    File(tempPath).copyTo(temp, overwrite = true)
+                    if (dest.exists() && !dest.delete()) error("Could not replace ${dest.name}")
+                    if (!temp.renameTo(dest)) error("Could not move ${temp.name} into Downloads")
+                    dest
+                } finally {
+                    temp.delete()
+                }
             }
 
+            MediaScannerConnection.scanFile(context, arrayOf(savedFile.absolutePath), null, null)
             // Show 100% briefly
             TvReceiverState.emitReceivingProgress(
                 ReceivingProgress(bytesReceived = savedFile.length(), totalBytes = savedFile.length())
@@ -273,7 +289,7 @@ class ApkReceiverServer(
         }
 
         val destFile = File(destDir, fileName)
-        val tempFile = File(destDir, "$fileName.tmp")
+        val tempFile = File(destDir, "$fileName.${UUID.randomUUID()}.tmp")
 
         val boundaryMarker = ("\r\n--$boundary").toByteArray(Charsets.US_ASCII)
         val markerLen = boundaryMarker.size
@@ -284,85 +300,89 @@ class ApkReceiverServer(
         var remainingBodyBytes = if (contentLength > 0) (contentLength - headerCount) else Long.MAX_VALUE
         val estimator = app.pwhs.core.util.TransferEstimator()
 
-        FileOutputStream(tempFile).use { fos ->
-            val buf = ByteArray(64 * 1024)
-            val tail = ByteArray(markerLen + 8)
-            var tailLen = 0
+        try {
+            FileOutputStream(tempFile).use { fos ->
+                val buf = ByteArray(64 * 1024)
+                val tail = ByteArray(markerLen + 8)
+                var tailLen = 0
 
-            while (remainingBodyBytes > 0) {
-                val toRead = minOf(buf.size.toLong(), remainingBodyBytes).toInt()
-                val read = input.read(buf, 0, toRead)
-                if (read == -1) break
-                remainingBodyBytes -= read
+                while (remainingBodyBytes > 0) {
+                    val toRead = minOf(buf.size.toLong(), remainingBodyBytes).toInt()
+                    val read = input.read(buf, 0, toRead)
+                    if (read == -1) break
+                    remainingBodyBytes -= read
+
+                    if (tailLen > 0) {
+                        val combined = ByteArray(tailLen + read)
+                        System.arraycopy(tail, 0, combined, 0, tailLen)
+                        System.arraycopy(buf, 0, combined, tailLen, read)
+
+                        val toWrite = (combined.size - tail.size).coerceAtLeast(0)
+                        if (toWrite > 0) {
+                            fos.write(combined, 0, toWrite)
+                            totalWritten += toWrite
+                        }
+                        tailLen = combined.size - toWrite
+                        System.arraycopy(combined, toWrite, tail, 0, tailLen)
+                    } else {
+                        if (read > tail.size) {
+                            val toWrite = read - tail.size
+                            fos.write(buf, 0, toWrite)
+                            totalWritten += toWrite
+                            tailLen = tail.size
+                            System.arraycopy(buf, toWrite, tail, 0, tailLen)
+                        } else {
+                            System.arraycopy(buf, 0, tail, 0, read)
+                            tailLen = read
+                        }
+                    }
+
+                    val now = System.currentTimeMillis()
+                    if (now - lastProgressMs >= 50L || totalWritten >= totalExpected) {
+                        lastProgressMs = now
+                        val written = totalWritten.coerceAtMost(totalExpected)
+                        val estimate = estimator.update(written, totalExpected)
+                        TvReceiverState.emitReceivingProgress(
+                            ReceivingProgress(
+                                bytesReceived = written,
+                                totalBytes = totalExpected,
+                                speedBytesPerSec = estimate.speedBytesPerSec,
+                                etaSeconds = estimate.etaSeconds,
+                            )
+                        )
+                    }
+                }
 
                 if (tailLen > 0) {
-                    val combined = ByteArray(tailLen + read)
-                    System.arraycopy(tail, 0, combined, 0, tailLen)
-                    System.arraycopy(buf, 0, combined, tailLen, read)
-
-                    val toWrite = (combined.size - tail.size).coerceAtLeast(0)
-                    if (toWrite > 0) {
-                        fos.write(combined, 0, toWrite)
-                        totalWritten += toWrite
-                    }
-                    tailLen = combined.size - toWrite
-                    System.arraycopy(combined, toWrite, tail, 0, tailLen)
-                } else {
-                    if (read > tail.size) {
-                        val toWrite = read - tail.size
-                        fos.write(buf, 0, toWrite)
-                        totalWritten += toWrite
-                        tailLen = tail.size
-                        System.arraycopy(buf, toWrite, tail, 0, tailLen)
-                    } else {
-                        System.arraycopy(buf, 0, tail, 0, read)
-                        tailLen = read
-                    }
-                }
-
-                val now = System.currentTimeMillis()
-                if (now - lastProgressMs >= 50L || totalWritten >= totalExpected) {
-                    lastProgressMs = now
-                    val written = totalWritten.coerceAtMost(totalExpected)
-                    val estimate = estimator.update(written, totalExpected)
-                    TvReceiverState.emitReceivingProgress(
-                        ReceivingProgress(
-                            bytesReceived = written,
-                            totalBytes = totalExpected,
-                            speedBytesPerSec = estimate.speedBytesPerSec,
-                            etaSeconds = estimate.etaSeconds,
-                        )
-                    )
-                }
-            }
-
-            if (tailLen > 0) {
-                var boundaryIdx = -1
-                for (i in 0..(tailLen - markerLen)) {
-                    var match = true
-                    for (j in 0 until markerLen) {
-                        if (tail[i + j] != boundaryMarker[j]) {
-                            match = false
+                    var boundaryIdx = -1
+                    for (i in 0..(tailLen - markerLen)) {
+                        var match = true
+                        for (j in 0 until markerLen) {
+                            if (tail[i + j] != boundaryMarker[j]) {
+                                match = false
+                                break
+                            }
+                        }
+                        if (match) {
+                            boundaryIdx = i
                             break
                         }
                     }
-                    if (match) {
-                        boundaryIdx = i
-                        break
+                    val finalBytesToWrite = if (boundaryIdx >= 0) boundaryIdx else tailLen
+                    if (finalBytesToWrite > 0) {
+                        fos.write(tail, 0, finalBytesToWrite)
+                        totalWritten += finalBytesToWrite
                     }
                 }
-                val finalBytesToWrite = if (boundaryIdx >= 0) boundaryIdx else tailLen
-                if (finalBytesToWrite > 0) {
-                    fos.write(tail, 0, finalBytesToWrite)
-                    totalWritten += finalBytesToWrite
-                }
+                fos.flush()
             }
-            fos.flush()
-        }
 
-        if (destFile.exists()) destFile.delete()
-        tempFile.renameTo(destFile)
-        return destFile
+            if (destFile.exists() && !destFile.delete()) error("Could not replace ${destFile.name}")
+            if (!tempFile.renameTo(destFile)) error("Could not move ${tempFile.name} into Downloads")
+            return destFile
+        } finally {
+            tempFile.delete()
+        }
     }
 
     private fun sanitize(name: String): String =
