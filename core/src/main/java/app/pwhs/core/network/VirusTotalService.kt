@@ -192,7 +192,7 @@ open class VirusTotalService(
                     provider = {
                         val input = open()
                             ?: throw IllegalStateException("open() returned null — cannot upload stream")
-                        input.toByteReadChannel()
+                        ExactLengthInputStream(input, length).toByteReadChannel()
                     },
                     dispose = {},
                     partHeaders = Headers.build {
