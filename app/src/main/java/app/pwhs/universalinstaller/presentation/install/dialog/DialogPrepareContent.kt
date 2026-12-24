@@ -72,6 +72,7 @@ fun DialogPrepareContent(
     installedVersionName: String? = null,
     installedVersionCode: Long? = null,
     onInstall: () -> Unit,
+    onSkipScanAndInstall: () -> Unit = onInstall,
     onMenu: () -> Unit,
     onOpenSecurity: () -> Unit = onMenu,
     onCancel: () -> Unit,
@@ -456,6 +457,11 @@ fun DialogPrepareContent(
                 showScanProgressSheet = false
                 scanSheetPendingInstall = false
                 onInstall()
+            },
+            onSkipScanAndInstall = {
+                showScanProgressSheet = false
+                scanSheetPendingInstall = false
+                onSkipScanAndInstall()
             },
             onRetryScan = onCheckVirusTotal,
         )

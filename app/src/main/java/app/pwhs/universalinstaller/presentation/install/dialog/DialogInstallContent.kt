@@ -371,6 +371,10 @@ fun DialogInstallContent(
                             keepApk = keepApk,
                             onKeepApkChanged = onKeepApkChanged,
                             onInstall = handleInstallTap,
+                            onSkipScanAndInstall = {
+                                viewModel.skipSecurityChecksForCurrentInstall()
+                                handleInstallTap()
+                            },
                             onCancel = onCancelAndFinish,
                             onMenu = viewModel::dialogShowMenu,
                             onUnblock = viewModel::unblockPackage,
