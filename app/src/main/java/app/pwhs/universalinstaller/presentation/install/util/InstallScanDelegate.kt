@@ -22,6 +22,7 @@ import app.pwhs.universalinstaller.telemetry.Telemetry
 import app.pwhs.universalinstaller.telemetry.TelemetryEvents
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ru.solrudev.ackpine.splits.SplitPackage
 import java.io.File
 import java.util.UUID
@@ -283,32 +285,45 @@ class InstallScanDelegate(
     }
 
     fun pickFromScan(context: Context, found: FoundPackageFile) {
-        val uri = InstallScanHelper.resolveInstallUri(context, found)
-        if (uri == null) {
-            notifyRestrictedNeedsRoot(context)
-            return
+        scope.launch {
+            val uri = withContext(Dispatchers.IO) {
+                InstallScanHelper.resolveInstallUri(context, found)
+            }
+            if (uri == null) {
+                notifyRestrictedNeedsRoot(context)
+                return@launch
+            }
+            openParsedPackage(context, found, uri)
         }
-        openParsedPackage(context, found, uri)
     }
 
     fun pickManyFromScan(context: Context, found: List<FoundPackageFile>) {
-        val usable = found.mapNotNull { entry ->
-            InstallScanHelper.resolveInstallUri(context, entry)?.let { entry to it }
-        }
-        if (usable.size != found.size) notifyRestrictedNeedsRoot(context)
-        when {
-            usable.size >= 2 -> onBatchSelected(context, usable.map { it.second })
-            usable.size == 1 -> openParsedPackage(
-                context,
-                usable.first().first,
-                usable.first().second,
-            )
+        scope.launch {
+            val usable = withContext(Dispatchers.IO) {
+                found.mapNotNull { entry ->
+                    InstallScanHelper.resolveInstallUri(context, entry)?.let { entry to it }
+                }
+            }
+            if (usable.size != found.size) notifyRestrictedNeedsRoot(context)
+            when {
+                usable.size >= 2 -> onBatchSelected(context, usable.map { it.second })
+                usable.size == 1 -> openParsedPackage(
+                    context,
+                    usable.first().first,
+                    usable.first().second,
+                )
+            }
         }
     }
 
     private fun openParsedPackage(context: Context, found: FoundPackageFile, uri: Uri) {
-        val splitProvider = InstallApkSplitsHelper.buildSplitProvider(context, uri, found.extension)
-        onApkParsed(context, uri, splitProvider, found.name, found.isAndroidAutoSupported)
+        scope.launch {
+            val prepared = withContext(Dispatchers.IO) {
+                val splitProvider = InstallApkSplitsHelper.buildSplitProvider(context, uri, found.extension)
+                uri to splitProvider
+            }
+            onApkParsed(context, prepared.first, prepared.second, found.name, found.isAndroidAutoSupported)
+        }
     }
 
     private fun notifyRestrictedNeedsRoot(context: Context) {

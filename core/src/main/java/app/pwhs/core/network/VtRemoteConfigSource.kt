@@ -17,8 +17,6 @@ interface VtRemoteConfigSource {
     fun getDailyLimit(): Int
     fun isNewUserProTrialEnabled(): Boolean = true
     fun getNewUserProTrialDays(): Int = 3
-    fun isMilestoneProTrialEnabled(): Boolean = true
-    fun getMilestoneProTrialHours(): Int = 24
     fun getReviewMinAgeDays(): Int = 0
     fun getReviewMinInstallsApk(): Int = 2
     fun getReviewMinInstallsComplex(): Int = 1
@@ -27,6 +25,10 @@ interface VtRemoteConfigSource {
     fun isReviewCustomUiEnabled(): Boolean = true
     fun isReviewDialogTriggerEnabled(): Boolean = true
     fun isOnboardingPaywallEnabled(): Boolean = false
+    fun isInAppUpdateEnabled(): Boolean = false
+    fun getInAppUpdateMode(): String = "flexible"
+    fun getInAppUpdateMinStalenessDaysImmediate(): Int = 14
+    fun getInAppUpdateCooldownDays(): Int = 3
 }
 
 object NoOpVtRemoteConfigSource : VtRemoteConfigSource {
@@ -34,8 +36,6 @@ object NoOpVtRemoteConfigSource : VtRemoteConfigSource {
     override fun getDailyLimit(): Int = 0
     override fun isNewUserProTrialEnabled(): Boolean = false
     override fun getNewUserProTrialDays(): Int = 0
-    override fun isMilestoneProTrialEnabled(): Boolean = false
-    override fun getMilestoneProTrialHours(): Int = 0
     override fun getReviewMinAgeDays(): Int = 0
     override fun getReviewMinInstallsApk(): Int = 2
     override fun getReviewMinInstallsComplex(): Int = 1
@@ -44,4 +44,8 @@ object NoOpVtRemoteConfigSource : VtRemoteConfigSource {
     override fun isReviewCustomUiEnabled(): Boolean = false
     override fun isReviewDialogTriggerEnabled(): Boolean = false
     override fun isOnboardingPaywallEnabled(): Boolean = false
+    override fun isInAppUpdateEnabled(): Boolean = false
+    override fun getInAppUpdateMode(): String = "flexible"
+    override fun getInAppUpdateMinStalenessDaysImmediate(): Int = 14
+    override fun getInAppUpdateCooldownDays(): Int = 3
 }

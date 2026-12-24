@@ -19,8 +19,6 @@ object VirusTotalKeyManager {
     const val RC_KEY_APPSHIELD_DAILY_LIMIT = "appshield_daily_free_limit"
     const val RC_KEY_NEW_USER_PRO_TRIAL_ENABLED = "new_user_pro_trial_enabled"
     const val RC_KEY_NEW_USER_PRO_TRIAL_DAYS = "new_user_pro_trial_days"
-    const val RC_KEY_MILESTONE_PRO_TRIAL_ENABLED = "milestone_pro_trial_enabled"
-    const val RC_KEY_MILESTONE_PRO_TRIAL_HOURS = "milestone_pro_trial_hours"
     const val RC_KEY_REVIEW_MIN_AGE_DAYS = "review_min_age_days"
     const val RC_KEY_REVIEW_MIN_INSTALLS_APK = "review_min_installs_apk"
     const val RC_KEY_REVIEW_MIN_INSTALLS_COMPLEX = "review_min_installs_complex"
@@ -29,13 +27,15 @@ object VirusTotalKeyManager {
     const val RC_KEY_REVIEW_CUSTOM_UI_ENABLED = "review_custom_ui_enabled"
     const val RC_KEY_REVIEW_DIALOG_TRIGGER_ENABLED = "review_dialog_trigger_enabled"
     const val RC_KEY_ONBOARDING_PAYWALL_ENABLED = "onboarding_paywall_enabled"
+    const val RC_KEY_IN_APP_UPDATE_ENABLED = "in_app_update_enabled"
+    const val RC_KEY_IN_APP_UPDATE_MODE = "in_app_update_mode"
+    const val RC_KEY_IN_APP_UPDATE_MIN_STALENESS_DAYS_IMMEDIATE = "in_app_update_min_staleness_days_immediate"
+    const val RC_KEY_IN_APP_UPDATE_COOLDOWN_DAYS = "in_app_update_cooldown_days"
     const val DEFAULT_APPSHIELD_DAILY_LIMIT = 3
     const val DEFAULT_TRIAL_DAILY_LIMIT = DEFAULT_APPSHIELD_DAILY_LIMIT
     
     fun isNewUserProTrialEnabled(): Boolean = remoteSource.isNewUserProTrialEnabled()
     fun getNewUserProTrialDays(): Int = remoteSource.getNewUserProTrialDays()
-    fun isMilestoneProTrialEnabled(): Boolean = remoteSource.isMilestoneProTrialEnabled()
-    fun getMilestoneProTrialHours(): Int = remoteSource.getMilestoneProTrialHours()
     fun getAppShieldDailyLimit(): Int = remoteSource.getDailyLimit().takeIf { it > 0 } ?: DEFAULT_APPSHIELD_DAILY_LIMIT
     fun getReviewMinAgeDays(): Int = remoteSource.getReviewMinAgeDays()
     fun getReviewMinInstallsApk(): Int = remoteSource.getReviewMinInstallsApk()
@@ -45,6 +45,10 @@ object VirusTotalKeyManager {
     fun isReviewCustomUiEnabled(): Boolean = remoteSource.isReviewCustomUiEnabled()
     fun isReviewDialogTriggerEnabled(): Boolean = remoteSource.isReviewDialogTriggerEnabled()
     fun isOnboardingPaywallEnabled(): Boolean = remoteSource.isOnboardingPaywallEnabled()
+    fun isInAppUpdateEnabled(): Boolean = remoteSource.isInAppUpdateEnabled()
+    fun getInAppUpdateMode(): String = remoteSource.getInAppUpdateMode()
+    fun getInAppUpdateMinStalenessDaysImmediate(): Int = remoteSource.getInAppUpdateMinStalenessDaysImmediate()
+    fun getInAppUpdateCooldownDays(): Int = remoteSource.getInAppUpdateCooldownDays()
     suspend fun ensureRemoteConfigFetched() = remoteSource.ensureFetched()
     
     private val VT_KEY_REGEX = Regex("""\b[0-9a-fA-F]{64}\b""")

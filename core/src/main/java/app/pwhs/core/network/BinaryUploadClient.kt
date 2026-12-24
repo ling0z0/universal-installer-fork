@@ -35,6 +35,7 @@ internal object BinaryUploadClient {
         uploadUrl: String,
         file: File,
         contentType: String = DEFAULT_CONTENT_TYPE,
+        headers: Map<String, String> = emptyMap(),
         onProgress: (Int) -> Unit = {},
     ): Result<Unit> {
         val totalLength = file.length()
@@ -45,6 +46,7 @@ internal object BinaryUploadClient {
             offset = 0L,
             length = totalLength,
             contentType = contentType,
+            headers = headers,
             onBytesTransferred = { uploaded ->
                 if (totalLength > 0L) {
                     val pct = ((uploaded * 100L) / totalLength).toInt().coerceIn(0, 100)
@@ -66,6 +68,7 @@ internal object BinaryUploadClient {
         offset: Long,
         length: Long,
         contentType: String = DEFAULT_CONTENT_TYPE,
+        headers: Map<String, String> = emptyMap(),
         onBytesTransferred: (Long) -> Unit = {},
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
@@ -101,7 +104,13 @@ internal object BinaryUploadClient {
                     }
                 }
             }
-            val request = Request.Builder().url(uploadUrl).put(body).build()
+            val request = Request.Builder()
+                .url(uploadUrl)
+                .apply {
+                    headers.forEach { (key, value) -> header(key, value) }
+                }
+                .put(body)
+                .build()
             val call = client.newCall(request)
             val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
                 if (cause != null) {

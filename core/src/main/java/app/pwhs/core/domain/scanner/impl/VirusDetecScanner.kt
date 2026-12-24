@@ -122,6 +122,7 @@ class VirusDetecScanner(
         runCatching {
             val req = LookupRequest(
                 sha256 = sha256,
+                md5 = metadata.md5,
                 packageName = metadata.packageName,
                 appName = metadata.appName,
                 versionName = metadata.versionName,
@@ -175,6 +176,7 @@ class VirusDetecScanner(
         val effectiveUri: Uri
         val effectiveFileSize: Long
         var sha256: String
+        var md5: String
 
         if (rawFileSize > capabilities.maxFileSizeBytes) {
             if (fileName.isBundleFileName()) {
@@ -184,6 +186,7 @@ class VirusDetecScanner(
                     effectiveUri = Uri.fromFile(extractedBaseApk)
                     effectiveFileSize = extractedBaseApk.length()
                     sha256 = ""
+                    md5 = ""
                 } else {
                     runCatching { extractedBaseApk?.delete() }
                     send(ScanStep.Failed(ScanError.FileTooLarge(providerId, rawFileSize, capabilities.maxFileSizeBytes)))
@@ -197,24 +200,41 @@ class VirusDetecScanner(
             effectiveUri = uri
             effectiveFileSize = rawFileSize
             sha256 = metadata.sha256
+            md5 = metadata.md5
         }
 
         // 2. Hash —— 只走 accessor，它内部已覆盖 resolver / FileInputStream / root 全链路
         if (sha256.isBlank()) {
             send(ScanStep.Hashing(0))
-            val computed = contentAccessor?.sha256(context, effectiveUri)?.sha256
-            if (computed.isNullOrBlank()) {
+            val computed = runCatching {
+                val input = contentAccessor?.openStream(context, effectiveUri)
+                    ?: context.contentResolver.openInputStream(effectiveUri)
+                input?.use { service.computeHashes(it) }
+            }.getOrNull()
+
+            if (computed == null || computed.sha256.isBlank()) {
                 runCatching { extractedBaseApk?.delete() }
                 send(ScanStep.Failed(ScanError.Generic(providerId, "Could not compute SHA-256 for $fileName")))
                 return@channelFlow
             }
-            sha256 = computed
+            sha256 = computed.sha256
+            md5 = computed.md5
             send(ScanStep.Hashing(100))
+        } else if (md5.isBlank()) {
+            md5 = runCatching {
+                val input = contentAccessor?.openStream(context, effectiveUri)
+                    ?: context.contentResolver.openInputStream(effectiveUri)
+                input?.use { service.computeHashes(it).md5 }
+            }.getOrNull().orEmpty()
         }
 
         // 3. Cache lookup
         send(ScanStep.LookupCache(sha256))
-        val lookupResult = lookupHash(context, sha256, metadata.copy(sha256 = sha256, fileSizeBytes = effectiveFileSize))
+        val lookupResult = lookupHash(
+            context,
+            sha256,
+            metadata.copy(sha256 = sha256, md5 = md5, fileSizeBytes = effectiveFileSize),
+        )
         if (lookupResult.isSuccess) {
             val cached = lookupResult.getOrNull()
             if (cached != null && !cached.isPrecheckOnly && !options.forceRecheck) {
@@ -390,26 +410,19 @@ class VirusDetecScanner(
 
             recordBuiltInQuotaUsed(context, sha256)
 
-            service.watchScanStream(ticket.jobId, options.preferredLanguage).collect { update ->
-                when (update.status) {
-                    "COMPLETED" -> {
-                        val finalResult = update.report?.toSecurityScanResult(providerId) ?: SecurityScanResult(
-                            providerId = ScannerProviderId.VIRUSDETEC,
-                            sha256 = sha256,
-                            verdict = app.pwhs.core.domain.scanner.ScannerVerdict.SAFE,
-                        )
-                        send(ScanStep.Completed(finalResult))
-                    }
-                    "FAILED" -> {
-                        val err = mapErrorCodeToScanError(update.errorCode, update.message)
-                        syncQuotaExhaustedIfRateLimited(context, err)
-                        send(ScanStep.Failed(err))
-                    }
-                    else -> {
-                        send(ScanStep.Analyzing(progressPercent = update.progressPercent, stageDescription = update.message))
-                    }
-                }
-            }
+            VirusDetecSseWatcher.awaitTerminalResult(
+                service = service,
+                providerId = providerId,
+                jobId = ticket.jobId,
+                sha256 = sha256,
+                md5 = md5,
+                metadata = metadata,
+                language = options.preferredLanguage,
+                timeoutMillis = options.timeoutMillis,
+                mapFailure = { code, msg -> mapErrorCodeToScanError(code, msg) },
+                onRateLimited = { err -> syncQuotaExhaustedIfRateLimited(context, err) },
+                emitStep = { step -> send(step) },
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

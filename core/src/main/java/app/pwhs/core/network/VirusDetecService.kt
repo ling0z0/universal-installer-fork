@@ -2,6 +2,7 @@ package app.pwhs.core.network
 
 import app.pwhs.core.domain.model.FalsePositiveRequest
 import app.pwhs.core.domain.model.FalsePositiveResponse
+import app.pwhs.core.domain.model.FalsePositiveSampleUpload
 import app.pwhs.core.domain.model.LookupRequest
 import app.pwhs.core.domain.model.LookupResponse
 import app.pwhs.core.domain.model.ProStatusResponse
@@ -11,9 +12,12 @@ import app.pwhs.core.domain.model.UploadTicketResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
@@ -70,7 +74,26 @@ open class VirusDetecService(
         syncTokenProvider = { syncTokenProvider?.invoke() },
         appFlavorProvider = { appFlavorProvider?.invoke() },
     )
-    
+    data class ApkHashes(
+        val sha256: String,
+        val md5: String,
+    )
+
+    suspend fun computeHashes(input: InputStream): ApkHashes = withContext(Dispatchers.IO) {
+        val shaDigest = MessageDigest.getInstance("SHA-256")
+        val md5Digest = MessageDigest.getInstance("MD5")
+        val buffer = ByteArray(8192)
+        var read: Int
+        while (input.read(buffer).also { read = it } != -1) {
+            shaDigest.update(buffer, 0, read)
+            md5Digest.update(buffer, 0, read)
+        }
+        ApkHashes(
+            sha256 = shaDigest.digest().joinToString("") { "%02x".format(it) },
+            md5 = md5Digest.digest().joinToString("") { "%02x".format(it) },
+        )
+    }
+
     suspend fun computeSha256(input: InputStream): String = withContext(Dispatchers.IO) {
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(8192)
@@ -104,27 +127,32 @@ open class VirusDetecService(
             )
         }
     }
-    
+    internal fun buildLookupPayload(request: LookupRequest): JSONObject = JSONObject().apply {
+        put("sha256", request.sha256)
+        val normalizedMd5 = request.md5.trim().lowercase()
+        if (normalizedMd5.length == 32 && normalizedMd5.all { it in '0'..'9' || it in 'a'..'f' }) {
+            put("md5", normalizedMd5)
+        }
+        if (request.packageName.isNotBlank()) put("package_name", request.packageName)
+        if (request.appName.isNotBlank()) put("app_name", request.appName)
+        if (request.versionName.isNotBlank()) put("version_name", request.versionName)
+        if (request.versionCode > 0) put("version_code", request.versionCode)
+        if (request.minSdk > 0) put("min_sdk", request.minSdk)
+        if (request.targetSdk > 0) put("target_sdk", request.targetSdk)
+        if (request.certSha256.isNotBlank()) put("cert_sha256", request.certSha256)
+        if (request.permissions.isNotEmpty()) put("permissions", JSONArray(request.permissions))
+        if (request.services.isNotEmpty()) put("services", JSONArray(request.services))
+        if (request.receivers.isNotEmpty()) put("receivers", JSONArray(request.receivers))
+        if (request.installerPackage.isNotBlank()) put("installer_package", request.installerPackage)
+    }
+
     open suspend fun lookup(
         request: LookupRequest,
         language: String = Locale.getDefault().language.ifBlank { "vi" },
     ): Result<LookupResponse> = withContext(Dispatchers.IO) {
         runCatching {
-            val payload = JSONObject().apply {
-                put("sha256", request.sha256)
-                if (request.packageName.isNotBlank()) put("package_name", request.packageName)
-                if (request.appName.isNotBlank()) put("app_name", request.appName)
-                if (request.versionName.isNotBlank()) put("version_name", request.versionName)
-                if (request.versionCode > 0) put("version_code", request.versionCode)
-                if (request.minSdk > 0) put("min_sdk", request.minSdk)
-                if (request.targetSdk > 0) put("target_sdk", request.targetSdk)
-                if (request.certSha256.isNotBlank()) put("cert_sha256", request.certSha256)
-                if (request.permissions.isNotEmpty()) put("permissions", JSONArray(request.permissions))
-                if (request.services.isNotEmpty()) put("services", JSONArray(request.services))
-                if (request.receivers.isNotEmpty()) put("receivers", JSONArray(request.receivers))
-                if (request.installerPackage.isNotBlank()) put("installer_package", request.installerPackage)
-            }
-            
+            val payload = buildLookupPayload(request)
+
             val response = httpHelper.executeWithFallback { url ->
                 client.post("$url/api/v1/scan/lookup") {
                     httpHelper.attachCommonHeaders(this, language)
@@ -246,18 +274,27 @@ open class VirusDetecService(
         language: String = Locale.getDefault().language.ifBlank { "vi" },
     ): Flow<ScanStepUpdate> = flow {
         val streamUrl = "$baseUrl/api/v1/scan/jobs/$jobId/stream?lang=$language"
-        val response: HttpResponse = client.get(streamUrl) {
+        client.prepareGet(streamUrl) {
             httpHelper.attachCommonHeaders(this, language, includeJsonContentType = false)
-        }
-        
-        val channel = response.bodyAsChannel()
-        while (!channel.isClosedForRead) {
-            val line = channel.readUTF8Line() ?: break
-            val update = parseSseLine(line)
-            if (update != null) {
-                emit(update)
-                if (update.status == "COMPLETED" || update.status == "FAILED") {
-                    return@flow
+            header("Accept", "text/event-stream")
+            header("Cache-Control", "no-cache")
+            timeout {
+                requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                socketTimeoutMillis = 120_000L
+            }
+        }.execute { response ->
+            if (!response.status.isSuccess()) {
+                httpHelper.handleApiError(response)
+            }
+            val channel = response.bodyAsChannel()
+            while (!channel.isClosedForRead) {
+                val line = channel.readUTF8Line() ?: break
+                val update = parseSseLine(line)
+                if (update != null) {
+                    emit(update)
+                    if (update.status == "COMPLETED" || update.status == "FAILED") {
+                        break
+                    }
                 }
             }
         }
@@ -268,18 +305,8 @@ open class VirusDetecService(
         language: String = Locale.getDefault().language.ifBlank { "vi" },
     ): Result<FalsePositiveResponse> = withContext(Dispatchers.IO) {
         runCatching {
-            val payload = JSONObject().apply {
-                put("sha256", request.sha256)
-                if (request.packageName.isNotBlank()) put("package_name", request.packageName)
-                if (request.appName.isNotBlank()) put("app_name", request.appName)
-                put("reason", request.reason)
-                if (request.contactEmail.isNotBlank()) put("contact_email", request.contactEmail)
-                if (request.category.isNotBlank()) put("category", request.category)
-                if (request.sourceUrl.isNotBlank()) put("source_url", request.sourceUrl)
-                if (request.installSource.isNotBlank()) put("install_source", request.installSource)
-                if (request.certSha256.isNotBlank()) put("cert_sha256", request.certSha256)
-            }
-            
+            val payload = buildFalsePositivePayload(request)
+
             val response = httpHelper.executeWithFallback { url ->
                 client.post("$url/api/v1/reports/false-positive") {
                     httpHelper.attachCommonHeaders(this, language)
@@ -290,17 +317,27 @@ open class VirusDetecService(
             if (!response.status.isSuccess()) {
                 httpHelper.handleApiError(response)
             }
-            
-            val json = JSONObject(response.bodyAsText())
-            FalsePositiveResponse(
-                status = json.optSafeString("status"),
-                message = json.optSafeString("message"),
-                reportId = json.optSafeString("report_id"),
-                sha256 = json.optSafeString("sha256"),
-            )
+            parseFalsePositiveResponse(JSONObject(response.bodyAsText()))
         }
     }
-    
+
+    open suspend fun uploadFalsePositiveSample(
+        sampleUpload: FalsePositiveSampleUpload,
+        reportId: String,
+        file: File,
+        language: String = Locale.getDefault().language.ifBlank { "vi" },
+        onProgress: (Int) -> Unit = {},
+        onConfirming: () -> Unit = {},
+    ): Result<Unit> = uploadFalsePositiveSampleWithHelper(
+        httpHelper = httpHelper,
+        sampleUpload = sampleUpload,
+        reportId = reportId,
+        file = file,
+        language = language,
+        onProgress = onProgress,
+        onConfirming = onConfirming,
+    )
+
     open suspend fun getTrialStatus(
         language: String = Locale.getDefault().language.ifBlank { "vi" },
     ): Result<TrialStatusResponse> = withContext(Dispatchers.IO) {

@@ -10,6 +10,7 @@ import app.pwhs.universalinstaller.data.remote.VirusTotalNotifier
 import app.pwhs.universalinstaller.domain.model.ApkInfo
 import app.pwhs.universalinstaller.domain.model.InstallerProfile
 import app.pwhs.universalinstaller.domain.model.SplitType
+import app.pwhs.core.domain.model.VtScanPhase
 import app.pwhs.universalinstaller.domain.model.VtResult
 import app.pwhs.universalinstaller.domain.model.VtStatus
 import app.pwhs.universalinstaller.domain.scanner.DexTrackerScanner
@@ -19,6 +20,7 @@ import app.pwhs.universalinstaller.telemetry.TelemetryEvents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -169,14 +171,26 @@ class InstallParseDelegate(
                 )
                 pendingApkUris = result.splitUris
                 obbDelegate.setPendingEntries(result.obbEntries)
-                _pendingApkInfo.value = result.info
+                // Seed initial scanning placeholders before emitting pendingApkInfo so the
+                // ModalBottomSheet renders at its final height on frame 0 without mid-slide jumps.
+                val vtDisabled = InstallVirusTotalHelper.isDisabled(context, securityScannerOrchestrator)
+                val trackerTarget = resolveTrackerTarget(uri, result.splitUris)
+                val initialInfo = result.info.copy(
+                    vtResult = if (!vtDisabled) {
+                        VtResult(status = VtStatus.SCANNING, scanPhase = VtScanPhase.HASHING)
+                    } else {
+                        null
+                    },
+                    isScanningTrackers = trackerTarget != null,
+                )
+                _pendingApkInfo.value = initialInfo
                 stashCurrentParsed()
                 _isLoading.value = false
                 if (result.matchingProfileId != null) {
                     onProfileMatched(result.matchingProfileId)
                 }
-                launchHashLookupOnly(context, uri)
-                launchTrackerScan(context, uri, result.splitUris)
+                launchHashLookupOnly(context, uri, startDelayMs = 320L)
+                launchTrackerScan(context, uri, result.splitUris, startDelayMs = 320L)
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (t: Throwable) {
@@ -204,11 +218,13 @@ class InstallParseDelegate(
         hashJob?.cancel()
         virusTotalNotifier.cancelAll()
         trackerScanJob?.cancel()
+        val stagedUri = pendingOriginalUri
         _pendingApkInfo.value = null
         pendingApkUris = null
         pendingFileName = null
         pendingOriginalUri = null
         obbDelegate.clear()
+        AppCacheManager.deleteStagedCopy(application, stagedUri)
     }
     
     suspend fun stashPendingInstall(): PendingInstallStore.Entry? {
@@ -227,16 +243,42 @@ class InstallParseDelegate(
         }
         return entry
     }
-    
-    fun restorePendingInstall(entry: PendingInstallStore.Entry) {
-        _pendingApkInfo.value = entry.apkInfo
+
+    fun restorePendingInstall(entry: PendingInstallStore.Entry, resumeBackgroundScans: Boolean = true) {
+        val cleanedInfo = entry.apkInfo?.let { info ->
+            PendingInstallStager.sanitizeApkInfoForStash(
+                info.copy(sourceUri = info.sourceUri ?: entry.originalUri),
+            )
+        }
+        _pendingApkInfo.value = cleanedInfo
         pendingApkUris = entry.apkUris
         pendingFileName = entry.fileName
         pendingOriginalUri = entry.originalUri
         obbDelegate.restore(entry.obbEntries, entry.attachedObbs)
         stashCurrentParsed()
+        if (resumeBackgroundScans && cleanedInfo != null) {
+            val fallbackUri = entry.apkUris.firstOrNull()
+            if (cleanedInfo.sha256.isBlank() || cleanedInfo.vtResult == null) {
+                launchHashLookupOnly(application, entry.originalUri, fallbackUri = fallbackUri)
+            }
+            if (cleanedInfo.trackers.isEmpty()) {
+                launchTrackerScan(application, entry.originalUri ?: fallbackUri, entry.apkUris)
+            }
+        }
     }
-    
+
+    private suspend fun resolveReadableUri(context: Context, primary: Uri?, fallback: Uri?): Uri? =
+        withContext(Dispatchers.IO) {
+            if (primary != null && (contentAccessor.openStream(context, primary)?.use { true } == true || runCatching {
+                    context.contentResolver.openInputStream(primary)?.use { true } == true
+                }.getOrDefault(false))
+            ) {
+                primary
+            } else {
+                fallback
+            }
+        }
+
     fun updatePendingApkInfo(transform: (ApkInfo) -> ApkInfo) {
         val current = _pendingApkInfo.value ?: return
         _pendingApkInfo.value = transform(current)
@@ -252,13 +294,15 @@ class InstallParseDelegate(
     
     fun scanVirusTotal(context: Context) {
         if (scanJob?.isActive == true) return
-        val uri = pendingOriginalUri ?: return
+        val primaryUri = pendingOriginalUri
+        val fallbackUri = pendingApkUris?.firstOrNull()
+        if (primaryUri == null && fallbackUri == null) return
         val fileName = pendingFileName ?: "APK"
         val current = _pendingApkInfo.value ?: return
         scanJob = scope.launch {
             if (InstallVirusTotalHelper.isDisabled(context, securityScannerOrchestrator)) return@launch
+            val uri = resolveReadableUri(context, primaryUri, fallbackUri) ?: return@launch
             Telemetry.feature(TelemetryEvents.FEATURE_VIRUSTOTAL)
-            app.pwhs.universalinstaller.domain.stats.UserStatsTracker.recordVirusTotalScan(context)
             InstallVirusTotalHelper.scanVirusTotal(
                 context = context,
                 uri = uri,
@@ -268,7 +312,12 @@ class InstallParseDelegate(
                 virusTotalNotifier = virusTotalNotifier,
                 contentAccessor = contentAccessor,   // ← 新增
                 onUpdateSha256 = { sha256 ->
-                    _pendingApkInfo.value = _pendingApkInfo.value?.copy(sha256 = sha256)
+                    _pendingApkInfo.value = _pendingApkInfo.value?.copy(
+                        sha256 = sha256,
+                        md5 = InstallVirusTotalHelper.cachedMd5(sha256).ifBlank {
+                            _pendingApkInfo.value?.md5.orEmpty()
+                        },
+                    )
                 },
                 onProgress = { vtResult ->
                     _pendingApkInfo.value = _pendingApkInfo.value?.copy(vtResult = vtResult)
@@ -276,23 +325,37 @@ class InstallParseDelegate(
             )
         }
     }
-    
-    private fun launchHashLookupOnly(context: Context, originalUri: Uri) {
+
+    private fun launchHashLookupOnly(
+        context: Context,
+        originalUri: Uri?,
+        fallbackUri: Uri? = null,
+        startDelayMs: Long = 0L,
+    ) {
+        // Hashing runs outside parseJob: cancel any in-flight hash so a slow first file can
+        // never land its SHA-256 on a second APK parsed in the meantime.
         hashJob?.cancel()
+        val expectedOriginal = pendingOriginalUri
+        val expectedFileName = pendingFileName
         hashJob = scope.launch {
-            fun isStillCurrent() = pendingOriginalUri == originalUri
+            fun isStillCurrent() =
+                pendingOriginalUri == expectedOriginal && pendingFileName == expectedFileName
+            if (startDelayMs > 0L) delay(startDelayMs)
+            val readableUri = resolveReadableUri(context, originalUri, fallbackUri) ?: return@launch
             if (InstallVirusTotalHelper.isDisabled(context, securityScannerOrchestrator)) {
-                val sha256 = withContext(Dispatchers.IO) {
-                    contentAccessor.sha256(context, originalUri)?.sha256
-                } ?: InstallVirusTotalHelper.computeSha256(context, originalUri, contentAccessor)
+                val (sha256, md5) = InstallVirusTotalHelper.computeHashes(
+                    context,
+                    readableUri,
+                    contentAccessor,
+                )
                 if (sha256.isNotBlank() && isStillCurrent()) {
-                    _pendingApkInfo.value = _pendingApkInfo.value?.copy(sha256 = sha256)
+                    _pendingApkInfo.value = _pendingApkInfo.value?.copy(sha256 = sha256, md5 = md5)
                 }
                 return@launch
             }
             val result = InstallVirusTotalHelper.launchHashLookupOnly(
                 context = context,
-                originalUri = originalUri,
+                originalUri = readableUri,
                 scannerOrchestrator = securityScannerOrchestrator,
                 apkInfo = _pendingApkInfo.value,
                 contentAccessor = contentAccessor,   // ← 新增
@@ -320,22 +383,35 @@ class InstallParseDelegate(
             if (!isStillCurrent()) return@launch
             _pendingApkInfo.value = _pendingApkInfo.value?.copy(
                 sha256 = result.first,
+                md5 = InstallVirusTotalHelper.cachedMd5(result.first).ifBlank {
+                    _pendingApkInfo.value?.md5.orEmpty()
+                },
                 vtResult = result.second,
             )
         }
     }
-    
-    private fun launchTrackerScan(context: Context, uri: Uri, splitUris: List<Uri>?) {
+
+    private fun resolveTrackerTarget(uri: Uri?, splitUris: List<Uri>?): Uri? =
+        splitUris?.firstOrNull { it.path?.contains("base", ignoreCase = true) == true }
+            ?: splitUris?.firstOrNull()
+            ?: uri
+
+    private fun launchTrackerScan(
+        context: Context,
+        uri: Uri?,
+        splitUris: List<Uri>?,
+        startDelayMs: Long = 0L,
+    ) {
         trackerScanJob?.cancel()
+        val targetUri = resolveTrackerTarget(uri, splitUris) ?: return
         trackerScanJob = scope.launch(Dispatchers.IO) {
             withContext(Dispatchers.Main) {
-                updatePendingApkInfo { it.copy(isScanningTrackers = true) }
+                if (_pendingApkInfo.value?.isScanningTrackers != true) {
+                    updatePendingApkInfo { it.copy(isScanningTrackers = true) }
+                }
             }
-            val targetUri = splitUris?.firstOrNull { it.path?.contains("base", ignoreCase = true) == true }
-                ?: splitUris?.firstOrNull()
-                ?: uri
+            if (startDelayMs > 0L) delay(startDelayMs)
             val detected = DexTrackerScanner.scanApk(context, targetUri, contentAccessor)
-            app.pwhs.universalinstaller.domain.stats.UserStatsTracker.recordTrackerScan(context, detected.size)
             withContext(Dispatchers.Main) {
                 updatePendingApkInfo {
                     it.copy(isScanningTrackers = false, trackers = detected)

@@ -16,8 +16,8 @@ val OnPrimaryContainerDark = Color(0xFFFFEDD5)
 // ── Secondary: Slate Blue ────────────────────────────────
 val SecondaryLight = Color(0xFF3B82F6)
 val OnSecondaryLight = Color(0xFFFFFFFF)
-val SecondaryContainerLight = Color(0xFFE0E7FF)
-val OnSecondaryContainerLight = Color(0xFF001D3A)
+val SecondaryContainerLight = Color(0xFFEFE6DC)
+val OnSecondaryContainerLight = Color(0xFF3F352C)
 
 val SecondaryDark = Color(0xFF7DD3FC)
 val OnSecondaryDark = Color(0xFF003353)
@@ -35,13 +35,13 @@ val OnErrorDark = Color(0xFF690005)
 val ErrorContainerDark = Color(0xFF93000A)
 val OnErrorContainerDark = Color(0xFFFEE2E2)
 
-// ── Surfaces: Light ──────────────────────────────────────
-val BackgroundLight = Color(0xFFF1F5F9)
-val OnBackgroundLight = Color(0xFF0F172A)
+// ── Surfaces: Light (Warm Ivory) ─────────────────────────
+val BackgroundLight = Color(0xFFFAF7F4)
+val OnBackgroundLight = Color(0xFF1C1917)
 val SurfaceLight = Color(0xFFFFFFFF)
-val OnSurfaceLight = Color(0xFF0F172A)
-val SurfaceVariantLight = Color(0xFFE2E8F0)
-val OnSurfaceVariantLight = Color(0xFF334155)
+val OnSurfaceLight = Color(0xFF1C1917)
+val SurfaceVariantLight = Color(0xFFF3EEE8)
+val OnSurfaceVariantLight = Color(0xFF57534E)
 
 // ── Surfaces: Dark ───────────────────────────────────────
 val BackgroundDark = Color(0xFF0B1120)

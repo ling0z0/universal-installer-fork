@@ -41,12 +41,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.datastore.preferences.core.edit
+import app.pwhs.core.billing.BillingManager
+import app.pwhs.core.data.local.SharedPrefsKeys
+import app.pwhs.core.data.local.dataStore
 import app.pwhs.core.network.VirusTotalKeyManager
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -60,16 +70,22 @@ import app.pwhs.core.R as CoreR
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.domain.model.InstalledApp
 import app.pwhs.universalinstaller.presentation.install.components.AppShieldDailyQuotaBadge
+import app.pwhs.universalinstaller.presentation.install.components.VirusTotalQuickKeyDialog
 import app.pwhs.universalinstaller.presentation.install.dialog.resolveVtErrorMessage
+import app.pwhs.universalinstaller.presentation.install.dialog.ScanProgressPanel
+import app.pwhs.universalinstaller.presentation.install.dialog.activeScanStepLabel
 import app.pwhs.universalinstaller.presentation.install.components.SecurityFindingsSection
 import app.pwhs.universalinstaller.presentation.install.components.SignatureTrustPanel
 import app.pwhs.universalinstaller.presentation.install.components.VtBreakdownSection
+import app.pwhs.universalinstaller.presentation.pro.UpgradeProBottomSheet
 import app.pwhs.universalinstaller.ui.theme.LocalExtendedColors
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import app.pwhs.universalinstaller.util.AppIconData
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,11 +93,21 @@ fun ManageSecurityScanSheet(
     app: InstalledApp,
     vtResult: VtResult?,
     sha256: String = "",
+    sourceApkPath: String? = null,
     onDismiss: () -> Unit,
     onRescan: () -> Unit,
 ) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
     val extendedColors = LocalExtendedColors.current
+    val billingManager: BillingManager = koinInject()
+    val isBillingAvailable by billingManager.isBillingAvailable.collectAsState()
+    val prefs by context.dataStore.data.collectAsState(initial = null)
+    val savedVtKey = prefs?.get(SharedPrefsKeys.VIRUSTOTAL_API_KEY).orEmpty()
+    val primaryScanner = prefs?.get(SharedPrefsKeys.SECURITY_PRIMARY_SCANNER) ?: "virusdetec"
+    var showVtKeyDialog by remember { mutableStateOf(false) }
+    var showUpgradeProSheet by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val status = vtResult?.status ?: VtStatus.SCANNING
@@ -111,6 +137,7 @@ fun ManageSecurityScanSheet(
                     .padding(bottom = if (isScanning) 32.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+            val isVirusTotalResult = vtResult?.report == null && vtResult?.engineResults?.isNotEmpty() == true
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -127,25 +154,19 @@ fun ManageSecurityScanSheet(
                         .clip(RoundedCornerShape(10.dp)),
                     success = { SubcomposeAsyncImageContent() },
                     error = {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Security,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
+                        Image(
+                            painter = painterResource(
+                                if (isVirusTotalResult) CoreR.drawable.ic_virustotal_logo
+                                else CoreR.drawable.ic_virusdetec_logo,
+                            ),
+                            contentDescription = null,
+                            modifier = Modifier.size(40.dp),
+                        )
                     },
                 )
 
                 Spacer(modifier = Modifier.width(14.dp))
 
-                val isVirusTotalResult = vtResult?.report == null && vtResult?.engineResults?.isNotEmpty() == true
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(
@@ -190,33 +211,26 @@ fun ManageSecurityScanSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(24.dp),
+                            .padding(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Image(
-                            painter = painterResource(CoreR.drawable.mascot_appshield_scanning),
+                            painter = painterResource(
+                                if (isVirusTotalResult) CoreR.drawable.ic_virustotal_logo
+                                else CoreR.drawable.ic_shield_scanning,
+                            ),
                             contentDescription = null,
-                            modifier = Modifier.size(84.dp),
+                            modifier = Modifier.size(52.dp),
                         )
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(28.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            strokeWidth = 3.dp,
-                        )
-
-                        val stepText = when (status) {
-                            VtStatus.UPLOADING -> stringResource(R.string.apk_info_vt_desc_uploading, vtResult?.uploadProgress ?: 0)
-                            VtStatus.QUEUED -> stringResource(R.string.apk_info_vt_desc_queued)
-                            VtStatus.ANALYZING -> stringResource(R.string.apk_info_vt_desc_analyzing)
-                            else -> stringResource(R.string.apk_info_vt_desc_scanning)
-                        }
-
-                        Text(
-                            text = stepText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                        ScanProgressPanel(
+                            vt = vtResult,
+                            sha256 = sha256,
+                            fileSizeBytes = app.sizeBytes,
+                            statusLabel = activeScanStepLabel(vtResult, sha256.isNotBlank()),
+                            statusColor = MaterialTheme.colorScheme.onSurface,
+                            barColor = MaterialTheme.colorScheme.primary,
+                            showStepHeader = true,
                         )
                     }
                 }
@@ -272,9 +286,9 @@ fun ManageSecurityScanSheet(
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 Image(
-                                    painter = painterResource(CoreR.drawable.mascot_not_found),
+                                    painter = painterResource(CoreR.drawable.ic_shield_unknown),
                                     contentDescription = null,
-                                    modifier = Modifier.size(44.dp),
+                                    modifier = Modifier.size(40.dp),
                                 )
                                 Column {
                                     Text(
@@ -292,41 +306,28 @@ fun ManageSecurityScanSheet(
                             }
                         }
                     }
-                    VtStatus.RATE_LIMITED -> {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = extendedColors.warning.copy(alpha = 0.12f),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                Image(
-                                    painter = painterResource(CoreR.drawable.mascot_appshield_warning),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(44.dp),
-                                )
-                                Column {
-                                    Text(
-                                        text = stringResource(R.string.apk_info_vt_desc_rate_limited_default),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = extendedColors.warning,
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    val dailyLimit = remember {
-                                        VirusTotalKeyManager.getAppShieldDailyLimit()
+                    VtStatus.RATE_LIMITED,
+                    VtStatus.NO_API_KEY,
+                    VtStatus.INVALID_API_KEY -> {
+                        val isVirusTotalActive = primaryScanner == "virustotal"
+                        RateLimitStatusBanner(status = status, isVirusTotalActive = isVirusTotalActive)
+                        ManageScanQuotaFallbackCard(
+                            hasSavedVtKey = savedVtKey.isNotBlank(),
+                            usingVirusTotal = isVirusTotalActive,
+                            onSwitchToVirusTotal = {
+                                scope.launch {
+                                    context.dataStore.edit {
+                                        it[SharedPrefsKeys.SECURITY_PRIMARY_SCANNER] = "virustotal"
                                     }
-                                    Text(
-                                        text = stringResource(R.string.quota_badge_exhausted, dailyLimit, dailyLimit),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    onRescan()
                                 }
-                            }
-                        }
+                            },
+                            onAddKey = { showVtKeyDialog = true },
+                            onGetKey = { uriHandler.openUri("https://www.virustotal.com/gui/my-apikey") },
+                            onUpgradeProClick = if (isBillingAvailable) {
+                                { showUpgradeProSheet = true }
+                            } else null,
+                        )
                     }
                     VtStatus.TOO_LARGE -> {
                         Surface(
@@ -340,9 +341,9 @@ fun ManageSecurityScanSheet(
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 Image(
-                                    painter = painterResource(CoreR.drawable.mascot_appshield_warning),
+                                    painter = painterResource(CoreR.drawable.ic_shield_warning),
                                     contentDescription = null,
-                                    modifier = Modifier.size(44.dp),
+                                    modifier = Modifier.size(40.dp),
                                 )
                                 Column {
                                     Text(
@@ -454,67 +455,28 @@ fun ManageSecurityScanSheet(
                     app = app,
                     sha256 = sha256,
                     vtResult = vtResult,
+                    sourceApkPath = sourceApkPath,
                     onRescan = onRescan,
                     onDismiss = onDismiss,
                 )
             }
         }
     }
-}
 
-@Composable
-private fun ScanResultBanner(
-    isClean: Boolean,
-    title: String,
-    desc: String,
-) {
-    val extendedColors = LocalExtendedColors.current
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (isClean) {
-            extendedColors.success.copy(alpha = 0.12f)
-        } else {
-            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
-        },
-        border = androidx.compose.foundation.BorderStroke(
-            width = 1.dp,
-            color = if (isClean) {
-                extendedColors.success.copy(alpha = 0.35f)
-            } else {
-                MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
+    if (showVtKeyDialog) {
+        VirusTotalQuickKeyDialog(
+            onDismiss = { showVtKeyDialog = false },
+            onSaved = {
+                showVtKeyDialog = false
+                onRescan()
             },
-        ),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Image(
-                painter = painterResource(
-                    if (isClean) CoreR.drawable.mascot_appshield_safe
-                    else CoreR.drawable.mascot_appshield_danger,
-                ),
-                contentDescription = null,
-                modifier = Modifier.size(48.dp),
-            )
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isClean) extendedColors.success else MaterialTheme.colorScheme.error,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = desc,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        )
+    }
+    if (showUpgradeProSheet) {
+        UpgradeProBottomSheet(
+            billingManager = billingManager,
+            onDismissRequest = { showUpgradeProSheet = false },
+            source = "manage_scan_quota",
+        )
     }
 }

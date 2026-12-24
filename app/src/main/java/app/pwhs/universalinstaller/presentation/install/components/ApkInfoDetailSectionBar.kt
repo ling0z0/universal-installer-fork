@@ -14,11 +14,16 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -31,6 +36,7 @@ import app.pwhs.universalinstaller.domain.model.ApkInfo
 enum class ApkDetailSection {
     INFO,
     SECURITY,
+    CERTIFICATE,
     SPLITS_OBB,
     PERMISSIONS,
     OPTIONS,
@@ -46,6 +52,7 @@ private data class DetailChipSpec(
  * Top horizontal row of toggleable action chips for the expanded APK install detail sheet.
  * Lets users inspect only the section they care about instead of dumping 10+ cards at once.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ApkInfoDetailSectionBar(
     apkInfo: ApkInfo,
@@ -56,6 +63,7 @@ internal fun ApkInfoDetailSectionBar(
 ) {
     val infoLabel = stringResource(R.string.dialog_tab_info)
     val securityLabel = stringResource(R.string.dialog_tab_security)
+    val certificateLabel = stringResource(R.string.apk_detail_section_certificate)
     val splitsBaseLabel = stringResource(R.string.apk_detail_section_splits)
     val permissionsBaseLabel = stringResource(R.string.manage_action_permissions)
     val optionsLabel = stringResource(R.string.dialog_tab_advanced)
@@ -65,6 +73,7 @@ internal fun ApkInfoDetailSectionBar(
         if (!vtDisabled || apkInfo.trackers.isNotEmpty()) {
             add(DetailChipSpec(ApkDetailSection.SECURITY, securityLabel, Icons.Rounded.Security))
         }
+        add(DetailChipSpec(ApkDetailSection.CERTIFICATE, certificateLabel, Icons.Rounded.VerifiedUser))
         val splitsLabel = if (apkInfo.splitEntries.size > 1) {
             "$splitsBaseLabel (${apkInfo.splitEntries.size})"
         } else {
@@ -99,29 +108,31 @@ internal fun ApkInfoDetailSectionBar(
     ) {
         items(chips, key = { it.section.name }) { chip ->
             val isSelected = selected == chip.section
-            FilterChip(
-                selected = isSelected,
-                onClick = { onSelect(chip.section) },
-                label = {
-                    Text(
-                        text = chip.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = chip.icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            FilledTonalToggleButton(
+                checked = isSelected,
+                onCheckedChange = { onSelect(chip.section) },
+                shapes = ToggleButtonDefaults.shapesFor(36.dp),
+                colors = ToggleButtonDefaults.colors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ),
-            )
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                modifier = Modifier.height(36.dp),
+            ) {
+                Icon(
+                    imageVector = chip.icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = chip.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                )
+            }
         }
     }
 }

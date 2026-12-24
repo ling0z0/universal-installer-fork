@@ -115,13 +115,93 @@ class ManageFeaturesTest {
         assertEquals(BackupVersionStatus.NotInstalled, BackupRetentionHelper.compareWithInstalled(10, null))
 
         val backups = listOf(
-            BackupFile(File("/tmp/a-v1.apk"), "a-v1.apk", 100, 1000, false, "com.a", "1.0", 1),
-            BackupFile(File("/tmp/a-v3.apk"), "a-v3.apk", 100, 3000, false, "com.a", "3.0", 3),
-            BackupFile(File("/tmp/a-v2.apk"), "a-v2.apk", 100, 2000, false, "com.a", "2.0", 2),
-            BackupFile(File("/tmp/b-v1.apk"), "b-v1.apk", 100, 1000, false, "com.b", "1.0", 1),
+            BackupFile(file = File("/tmp/a-v1.apk"), name = "a-v1.apk", sizeBytes = 100, lastModified = 1000, isSplitBundle = false, packageName = "com.a", versionName = "1.0", versionCode = 1),
+            BackupFile(file = File("/tmp/a-v3.apk"), name = "a-v3.apk", sizeBytes = 100, lastModified = 3000, isSplitBundle = false, packageName = "com.a", versionName = "3.0", versionCode = 3),
+            BackupFile(file = File("/tmp/a-v2.apk"), name = "a-v2.apk", sizeBytes = 100, lastModified = 2000, isSplitBundle = false, packageName = "com.a", versionName = "2.0", versionCode = 2),
+            BackupFile(file = File("/tmp/b-v1.apk"), name = "b-v1.apk", sizeBytes = 100, lastModified = 1000, isSplitBundle = false, packageName = "com.b", versionName = "1.0", versionCode = 1),
         )
         val toDelete = BackupRetentionHelper.findOldBackupsToDelete(backups, maxPerPackage = 1)
         assertEquals(listOf("a-v2.apk", "a-v1.apk"), toDelete.map { it.name })
+    }
+
+    @Test
+    fun toggleAppFilter_disabledClearsUserAndSystemAndFallsBackSafely() {
+        assertEquals(
+            setOf(AppFilter.Disabled),
+            ManageFilterHelper.toggleAppFilter(setOf(AppFilter.User), AppFilter.Disabled),
+        )
+        assertEquals(
+            setOf(AppFilter.Disabled, AppFilter.System),
+            ManageFilterHelper.toggleAppFilter(setOf(AppFilter.Disabled), AppFilter.System),
+        )
+        assertEquals(
+            setOf(AppFilter.Disabled),
+            ManageFilterHelper.toggleAppFilter(setOf(AppFilter.Disabled, AppFilter.System), AppFilter.System),
+        )
+        assertEquals(
+            setOf(AppFilter.User),
+            ManageFilterHelper.toggleAppFilter(setOf(AppFilter.Disabled), AppFilter.Disabled),
+        )
+        assertEquals(
+            setOf(AppFilter.System),
+            ManageFilterHelper.toggleAppFilter(setOf(AppFilter.Disabled, AppFilter.System), AppFilter.Disabled),
+        )
+        assertEquals(
+            setOf(AppFilter.Disabled, AppFilter.Blocked),
+            ManageFilterHelper.toggleAppFilter(setOf(AppFilter.User, AppFilter.Blocked), AppFilter.Disabled),
+        )
+        assertEquals(
+            setOf(AppFilter.User),
+            ManageFilterHelper.toggleAppFilter(setOf(AppFilter.User), AppFilter.User),
+        )
+    }
+
+    @Test
+    fun disabledFilter_showsBothUserAndSystemUnlessNarrowed() {
+        val disabledUser = InstalledApp(
+            packageName = "com.example.disabled.user",
+            appName = "Disabled User",
+            versionName = "1.0",
+            versionCode = 1,
+            isSystemApp = false,
+            enabled = false,
+            targetSdk = 34,
+            installedAt = now - 10 * dayMs,
+        )
+        val apps = sampleApps + disabledUser
+
+        val allDisabled = ManageFilterHelper.filterApps(
+            apps = apps,
+            query = "",
+            appFilter = setOf(AppFilter.Disabled),
+            blocked = emptySet(),
+            sortBy = UninstallSortBy.Name,
+            direction = SortDirection.Asc,
+        )
+        assertEquals(
+            listOf("com.example.disabled", "com.example.disabled.user"),
+            allDisabled.map { it.packageName },
+        )
+
+        val disabledSystemOnly = ManageFilterHelper.filterApps(
+            apps = apps,
+            query = "",
+            appFilter = setOf(AppFilter.Disabled, AppFilter.System),
+            blocked = emptySet(),
+            sortBy = UninstallSortBy.Name,
+            direction = SortDirection.Asc,
+        )
+        assertEquals(listOf("com.example.disabled"), disabledSystemOnly.map { it.packageName })
+
+        val disabledUserOnly = ManageFilterHelper.filterApps(
+            apps = apps,
+            query = "",
+            appFilter = setOf(AppFilter.Disabled, AppFilter.User),
+            blocked = emptySet(),
+            sortBy = UninstallSortBy.Name,
+            direction = SortDirection.Asc,
+        )
+        assertEquals(listOf("com.example.disabled.user"), disabledUserOnly.map { it.packageName })
     }
 
     @Test

@@ -37,8 +37,29 @@ android {
         if (f.exists()) f.inputStream().use { load(it) }
     }
 
+    val dotenvProps = mutableMapOf<String, String>().apply {
+        val f = rootProject.file(".env")
+        if (f.exists()) {
+            f.readLines().forEach { rawLine ->
+                val line = rawLine.trim()
+                if (line.isEmpty() || line.startsWith("#")) return@forEach
+                val eq = line.indexOf('=')
+                if (eq <= 0) return@forEach
+                val key = line.substring(0, eq).trim()
+                var value = line.substring(eq + 1).trim()
+                if (value.length >= 2 &&
+                    ((value.startsWith("\"") && value.endsWith("\"")) ||
+                        (value.startsWith("'") && value.endsWith("'")))
+                ) {
+                    value = value.substring(1, value.length - 1)
+                }
+                if (key.isNotEmpty()) put(key, value)
+            }
+        }
+    }
+
     fun secretProp(key: String): String =
-        (System.getenv(key) ?: localProps.getProperty(key) ?: "")
+        (System.getenv(key) ?: localProps.getProperty(key) ?: dotenvProps[key] ?: "")
             .trim()
             .replace("\\", "\\\\")
             .replace("\"", "\\\"")
@@ -49,8 +70,8 @@ android {
         applicationId = "app.universalinstaller"
         minSdk = 30
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1048
-        versionName = "2.2.4"
+        versionCode = 1050
+        versionName = "2.3.0"
 
         buildConfigField("String", "APKMIRROR_API_USER", "\"${secretProp("APKMIRROR_API_USER")}\"")
         buildConfigField("String", "APKMIRROR_API_PASS", "\"${secretProp("APKMIRROR_API_PASS")}\"")

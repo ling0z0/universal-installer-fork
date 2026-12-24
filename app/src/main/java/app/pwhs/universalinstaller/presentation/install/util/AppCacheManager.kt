@@ -1,5 +1,6 @@
 package app.pwhs.universalinstaller.presentation.install.util
 
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
@@ -18,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
 object AppCacheManager {
 
     private const val EXTERNAL_APKS_DIR = "external_apks"
-    private const val STAGED_MAX_AGE_MS = 24 * 60 * 60 * 1000L // 24 hours
+    private const val STAGED_MAX_AGE_MS = 2 * 60 * 60 * 1000L // 2 hours
 
     /** Filename prefix for temporary batch-parse copies created by InstallBatchDelegate. */
     const val TEMP_PARSE_PREFIX = "batch_parse_"
@@ -45,12 +46,61 @@ object AppCacheManager {
         staged.path?.let { stagedToSource[it] = original }
     }
 
-    @Suppress("UNUSED_PARAMETER")
     suspend fun stageExternalUri(context: Context, uri: Uri, displayName: String): Uri? =
         withContext(Dispatchers.IO) {
-            Timber.d("Skipping external URI staging; install will use original URI: $uri")
-            uri
+            try {
+                val dir = File(context.cacheDir, EXTERNAL_APKS_DIR).apply { mkdirs() }
+                pruneOldStagedFiles(dir)
+
+                val rawExt = displayName.substringAfterLast('.', "").lowercase()
+                val ext = if (PackageFileFilter.isSupportedExtension(rawExt)) rawExt else "apk"
+                val safeBaseName = (if (rawExt == ext) displayName.substringBeforeLast('.') else displayName)
+                    .ifBlank { "package" }
+                    .replace(Regex("[/\\\\:*?\"<>|]"), "_")
+                    .take(40)
+                val dst = File(dir, "staged_${System.currentTimeMillis()}_$safeBaseName.$ext")
+
+                val resolvedPath = app.pwhs.core.util.SourceFileDeleter.resolveFilePathFromUri(context, uri)
+                if (resolvedPath != null) {
+                    val direct = File(resolvedPath)
+                    if (direct.exists() && direct.isFile && direct.canRead()) {
+                        return@withContext Uri.fromFile(direct)
+                    }
+                }
+                val sourceUri = if (resolvedPath != null) Uri.fromFile(File(resolvedPath)) else uri
+
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    dst.outputStream().use { output -> input.copyTo(output, bufferSize = 128 * 1024) }
+                } ?: return@withContext null
+
+                stagedToSource[dst.absolutePath] = sourceUri
+                Timber.d("Staged external URI $uri -> ${dst.absolutePath} (realSource=$sourceUri)")
+                Uri.fromFile(dst)
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to stage external content URI: $uri")
+                null
+            }
         }
+
+    /**
+     * Deletes a staged copy inside `cacheDir/external_apks` once install completes or preview is dismissed.
+     * Strictly guards canonical path so user files outside `external_apks` are never deleted.
+     */
+    fun deleteStagedCopy(context: Context, uri: Uri?) {
+        if (uri == null || uri.scheme != ContentResolver.SCHEME_FILE) return
+        val rawPath = uri.path?.takeIf { it.isNotBlank() } ?: return
+        runCatching {
+            val stagedRoot = File(context.cacheDir, EXTERNAL_APKS_DIR).canonicalPath + File.separator
+            val target = File(rawPath)
+            if (target.canonicalPath.startsWith(stagedRoot)) {
+                target.delete()
+                stagedToSource.remove(target.absolutePath)
+                stagedToSource.remove(rawPath)
+            }
+        }.onFailure {
+            Timber.w(it, "Failed to delete staged cache copy: $rawPath")
+        }
+    }
 
     // ---------------- batch-parse temp files ----------------
 

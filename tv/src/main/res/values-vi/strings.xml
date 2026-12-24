@@ -134,6 +134,8 @@
     <string name="tv_details_version">Phiên bản</string>
     <string name="tv_details_size">Kích thước</string>
     <string name="tv_details_min_sdk">SDK tối thiểu</string>
+    <string name="tv_min_sdk_incompatible_title">Yêu cầu phiên bản Android TV cao hơn</string>
+    <string name="tv_min_sdk_incompatible_desc">APK này yêu cầu %1$s, nhưng TV đang chạy %2$s. Quá trình cài đặt sẽ bị hệ thống từ chối.</string>
     <string name="tv_details_target_sdk">SDK mục tiêu</string>
     <string name="tv_details_action_details">Chi tiết</string>
     <string name="tv_details_action_back">Quay lại</string>
@@ -281,6 +283,7 @@
     <string name="tv_vt_report_fp_note_label">Ghi chú thêm (tuỳ chọn)</string>
     <string name="tv_vt_report_fp_submit">Gửi báo cáo</string>
     <string name="tv_vt_report_fp_submitting">Đang gửi…</string>
+    <string name="tv_vt_report_fp_uploading_sample">Đang tải APK mẫu (%1$d%%)…</string>
     <string name="tv_vt_report_fp_success">Cảm ơn bạn! Báo cáo nhận nhầm đã được gửi tới AppShield để kiểm tra lại.</string>
     <string name="tv_receive_card_url_download_title">Tải xuống từ URL / Mã</string>
     <string name="tv_receive_card_url_download_subtitle">Tải xuống và cài đặt trực tiếp từ liên kết web hoặc mã rút gọn</string>

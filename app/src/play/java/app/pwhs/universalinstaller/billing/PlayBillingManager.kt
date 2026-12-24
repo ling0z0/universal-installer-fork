@@ -14,7 +14,6 @@ import app.pwhs.core.network.DeviceIdProvider
 import app.pwhs.core.network.ProTokenStore
 import app.pwhs.core.network.VirusDetecService
 import app.pwhs.core.network.VirusTotalQuotaStore
-import app.pwhs.universalinstaller.domain.stats.UserStatsTracker
 import com.android.billingclient.api.AcknowledgePurchaseParams
 import com.android.billingclient.api.BillingClient
 import com.android.billingclient.api.BillingClientStateListener
@@ -436,10 +435,7 @@ private class PlayBillingManager(
 
     private fun updateProStatus(isPro: Boolean, planType: ProProductType? = null) {
         scope.launch {
-            val effectivePro = ProStatusStore.updatePlayPro(context, isPro, planType)
-            if (effectivePro) {
-                UserStatsTracker.recordProStatusChanged(context)
-            }
+            ProStatusStore.updatePlayPro(context, isPro, planType)
             if (!isPro) {
                 ProTokenStore.clearToken(context)
             }
@@ -452,24 +448,31 @@ private class PlayBillingManager(
         productType: String,
         forceRefresh: Boolean = false,
     ) {
+        // Register the barrier synchronously BEFORE launching on IO so updateProStatus(true)
+        // cannot trigger a lookup/scan that races ahead of verifyGooglePlayPurchase + saveToken.
+        val syncGate = ProTokenStore.beginSync()
         scope.launch(Dispatchers.IO) {
-            if (!forceRefresh && !ProTokenStore.needsRefresh(context)) return@launch
-            val service = VirusDetecService(
-                deviceIdProvider = { DeviceIdProvider.getDeviceId(context) },
-            )
-            val result = service.verifyGooglePlayPurchase(
-                purchaseToken = purchase.purchaseToken,
-                productId = productId,
-                productType = productType,
-                packageName = context.packageName,
-            )
-            result.onSuccess { verified ->
-                if (verified.proToken.isNotBlank()) {
-                    ProTokenStore.saveToken(context, verified.proToken, verified.expiresAt)
-                    Timber.i("PlayBillingManager: Synced backend Pro token (order=${verified.orderId}, exp=${verified.expiresAt})")
+            try {
+                if (!forceRefresh && !ProTokenStore.needsRefresh(context)) return@launch
+                val service = VirusDetecService(
+                    deviceIdProvider = { DeviceIdProvider.getDeviceId(context) },
+                )
+                val result = service.verifyGooglePlayPurchase(
+                    purchaseToken = purchase.purchaseToken,
+                    productId = productId,
+                    productType = productType,
+                    packageName = context.packageName,
+                )
+                result.onSuccess { verified ->
+                    if (verified.proToken.isNotBlank()) {
+                        ProTokenStore.saveToken(context, verified.proToken, verified.expiresAt)
+                        Timber.i("PlayBillingManager: Synced backend Pro token (order=${verified.orderId}, exp=${verified.expiresAt})")
+                    }
+                }.onFailure { err ->
+                    Timber.w(err, "PlayBillingManager: Failed to sync backend Pro token")
                 }
-            }.onFailure { err ->
-                Timber.w(err, "PlayBillingManager: Failed to sync backend Pro token")
+            } finally {
+                ProTokenStore.endSync(syncGate)
             }
         }
     }

@@ -4,9 +4,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
-import timber.log.Timber
-
+import app.pwhs.universalinstaller.domain.repository.SessionDataRepository
 import app.pwhs.universalinstaller.presentation.install.util.DownloadCancellationManager
+import org.koin.core.context.GlobalContext
+import timber.log.Timber
+import java.util.UUID
 
 /**
  * Notification actions that need no window.
@@ -44,13 +46,29 @@ class InstallActionReceiver : BroadcastReceiver() {
                 DownloadNotifier(context).cancel()
             }
 
-            else -> Timber.w("InstallActionReceiver: unknown action ${intent?.action}")
+            ACTION_DISMISS_STALLED_INSTALL -> {
+                val sessionId = intent.getStringExtra(EXTRA_SESSION_ID)?.let { raw ->
+                    runCatching { UUID.fromString(raw) }.getOrNull()
+                }
+                val koin = runCatching { GlobalContext.getOrNull() }.getOrNull()
+                if (sessionId != null && koin != null) {
+                    runCatching { koin.get<InstallProgressNotifier>().untrack(sessionId) }
+                    runCatching { koin.get<SessionDataRepository>().removeSessionData(sessionId) }
+                } else {
+                    NotificationManagerCompat.from(context).cancel(InstallProgressNotifier.NOTIF_ID_PROGRESS)
+                }
+                Timber.i("Dismissed stalled install notification for session %s", sessionId)
+            }
+
+            else -> Timber.w("InstallActionReceiver: unknown action ${intent.action}")
         }
     }
 
     companion object {
         const val ACTION_CANCEL = "app.pwhs.universalinstaller.action.CANCEL_PENDING_INSTALL"
         const val ACTION_CANCEL_DOWNLOAD = "app.pwhs.universalinstaller.action.CANCEL_DOWNLOAD"
+        const val ACTION_DISMISS_STALLED_INSTALL = "app.pwhs.universalinstaller.action.DISMISS_STALLED_INSTALL"
         const val EXTRA_PENDING_ID = "pending_id"
+        const val EXTRA_SESSION_ID = "session_id"
     }
 }

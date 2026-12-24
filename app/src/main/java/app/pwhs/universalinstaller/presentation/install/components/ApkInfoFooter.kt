@@ -1,6 +1,8 @@
 package app.pwhs.universalinstaller.presentation.install.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +20,7 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +37,7 @@ import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.domain.model.ApkInfo
 import app.pwhs.universalinstaller.domain.model.VtStatus
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ApkInfoFooter(
     apkInfo: ApkInfo,
@@ -83,6 +87,7 @@ fun ApkInfoFooter(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
                     .clickable(onClick = onExpand)
                     .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.Center,
@@ -123,10 +128,10 @@ fun ApkInfoFooter(
                         onCancel()
                     }
                 },
+                shapes = ButtonDefaults.shapes(),
                 modifier = Modifier
                     .weight(0.35f)
                     .height(52.dp),
-                shape = MaterialTheme.shapes.medium,
             ) {
                 Text(
                     text = cancelText ?: if (isExpanded && startCompact) {
@@ -142,10 +147,10 @@ fun ApkInfoFooter(
 
             Button(
                 onClick = onInstall,
+                shapes = ButtonDefaults.shapes(),
                 modifier = Modifier
                     .weight(0.65f)
                     .height(52.dp),
-                shape = MaterialTheme.shapes.medium,
                 enabled = !apkInfo.isBlocked,
                 colors = if (isDowngrade) {
                     ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
@@ -177,10 +182,10 @@ fun ApkInfoFooter(
         if (strictSecurity && !isScanCompleted) {
             OutlinedButton(
                 onClick = onCheckVirusTotal,
+                shapes = ButtonDefaults.shapes(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp),
-                shape = MaterialTheme.shapes.medium,
                 enabled = !isScanning,
             ) {
                 if (isScanning) {

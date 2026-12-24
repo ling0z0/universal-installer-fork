@@ -1,5 +1,6 @@
 package app.pwhs.tv.presentation.receive.components
 
+import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -65,6 +66,8 @@ fun ApkOverviewPane(
     vtResult: VtResult? = null,
     onUploadAndScanVt: () -> Unit = {},
     onRetryVt: () -> Unit = {},
+    reportMd5: String = "",
+    reportSampleUri: Uri? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -255,6 +258,35 @@ fun ApkOverviewPane(
             }
         }
 
+        if (minSdk > 0 && minSdk > android.os.Build.VERSION.SDK_INT) {
+            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f))
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.tv_min_sdk_incompatible_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.tv_min_sdk_incompatible_desc,
+                            app.pwhs.core.util.AndroidVersionUtil.formatAndroidVersionWithApi(minSdk),
+                            app.pwhs.core.util.AndroidVersionUtil.formatAndroidVersionWithApi(android.os.Build.VERSION.SDK_INT),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+            }
+        }
+
         installedVersion?.let { installed ->
             val statusText = when {
                 isDowngrade -> stringResource(R.string.tv_details_status_downgrade, installed)
@@ -289,6 +321,11 @@ fun ApkOverviewPane(
                 vtResult = vtResult,
                 onUploadAndScan = onUploadAndScanVt,
                 onRetry = onRetryVt,
+                reportMd5 = reportMd5,
+                reportFileSize = size,
+                reportSampleUri = reportSampleUri,
+                reportVersionName = version,
+                reportVersionCode = versionCode,
             )
         }
 

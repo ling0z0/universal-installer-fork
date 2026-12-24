@@ -28,7 +28,9 @@ data class ApkInfo(
     val fileFormat: String = "APK",
     val supportedAbis: List<String> = emptyList(),
     val sha256: String = "",
+    val md5: String = "",
     val certSha256: String = "",
+    val sourceUri: Uri? = null,
     val vtResult: VtResult? = null,
     val obbFileNames: List<String> = emptyList(),
     val obbTotalBytes: Long = 0L,
@@ -67,6 +69,9 @@ data class ApkInfo(
 
     val isAbiIncompatible: Boolean
         get() = supportedAbis.isNotEmpty() && !app.pwhs.universalinstaller.presentation.install.util.AbiCompatibilityHelper.isCompatible(supportedAbis)
+
+    val isMinSdkIncompatible: Boolean
+        get() = minSdkVersion > 0 && minSdkVersion > android.os.Build.VERSION.SDK_INT
 
     val isUpdateInstalled: Boolean
         get() = installedVersionCode != null && installedVersionCode > 0L

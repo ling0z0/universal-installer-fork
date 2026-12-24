@@ -55,8 +55,29 @@ android {
         if (f.exists()) f.inputStream().use { load(it) }
     }
 
+    val dotenvProps = mutableMapOf<String, String>().apply {
+        val f = rootProject.file(".env")
+        if (f.exists()) {
+            f.readLines().forEach { rawLine ->
+                val line = rawLine.trim()
+                if (line.isEmpty() || line.startsWith("#")) return@forEach
+                val eq = line.indexOf('=')
+                if (eq <= 0) return@forEach
+                val key = line.substring(0, eq).trim()
+                var value = line.substring(eq + 1).trim()
+                if (value.length >= 2 &&
+                    ((value.startsWith("\"") && value.endsWith("\"")) ||
+                        (value.startsWith("'") && value.endsWith("'")))
+                ) {
+                    value = value.substring(1, value.length - 1)
+                }
+                if (key.isNotEmpty()) put(key, value)
+            }
+        }
+    }
+
     fun secretProp(key: String): String =
-        (System.getenv(key) ?: localProps.getProperty(key) ?: "")
+        (System.getenv(key) ?: localProps.getProperty(key) ?: dotenvProps[key] ?: "")
             .trim()
             .replace("\\", "\\\\")
             .replace("\"", "\\\"")
@@ -65,8 +86,8 @@ android {
         applicationId = "app.universalinstaller"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 56
-        versionName = "2.2.4"
+        versionCode = 58
+        versionName = "2.3.0"
 
         buildConfigField("String", "APKMIRROR_API_USER", "\"${secretProp("APKMIRROR_API_USER")}\"")
         buildConfigField("String", "APKMIRROR_API_PASS", "\"${secretProp("APKMIRROR_API_PASS")}\"")
@@ -274,9 +295,10 @@ dependencies {
     "playImplementation"(libs.firebase.crashlytics)
     "playImplementation"(libs.firebase.config)
 
-    // Play In-App Review, `play` flavor only for the same reason as Firebase: it is a closed
-    // Play Services library, and `opensource` ships none. See docs/REVIEW.md.
+    // Play In-App Review & In-App Update, `play` flavor only for the same reason as Firebase:
+    // closed Play Services libraries, and `opensource` ships none. See docs/REVIEW.md.
     "playImplementation"(libs.play.review.ktx)
+    "playImplementation"(libs.play.app.update.ktx)
     "playImplementation"(libs.play.billing)
 
     implementation(libs.nanohttpd)

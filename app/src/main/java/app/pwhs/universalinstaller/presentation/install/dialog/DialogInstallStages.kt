@@ -25,9 +25,10 @@ import android.content.Intent
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ProgressIndicatorDefaults
@@ -51,6 +52,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pwhs.universalinstaller.R
+import app.pwhs.universalinstaller.presentation.composable.SessionStalledBanner
+import app.pwhs.universalinstaller.presentation.composable.openDeviceSecuritySettings
 import app.pwhs.universalinstaller.presentation.install.DialogTarget
 import kotlinx.coroutines.launch
 
@@ -84,11 +87,16 @@ private fun TargetIcon(iconPath: String?, sizeDp: Int = 64) {
  * dismisses the dialog (back/outside-tap), the install continues in the background;
  * progress is then visible only via the system notification.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DialogInstallingContent(
     target: DialogTarget,
     progressFraction: Float?,
     onBackground: () -> Unit,
+    stalledWarning: String = "",
+    onRetryStalled: (() -> Unit)? = null,
+    onDismissStalled: (() -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -127,7 +135,7 @@ fun DialogInstallingContent(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LinearProgressIndicator(
+                LinearWavyProgressIndicator(
                     progress = { animatedProgress },
                     modifier = Modifier.weight(1f),
                 )
@@ -139,10 +147,16 @@ fun DialogInstallingContent(
                 )
             }
         } else {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
         Spacer(modifier = Modifier.height(20.dp))
+
+        if (stalledWarning.isNotBlank()) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            SessionStalledBanner(stalledWarning, onDismissStalled, onRetryStalled, onOpenSettings, { openDeviceSecuritySettings(ctx) })
+            Spacer(modifier = Modifier.height(12.dp))
+        }
 
         OutlinedButton(
             onClick = onBackground,
@@ -160,6 +174,7 @@ fun DialogInstallingContent(
 /**
  * Downloading stage — progress bar + speed + bytes downloaded for direct URL installations.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DialogDownloadingContent(
     progress: app.pwhs.core.network.DownloadProgress,
@@ -192,20 +207,12 @@ fun DialogDownloadingContent(
 
         val currentProgress = progress.progress
         if (currentProgress != null) {
-            LinearProgressIndicator(
+            LinearWavyProgressIndicator(
                 progress = { currentProgress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp)),
+                modifier = Modifier.fillMaxWidth(),
             )
         } else {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp)),
-            )
+            LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -313,11 +320,11 @@ fun DialogSuccessContent(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         androidx.compose.foundation.Image(
-            painter = androidx.compose.ui.res.painterResource(app.pwhs.core.R.drawable.mascot_success),
+            painter = androidx.compose.ui.res.painterResource(app.pwhs.core.R.drawable.ic_status_install_success),
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Fit,
             modifier = Modifier
-                .size(104.dp)
+                .size(84.dp)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale

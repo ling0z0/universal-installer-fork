@@ -1,7 +1,7 @@
 package app.pwhs.universalinstaller.presentation.install.util
 
-import android.content.ContentResolver
 import android.content.Context
+import android.content.ContentResolver
 import android.net.Uri
 import android.widget.Toast
 import app.pwhs.universalinstaller.R
@@ -50,10 +50,8 @@ object SourceFileDeleter {
     }
 
     suspend fun deleteSourceFileAndWarn(context: Context, uri: Uri) {
-        val fileSize = resolveUriFileSize(context, uri)
         if (deleteSourceFile(context, uri)) {
             Timber.d("Deleted source file: $uri")
-            app.pwhs.universalinstaller.domain.stats.UserStatsTracker.recordSourceFileDeleted(context, fileSize)
             return
         }
         withContext(Dispatchers.Main) {
@@ -64,7 +62,6 @@ object SourceFileDeleter {
             ).show()
         }
     }
-
     private fun resolveUriFileSize(context: Context, uri: Uri): Long = runCatching {
         when (uri.scheme) {
             ContentResolver.SCHEME_FILE -> uri.path?.let { File(it).length() } ?: 0L

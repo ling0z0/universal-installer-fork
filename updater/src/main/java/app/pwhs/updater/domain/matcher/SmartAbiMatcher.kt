@@ -56,14 +56,14 @@ object SmartAbiMatcher {
         }
         if (packageAssets.isEmpty()) return null
 
-        // Apply custom user regex if present
+        // Apply custom user regex if present — return null if no asset matches so form-factor
+        // filters (e.g. TV/Wear builds) never fall back to an incompatible package.
         if (!customFilterRegex.isNullOrBlank()) {
             val regex = runCatching { Regex(customFilterRegex, RegexOption.IGNORE_CASE) }.getOrNull()
             if (regex != null) {
                 val filtered = packageAssets.filter { regex.containsMatchIn(it.name) }
-                if (filtered.isNotEmpty()) {
-                    packageAssets = filtered
-                }
+                if (filtered.isEmpty()) return null
+                packageAssets = filtered
             }
         }
 
@@ -93,5 +93,34 @@ object SmartAbiMatcher {
 
         // 3. Fallback to the first apk
         return packageAssets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) } ?: packageAssets.first()
+    }
+
+    private val VERSION_TOKEN_REGEX = Regex(
+        """v?\d+(?:\.\d+)+(?:[-._]?(?:alpha|beta|rc|pre|dev|nightly|snapshot|r)\d*)?|\b\d{4,}\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Infers a version-agnostic regex identifying [chosenAssetName] among [allAssets] so
+     * future releases auto-select the same variant without prompting again (issue #220).
+     * Returns null when the inferred pattern does not uniquely match [chosenAssetName].
+     */
+    fun inferVariantRegex(
+        chosenAssetName: String,
+        allAssets: List<AssetArtifact>,
+    ): String? {
+        val packageAssets = allAssets.filter { isPackageAsset(it.name) }
+        if (packageAssets.size <= 1) return null
+
+        val marker = "__VER_WILDCARD__"
+        val replaced = VERSION_TOKEN_REGEX.replace(chosenAssetName, marker)
+        val escaped = replaced
+            .split(marker)
+            .joinToString(".*") { Regex.escape(it) }
+            .replace(Regex("""(\.\*){2,}"""), ".*")
+        val pattern = "^$escaped$"
+        val compiled = runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }.getOrNull() ?: return null
+        if (!compiled.containsMatchIn(chosenAssetName)) return null
+        return if (packageAssets.count { compiled.containsMatchIn(it.name) } == 1) pattern else null
     }
 }

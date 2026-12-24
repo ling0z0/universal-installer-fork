@@ -44,12 +44,14 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -172,10 +174,11 @@ fun QuickDropRadarStage(
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Image(
-                                    painter = painterResource(app.pwhs.core.R.drawable.mascot_quick_drop),
+                                    painter = painterResource(app.pwhs.core.R.drawable.ic_feature_quick_drop),
                                     contentDescription = stringResource(R.string.quick_drop_radar_portal_cta),
                                     modifier = Modifier
-                                        .size(152.dp)
+                                        .size(116.dp)
+                                        .clip(CircleShape)
                                         .clickable(onClick = onPickPackage),
                                 )
                                 Text(
@@ -279,6 +282,7 @@ fun QuickDropRadarStage(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun QuickDropUploadingCard(
     isPreparing: Boolean,
@@ -352,22 +356,14 @@ private fun QuickDropUploadingCard(
             }
 
             if (isPreparing || isFinalizing) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(CircleShape),
-                    strokeCap = StrokeCap.Round,
+                LinearWavyProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
                     trackColor = MaterialTheme.colorScheme.surfaceContainer,
                 )
             } else {
-                LinearProgressIndicator(
+                LinearWavyProgressIndicator(
                     progress = { (progressPct / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(CircleShape),
-                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier.fillMaxWidth(),
                     trackColor = MaterialTheme.colorScheme.surfaceContainer,
                 )
             }

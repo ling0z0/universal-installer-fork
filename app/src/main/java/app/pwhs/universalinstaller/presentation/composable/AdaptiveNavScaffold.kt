@@ -30,13 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.pwhs.core.data.local.SharedPrefsKeys
 import app.pwhs.core.data.local.dataStore
 import app.pwhs.core.presentation.adaptive.LocalAdaptiveLayoutInfo
-import app.pwhs.core.util.InstallationSourceHelper
-import app.pwhs.universalinstaller.BuildConfig
 import app.pwhs.universalinstaller.util.extension.disableSceneTransition
 
 /**
@@ -110,25 +108,6 @@ private fun AppNavigationRail(
         }
     }
 
-    val isStoreUser = remember(context) {
-        InstallationSourceHelper.isInstalledFromStore(
-            context,
-            isStoreFlavor = BuildConfig.FLAVOR == "play",
-        )
-    }
-
-    val unseenMilestoneCount by produceState(initialValue = 0, context, isStoreUser) {
-        if (!isStoreUser) {
-            value = 0
-            return@produceState
-        }
-        runCatching {
-            context.dataStore.data.collect { prefs ->
-                value = prefs[SharedPrefsKeys.UNSEEN_MILESTONE_COUNT] ?: 0
-            }
-        }
-    }
-
     val hiddenTabs by produceState(initialValue = HiddenTabsCache.current, context) {
         runCatching {
             context.dataStore.data.collect { prefs ->
@@ -159,6 +138,7 @@ private fun AppNavigationRail(
         ) {
             destinations.forEach { destination ->
                 val isSelected = currentTab == destination
+                val iconVector = if (isSelected) destination.icon else destination.unselectedIcon
                 NavigationRailItem(
                     selected = isSelected,
                     colors = itemColors,
@@ -174,7 +154,6 @@ private fun AppNavigationRail(
                     icon = {
                         val badgeCount = when (destination) {
                             BottomBarItem.Updates -> updateCount
-                            BottomBarItem.Stats -> unseenMilestoneCount
                             else -> 0
                         }
                         if (badgeCount > 0) {
@@ -186,13 +165,13 @@ private fun AppNavigationRail(
                                 },
                             ) {
                                 Icon(
-                                    imageVector = destination.icon,
+                                    imageVector = iconVector,
                                     contentDescription = stringResource(destination.label),
                                 )
                             }
                         } else {
                             Icon(
-                                imageVector = destination.icon,
+                                imageVector = iconVector,
                                 contentDescription = stringResource(destination.label),
                             )
                         }
@@ -200,6 +179,7 @@ private fun AppNavigationRail(
                     label = {
                         Text(
                             text = stringResource(destination.label),
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
