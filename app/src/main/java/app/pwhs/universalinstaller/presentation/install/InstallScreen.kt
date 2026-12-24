@@ -244,6 +244,7 @@ fun InstallScreen(
         onCancelDownloadItem = viewModel::cancelDownloadItem,
         onCancelDownload = viewModel::cancelDownload,
         onDismissDownloadError = viewModel::dismissDownloadError,
+        onSkipCurrentSecurityChecks = viewModel::skipSecurityChecksForCurrentInstall,
         onConfirmInstall = {
             // Risk gate FIRST so the user sees what they're acknowledging — biometric
             // prompts that follow then feel like a confirmation of an explicit choice
@@ -408,6 +409,7 @@ private fun InstallUi(
     onCancelDownloadItem: (String) -> Unit = {},
     onCancelDownload: () -> Unit = {},
     onDismissDownloadError: () -> Unit = {},
+    onSkipCurrentSecurityChecks: () -> Unit = {},
     onConfirmInstall: () -> Unit = {},
     onDismissPreview: () -> Unit = {},
     onCancel: (java.util.UUID) -> Unit = {},
@@ -740,6 +742,10 @@ private fun InstallUi(
             ApkInfoContent(
                 apkInfo = uiState.pendingApkInfo,
                 onInstall = onConfirmInstall,
+                onSkipScanAndInstall = {
+                    onSkipCurrentSecurityChecks()
+                    onConfirmInstall()
+                },
                 onCancel = onDismissPreview,
                 onCheckVirusTotal = onCheckVirusTotal,
                 showKeepApkOption = showKeepApkOption,

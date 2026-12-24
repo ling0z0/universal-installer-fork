@@ -328,6 +328,7 @@ class InstallViewModel(
     fun restorePendingInstall(entry: PendingInstallStore.Entry, resumeBackgroundScans: Boolean = true) =
         parseDelegate.restorePendingInstall(entry, resumeBackgroundScans)
     fun scanVirusTotal(context: Context) = parseDelegate.scanVirusTotal(context)
+    fun skipSecurityChecksForCurrentInstall() = parseDelegate.skipSecurityChecksForCurrentInstall()
     
     fun confirmInstall(trackDialogTarget: Boolean = false, keepApk: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
