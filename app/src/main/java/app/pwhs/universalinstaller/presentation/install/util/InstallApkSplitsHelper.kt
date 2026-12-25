@@ -16,6 +16,7 @@ import app.pwhs.universalinstaller.presentation.install.RootApkParser
 import app.pwhs.universalinstaller.presentation.install.EmptySplitSequence
 import app.pwhs.universalinstaller.presentation.install.SingletonApkSequence
 import app.pwhs.universalinstaller.util.SignatureCheck
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ru.solrudev.ackpine.splits.Apk
@@ -99,6 +100,8 @@ object InstallApkSplitsHelper {
         val zipInspection = if (extension == "zip") {
             ZipPackageInspector.inspect(context, originalUri)
         } else null
+        val isBundleArchive = extension in setOf("apks", "xapk", "apkm") ||
+            zipInspection?.type is ZipPackageType.SplitBundle
 
         if (zipInspection != null && !zipInspection.isInstallable) {
             Timber.w("ZIP file is not an installable package: %s", fileName)
@@ -136,21 +139,12 @@ object InstallApkSplitsHelper {
 
         try {
             val sequence = splitPackage.get()
-            var entries = try {
+            val entries = try {
                 sequence.toList()
             } finally {
                 (sequence as? CloseableSequence<*>)?.close()
             }
 
-            if (entries.isEmpty() && extension in setOf("apks", "xapk", "apkm", "zip")) {
-                Timber.w("SplitPackage enumerated 0 entries for $originalUri (fileName=$fileName ext=$extension) — retrying as single APK")
-                val fallbackSequence = SingletonApkSequence(originalUri, context).toSplitPackage().get()
-                entries = try {
-                    fallbackSequence.toList()
-                } finally {
-                    (fallbackSequence as? CloseableSequence<*>)?.close()
-                }
-            }
             splitCount = entries.size
             if (entries.isEmpty() && baseApkUri != null) {
                 splitEntries.add(
@@ -167,6 +161,7 @@ object InstallApkSplitsHelper {
             // zero entries and baseApkUri stays null. Point a Base entry at the raw path instead —
             // RootTargetedInstaller installs it with `pm install-write <path>`, no copy involved.
             if (entries.isEmpty() && baseApkUri == null &&
+                !isBundleArchive &&
                 originalUri.scheme == "file" &&
                 originalUri.path?.let { !File(it).canRead() } == true
             ) {
@@ -261,8 +256,14 @@ object InstallApkSplitsHelper {
 
             applySmartPick(splitEntries, context)
             onPendingUrisResolved(splitEntries.filter { it.selected }.map { it.uri })
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.e(e, "Error reading SplitPackage entries")
+        }
+
+        if (isBundleArchive && baseApkUri == null) {
+            throw IllegalStateException("No base APK could be read from package archive: $fileName")
         }
 
         val uriForParsing = baseApkUri ?: originalUri
@@ -374,6 +375,8 @@ object InstallApkSplitsHelper {
                         parseFlags.toInt(),
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 Timber.w(t, "PackageManager failed to parse $fileName — falling back to metadata")
                 null
@@ -475,12 +478,16 @@ object InstallApkSplitsHelper {
                             }
                         }
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Timber.d(e, "Error scanning APK zip entries")
                 }
             }
 
             createdTempFile?.delete()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.e(e, "Error parsing APK with PackageManager")
         }

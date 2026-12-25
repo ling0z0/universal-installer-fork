@@ -136,7 +136,7 @@ fun detectInstallRisks(
     }
     // A stale VirusTotal verdict can survive on a stashed/restored session after the user has
     // turned VirusTotal off — it must not raise VirusTotal risks either.
-    if (!vtDisabled) {
+    if (!vtDisabled && !apkInfo.virusTotalSkipped) {
         when (val status = apkInfo.vtResult?.status) {
             VtStatus.MALICIOUS -> risks += InstallRisk.VtMalicious(apkInfo.vtResult.malicious, apkInfo.sha256)
             VtStatus.SUSPICIOUS -> risks += InstallRisk.VtSuspicious(apkInfo.vtResult.suspicious, apkInfo.sha256)

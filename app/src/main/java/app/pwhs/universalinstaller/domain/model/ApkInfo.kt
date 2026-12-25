@@ -60,6 +60,8 @@ data class ApkInfo(
     val trackers: List<TrackerInfo> = emptyList(),
     /** Whether tracker detection is currently running in the background. */
     val isScanningTrackers: Boolean = false,
+    /** User chose to install without waiting for the VirusTotal result. */
+    val virusTotalSkipped: Boolean = false,
 ) {
     val isRootRequested: Boolean
         get() = permissions.contains("android.permission.ACCESS_SUPERUSER")

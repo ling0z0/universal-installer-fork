@@ -257,7 +257,7 @@ class InstallParseDelegate(
         pendingOriginalUri = entry.originalUri
         obbDelegate.restore(entry.obbEntries, entry.attachedObbs)
         stashCurrentParsed()
-        if (resumeBackgroundScans && cleanedInfo != null) {
+        if (resumeBackgroundScans && cleanedInfo != null && !cleanedInfo.virusTotalSkipped) {
             val fallbackUri = entry.apkUris.firstOrNull()
             if (cleanedInfo.sha256.isBlank() || cleanedInfo.vtResult == null) {
                 launchHashLookupOnly(application, entry.originalUri, fallbackUri = fallbackUri)
@@ -293,7 +293,10 @@ class InstallParseDelegate(
 
     fun skipSecurityChecksForCurrentInstall() {
         invalidateSecurityScans()
-        _pendingApkInfo.value = _pendingApkInfo.value?.clearInProgressSecurityChecks()
+        _pendingApkInfo.value = _pendingApkInfo.value
+            ?.clearInProgressSecurityChecks()
+            ?.copy(virusTotalSkipped = true)
+        stashCurrentParsed()
     }
     
     fun scanVirusTotal(context: Context) {
@@ -304,7 +307,8 @@ class InstallParseDelegate(
         val fallbackUri = pendingApkUris?.firstOrNull()
         if (primaryUri == null && fallbackUri == null) return
         val fileName = expectedFileName ?: "APK"
-        val current = _pendingApkInfo.value ?: return
+        val current = _pendingApkInfo.value?.copy(virusTotalSkipped = false) ?: return
+        _pendingApkInfo.value = current
         val generation = securityScanGeneration.get()
         scanJob = scope.launch {
             if (InstallVirusTotalHelper.isDisabled(context, securityScannerOrchestrator)) return@launch

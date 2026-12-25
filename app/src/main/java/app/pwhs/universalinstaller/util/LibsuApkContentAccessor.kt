@@ -48,10 +48,12 @@ class LibsuApkContentAccessor(
             return ApkHashResult(fromResolver, resolveRealPathFromUri(context, uri))
         }
 
-        val path = resolveRealPathFromUri(context, uri) ?: uri.path ?: run {
-            Timber.d("Accessor.sha256 miss=no_path uri=$uri")
-            return null
-        }
+        val path = resolveRealPathFromUri(context, uri)
+            ?: uri.path?.takeIf { uri.scheme == ContentResolver.SCHEME_FILE }
+            ?: run {
+                Timber.d("Accessor.sha256 miss=no_path uri=$uri")
+                return null
+            }
         Timber.d("Accessor.sha256 path=$path file.canRead=${File(path).canRead()}")
 
         val file = File(path)
@@ -89,7 +91,23 @@ class LibsuApkContentAccessor(
     override fun openStream(context: Context, uri: Uri, preferPath: String?): InputStream? {
         Timber.d("Accessor.openStream enter uri=$uri preferPath=$preferPath")
 
-        val path = preferPath ?: resolveRealPathFromUri(context, uri) ?: uri.path
+        var resolverAttempted = false
+        fun openResolverStream(): InputStream? {
+            resolverAttempted = true
+            return runCatching {
+                context.contentResolver.openInputStream(uri)
+            }.onFailure { Timber.w(it, "Accessor.openStream resolver failed uri=$uri") }.getOrNull()
+        }
+
+        if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
+            openResolverStream()?.let {
+                Timber.d("Accessor.openStream hit=resolver")
+                return it
+            }
+        }
+
+        val path = preferPath ?: resolveRealPathFromUri(context, uri)
+            ?: uri.path?.takeIf { uri.scheme == ContentResolver.SCHEME_FILE }
         if (path != null) {
             val file = File(path)
             Timber.d("Accessor.openStream path=$path canRead=${file.canRead()}")
@@ -113,12 +131,12 @@ class LibsuApkContentAccessor(
             Timber.d("Accessor.openStream no_path")
         }
 
-        runCatching { context.contentResolver.openInputStream(uri) }
-            .onFailure { Timber.w(it, "Accessor.openStream resolver failed uri=$uri") }
-            .getOrNull()?.let {
+        if (!resolverAttempted) {
+            openResolverStream()?.let {
                 Timber.d("Accessor.openStream hit=resolver")
                 return it
             }
+        }
         Timber.w("Accessor.openStream miss=all uri=$uri root=${Shell.rootAccess()} mainThread=${isMainThread()}")
         return null
     }
@@ -134,7 +152,8 @@ class LibsuApkContentAccessor(
     override fun openChannel(context: Context, uri: Uri, preferPath: String?): FileChannel? {
         Timber.d("Accessor.openChannel enter uri=$uri preferPath=$preferPath")
 
-        val path = preferPath ?: resolveRealPathFromUri(context, uri) ?: uri.path
+        val path = preferPath ?: resolveRealPathFromUri(context, uri)
+            ?: uri.path?.takeIf { uri.scheme == ContentResolver.SCHEME_FILE }
         if (path == null) {
             Timber.d("Accessor.openChannel no_path uri=$uri")
             return null
@@ -177,7 +196,8 @@ class LibsuApkContentAccessor(
             return it
         }
 
-        val path = preferPath ?: resolveRealPathFromUri(context, uri) ?: uri.path
+        val path = preferPath ?: resolveRealPathFromUri(context, uri)
+            ?: uri.path?.takeIf { uri.scheme == ContentResolver.SCHEME_FILE }
         if (path != null) {
             val file = File(path)
             if (file.canRead() && file.length() > 0L) {
@@ -286,9 +306,11 @@ class LibsuApkContentAccessor(
         runCatching {
             context.contentResolver.query(uri, arrayOf("_data"), null, null, null)?.use { c ->
                 if (c.moveToFirst()) {
-                    val idx = c.getColumnIndexOrThrow("_data")
-                    val p = c.getString(idx)
-                    if (!p.isNullOrBlank()) return p
+                    val idx = c.getColumnIndex("_data")
+                    if (idx >= 0) {
+                        val p = c.getString(idx)
+                        if (!p.isNullOrBlank()) return p
+                    }
                 }
             }
         }.onFailure { Timber.w(it, "resolveRealPathFromUri failed uri=$uri") }
