@@ -62,6 +62,10 @@ data class ApkInfo(
     val isScanningTrackers: Boolean = false,
     /** User chose to install without waiting for the VirusTotal result. */
     val virusTotalSkipped: Boolean = false,
+    /** Split name from the APK manifest; null for a base APK. */
+    val splitName: String? = null,
+    /** True when the APK manifest was successfully inspected to distinguish base from split. */
+    val splitMetadataKnown: Boolean = false,
 ) {
     val isRootRequested: Boolean
         get() = permissions.contains("android.permission.ACCESS_SUPERUSER")

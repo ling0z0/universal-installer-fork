@@ -35,6 +35,7 @@ internal object RootApkParser {
 
     data class Parsed(
         val packageName: String,
+        val splitName: String?,
         val versionCode: Long,
         val versionName: String?,
         val permissions: List<String>,
@@ -88,6 +89,8 @@ internal object RootApkParser {
         val manifest = document.elements.firstOrNull { it.name == "manifest" } ?: return null
         val packageName = document.attrString(manifest, 0, "package")
             ?.takeIf { it.isNotBlank() } ?: return null
+        val splitName = document.attrString(manifest, 0, "split")
+            ?.takeIf { it.isNotBlank() }
 
         val usesSdk = document.elements.firstOrNull { it.name == "uses-sdk" }
         val permissions = document.elements
@@ -109,6 +112,7 @@ internal object RootApkParser {
 
         return Parsed(
             packageName = packageName,
+            splitName = splitName,
             versionCode = document.attrInt(manifest, ATTR_VERSION_CODE, "versionCode")?.toLong() ?: 0L,
             versionName = document.attrString(manifest, ATTR_VERSION_NAME, "versionName"),
             permissions = permissions,

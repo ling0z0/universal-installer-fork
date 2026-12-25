@@ -45,6 +45,8 @@ internal object RootApkMetadata {
         val isAndroidAutoSupported: Boolean = false,
         val isWearOsSupported: Boolean = false,
         val sizeBytes: Long = -1L,
+        val splitName: String? = null,
+        val splitMetadataKnown: Boolean = false,
     )
 
     private const val MAX_PARSED = 200
@@ -90,14 +92,45 @@ internal object RootApkMetadata {
             if (cachedInfo != null) return cachedInfo to cachedIcon
         }
         // 1) Root process parses the archive in place — no cache copy is produced.
-        val pair = runCatching { parseViaRootService(context, path) }
+        val servicePair = runCatching { parseViaRootService(context, path) }
             .onFailure { Timber.w(it, "Root service parse failed for %s", path) }
             .getOrNull()
-            // 2) Last resort: short-lived copy under cacheDir.
-            ?: parseWithPackageManager(context, path)
-        synchronized(infoCache) { infoCache.put(path, pair.first) }
-        pair.second?.let { bmp -> synchronized(iconCache) { iconCache.put(path, bmp) } }
-        return pair
+        val packageManagerResult = if (servicePair == null) {
+            runCatching { parseWithPackageManager(context, path) }
+        } else null
+        val pair = servicePair ?: packageManagerResult?.getOrNull()
+        val manifest = if (pair == null || !pair.first.splitMetadataKnown || pair.second == null) {
+            runCatching { RootApkParser.parse(context, path) }
+                .onFailure { Timber.w(it, "Root manifest parse failed for %s", path) }
+                .getOrNull()
+        } else null
+        val info = pair?.first?.copy(
+            splitName = manifest?.splitName ?: pair.first.splitName,
+            splitMetadataKnown = manifest != null || pair.first.splitMetadataKnown,
+        ) ?: manifest?.let {
+            Info(
+                packageName = it.packageName,
+                versionCode = it.versionCode,
+                versionName = it.versionName,
+                permissions = it.permissions,
+                minSdk = it.minSdk,
+                targetSdk = it.targetSdk,
+                certSha256 = it.certSha256,
+                abis = it.abis,
+                isAndroidAutoSupported = it.isAndroidAutoSupported,
+                isWearOsSupported = it.isWearOsSupported,
+                sizeBytes = it.sizeBytes,
+                splitName = it.splitName,
+                splitMetadataKnown = true,
+            )
+        } ?: run {
+            packageManagerResult?.exceptionOrNull()?.let { throw it }
+            error("Could not parse APK metadata for $path")
+        }
+        val bitmap = pair?.second ?: manifest?.icon?.let(::drawableToBitmap)
+        synchronized(infoCache) { infoCache.put(path, info) }
+        bitmap?.let { synchronized(iconCache) { iconCache.put(path, it) } }
+        return info to bitmap
     }
 
     /**
@@ -128,6 +161,8 @@ internal object RootApkMetadata {
             isAndroidAutoSupported = false,
             isWearOsSupported = features.contains("android.hardware.type.watch"),
             sizeBytes = bundle.getLong("sizeBytes", -1L),
+            splitName = bundle.getString("splitName"),
+            splitMetadataKnown = bundle.getBoolean("splitMetadataKnown"),
         )
         return info to icon
     }
@@ -198,6 +233,8 @@ internal object RootApkMetadata {
                 isAndroidAutoSupported = false,
                 isWearOsSupported = isWear,
                 sizeBytes = temp.length(),
+                splitName = archive.splitNames?.firstOrNull(),
+                splitMetadataKnown = true,
             )
             return info to icon
         } finally {

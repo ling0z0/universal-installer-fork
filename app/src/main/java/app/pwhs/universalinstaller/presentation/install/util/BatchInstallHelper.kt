@@ -8,6 +8,7 @@ import app.pwhs.universalinstaller.domain.model.SplitType
 import app.pwhs.universalinstaller.presentation.install.BatchApkEntry
 import app.pwhs.universalinstaller.presentation.install.BatchInstallState
 import app.pwhs.universalinstaller.util.extension.getDisplayName
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -75,7 +76,9 @@ object BatchInstallHelper {
                     selected = splitUris.isNotEmpty(),
                     parseError = if (splitUris.isEmpty()) "No installable splits found" else null,
                 )
-            } catch (t: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Exception) {
                 Timber.e(t, "Batch parse failed for $uri")
                 entries += BatchApkEntry(
                     uri = uri,
@@ -111,29 +114,73 @@ object BatchInstallHelper {
         mergedLabel: String,
     ): List<BatchApkEntry> {
         if (useMerge) {
-            return entries.groupBy { "${it.apkInfo.packageName}_${it.apkInfo.versionCode}" }
-                .map { (_, group) ->
-                    if (group.size > 1 && group.all { it.parseError == null }) {
-                        val representative = group.find { g ->
-                            g.apkInfo.splitEntries.any { it.type == SplitType.Base }
-                        } ?: group.first()
+            return entries.groupBy { it.apkInfo.packageName to it.apkInfo.versionCode }
+                .values.flatMap { group ->
+                    if (group.any { it.parseError != null }) return@flatMap group
 
-                        val allSplitUris = group.flatMap { it.splitUris }.distinct()
-                        representative.copy(
-                            splitUris = allSplitUris,
-                            conflictLabel = mergedLabel,
-                            apkInfo = representative.apkInfo.copy(
-                                splitCount = allSplitUris.size,
-                                fileSizeBytes = group.sumOf { it.apkInfo.fileSizeBytes }
+                    val splitEntries = group.flatMap { it.apkInfo.splitEntries }
+                    val bases = splitEntries.filter { it.type == SplitType.Base }
+                    val splits = splitEntries.filter { it.type != SplitType.Base }
+                    val knownStandaloneSplit = group.any {
+                        it.apkInfo.splitMetadataKnown && it.apkInfo.splitName != null
+                    }
+                    if (group.size == 1 && bases.size == 1) return@flatMap group
+                    if (group.size == 1 && bases.isEmpty() && splits.isEmpty() && !knownStandaloneSplit) {
+                        return@flatMap group
+                    }
+                    val splitUris = group.flatMap { it.splitUris }.distinct()
+                    val isValidSplitSet =
+                        group.first().apkInfo.packageName.isNotBlank() &&
+                            group.first().apkInfo.packageName != "Unknown" &&
+                            group.first().apkInfo.versionCode > 0L &&
+                            bases.size == 1 &&
+                            splits.isNotEmpty() &&
+                            splitEntries.size == splitUris.size &&
+                            splits.map { it.name }.distinct().size == splits.size
+
+                    when {
+                        isValidSplitSet -> {
+                            val orderedEntries = bases + splits.sortedBy { it.name }
+                            val representative = group.first { entry ->
+                                entry.apkInfo.splitEntries.any { it.type == SplitType.Base }
+                            }
+                            listOf(
+                                representative.copy(
+                                    splitUris = orderedEntries.map { it.uri },
+                                    sourceUris = group.flatMap { it.sourceUris }.distinct(),
+                                    conflictLabel = mergedLabel,
+                                    apkInfo = representative.apkInfo.copy(
+                                        splitCount = orderedEntries.size,
+                                        fileSizeBytes = group.sumOf { it.apkInfo.fileSizeBytes },
+                                        splitEntries = orderedEntries,
+                                    ),
+                                )
                             )
-                        )
-                    } else {
-                        group.first()
+                        }
+                        splits.isNotEmpty() || knownStandaloneSplit -> group.map {
+                            it.copy(
+                                selected = false,
+                                parseError = "Split APK set is incomplete or ambiguous",
+                            )
+                        }
+                        else -> group.mapIndexed { index, entry ->
+                            if (index == 0) entry
+                            else entry.copy(selected = false, conflictLabel = dupLabel)
+                        }
                     }
                 }
         } else {
             val seen = mutableSetOf<String>()
-            return entries.map { e ->
+            return entries.map { entry ->
+                val hasBase = entry.apkInfo.splitEntries.any { it.type == SplitType.Base }
+                val hasSplit = entry.apkInfo.splitEntries.any { it.type != SplitType.Base } ||
+                    (entry.apkInfo.splitMetadataKnown && entry.apkInfo.splitName != null)
+                val e = if (entry.parseError == null && hasSplit && !hasBase) {
+                    entry.copy(
+                        selected = false,
+                        parseError = "Split APK requires its matching base APK",
+                    )
+                } else entry
                 when {
                     e.parseError != null -> e
                     e.apkInfo.packageName.isBlank() || e.apkInfo.packageName == "Unknown" -> e

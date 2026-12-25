@@ -260,6 +260,9 @@ internal object InstallViewModelHelper {
                     dialogDelegate.installSuccess()
                     dialogDelegate.clearTarget()
                 },
+                onFailure = { error ->
+                    dialogDelegate.installFailed(error)
+                },
             )
         }
     }

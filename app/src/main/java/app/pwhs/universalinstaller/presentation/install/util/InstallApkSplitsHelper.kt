@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.provider.OpenableColumns
 import app.pwhs.core.install.ZipPackageInspector
 import app.pwhs.core.install.ZipPackageType
 import app.pwhs.core.util.WatchAppCheck
@@ -13,22 +12,16 @@ import app.pwhs.universalinstaller.domain.model.SplitEntry
 import app.pwhs.universalinstaller.domain.model.SplitType
 import app.pwhs.universalinstaller.presentation.install.RootApkMetadata
 import app.pwhs.universalinstaller.presentation.install.RootApkParser
-import app.pwhs.universalinstaller.presentation.install.EmptySplitSequence
-import app.pwhs.universalinstaller.presentation.install.SingletonApkSequence
 import app.pwhs.universalinstaller.util.SignatureCheck
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ru.solrudev.ackpine.splits.Apk
-import ru.solrudev.ackpine.splits.ApkSplits.validate
 import ru.solrudev.ackpine.splits.CloseableSequence
 import ru.solrudev.ackpine.splits.SplitPackage
-import ru.solrudev.ackpine.splits.SplitPackage.Companion.toSplitPackage
-import ru.solrudev.ackpine.splits.ZippedApkSplits
 import ru.solrudev.ackpine.splits.get
 import timber.log.Timber
 import java.io.File
-import java.util.Locale
 import java.util.zip.ZipFile
 
 object InstallApkSplitsHelper {
@@ -37,33 +30,7 @@ object InstallApkSplitsHelper {
         context: Context,
         uri: Uri,
         extension: String,
-    ): SplitPackage.Provider {
-        val rawExt = extension.lowercase()
-        val ext = if (PackageFileFilter.isSupportedExtension(rawExt)) rawExt else "apk"
-        return when {
-            ext == "apk" ||
-                    context.contentResolver.getType(uri)?.lowercase() ==
-                    "application/vnd.android.package-archive" ->
-                SingletonApkSequence(uri, context).toSplitPackage()
-            ext == "zip" -> {
-                val inspection = ZipPackageInspector.inspect(context, uri)
-                when (inspection.type) {
-                    is ZipPackageType.SingleApk -> SingletonApkSequence(uri, context).toSplitPackage()
-                    is ZipPackageType.SplitBundle -> ZippedApkSplits.getApksForUri(uri, context)
-                        .validate()
-                        .toSplitPackage()
-                        .filterCompatible(context)
-                    is ZipPackageType.NotAPackage -> EmptySplitSequence().toSplitPackage()
-                }
-            }
-            ext in listOf("apks", "xapk", "apkm") ->
-                ZippedApkSplits.getApksForUri(uri, context)
-                    .validate()
-                    .toSplitPackage()
-                    .filterCompatible(context)
-            else -> SingletonApkSequence(uri, context).toSplitPackage()
-        }
-    }
+    ): SplitPackage.Provider = InstallApkSplitProviderFactory.build(context, uri, extension)
 
     suspend fun extractApkInfoAndCacheUris(
         context: Context,
@@ -76,26 +43,9 @@ object InstallApkSplitsHelper {
         val pm = context.packageManager
         val rawExt = fileName.substringAfterLast('.', "").lowercase()
         val extension = if (PackageFileFilter.isSupportedExtension(rawExt)) rawExt else "apk"
-        val fileFormat = when (extension) {
-            "apk" -> "APK"
-            "apks" -> "APKS (Split Bundle)"
-            "xapk" -> "XAPK (Split Bundle)"
-            "apkm" -> "APKM (Split Bundle)"
-            "zip" -> "ZIP Archive"
-            else -> extension.uppercase()
-        }
+        val fileFormat = InstallApkSplitProviderFactory.fileFormat(extension)
 
-        val fileSize = try {
-            context.contentResolver.query(originalUri, arrayOf(OpenableColumns.SIZE), null, null, null)
-                ?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                        if (idx >= 0) cursor.getLong(idx) else 0L
-                    } else 0L
-                } ?: 0L
-        } catch (_: Exception) {
-            0L
-        }
+        val fileSize = InstallApkFileMetadata.sizeBytes(context, originalUri)
 
         val zipInspection = if (extension == "zip") {
             ZipPackageInspector.inspect(context, originalUri)
@@ -254,7 +204,8 @@ object InstallApkSplitsHelper {
                 }
             }
 
-            applySmartPick(splitEntries, context)
+            InstallApkSplitSelectionHelper.applySmartPick(splitEntries, context)
+            splitEntries.sortWith(compareBy<SplitEntry>({ it.type != SplitType.Base }, { it.name }))
             onPendingUrisResolved(splitEntries.filter { it.selected }.map { it.uri })
         } catch (e: CancellationException) {
             throw e
@@ -278,6 +229,8 @@ object InstallApkSplitsHelper {
         var certSha256 = ""
         var isAndroidAutoSupported = false
         var isWearOsSupported = false
+        var apkSplitName: String? = null
+        var splitMetadataKnown = false
 
         // Restricted path: parse in memory from range reads. This is the whole point — no temp
         // copy, no PackageManager, and the returned splitEntries already point at the original file.
@@ -293,6 +246,15 @@ object InstallApkSplitsHelper {
             }
             val (info, icon) = meta
             if (info != null) {
+                apkSplitName = info.splitName
+                splitMetadataKnown = info.splitMetadataKnown
+                InstallApkSplitMetadata.updateSingleApkSplitEntry(
+                    splitEntries,
+                    uriForParsing,
+                    fileSize,
+                    apkSplitName,
+                    splitMetadataKnown,
+                )
                 return ApkInfo(
                     appName = fileName.substringBeforeLast('.'),
                     packageName = info.packageName,
@@ -313,6 +275,8 @@ object InstallApkSplitsHelper {
                     isAndroidAutoSupported = info.isAndroidAutoSupported,
                     isWearOsSupported = info.isWearOsSupported,
                     trackers = emptyList(),
+                    splitName = apkSplitName,
+                    splitMetadataKnown = splitMetadataKnown,
                 )
             }
             Timber.w("Root PackageManager parse failed for %s — returning metadata-only entry", restrictedPath)
@@ -336,6 +300,8 @@ object InstallApkSplitsHelper {
                 isAndroidAutoSupported = false,
                 isWearOsSupported = false,
                 trackers = emptyList(),
+                splitName = apkSplitName,
+                splitMetadataKnown = splitMetadataKnown,
             )
         }
 
@@ -389,6 +355,8 @@ object InstallApkSplitsHelper {
             }
 
             if (packageInfo != null) {
+                apkSplitName = packageInfo.splitNames?.firstOrNull()
+                splitMetadataKnown = true
                 packageInfo.applicationInfo?.sourceDir = parseFile.absolutePath
                 packageInfo.applicationInfo?.publicSourceDir = parseFile.absolutePath
 
@@ -419,11 +387,7 @@ object InstallApkSplitsHelper {
                 if (ackpinePackageName.isEmpty()) ackpinePackageName = packageInfo.packageName
                 if (ackpineVersionName.isEmpty()) ackpineVersionName = packageInfo.versionName ?: ""
                 if (ackpineVersionCode == 0L) {
-                    ackpineVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        packageInfo.longVersionCode
-                    } else {
-                        @Suppress("DEPRECATION") packageInfo.versionCode.toLong()
-                    }
+                    ackpineVersionCode = InstallApkFileMetadata.versionCode(packageInfo)
                 }
                 if (icon == null && extension != "apk") {
                     icon = InstallApkFallbackHelper.loadBundleIconDrawable(context, originalUri)
@@ -438,12 +402,22 @@ object InstallApkSplitsHelper {
                 isAndroidAutoSupported = isAndroidAutoSupported || fb.isAndroidAutoSupported
                 isWearOsSupported = isWearOsSupported || fb.isWearOsSupported
                 ackpinePackageName = ackpinePackageName.ifEmpty { fb.packageName.orEmpty() }
+                apkSplitName = fb.splitName
+                splitMetadataKnown = fb.splitMetadataKnown
                 ackpineVersionName = ackpineVersionName.ifEmpty { fb.versionName.orEmpty() }
                 if (ackpineVersionCode == 0L && fb.versionCode > 0L) ackpineVersionCode = fb.versionCode
                 val (fbSha256, fbCertInfo) = InstallApkFallbackHelper.extractFallbackSignatureInfo(parseFile, signingSchemes)
                 if (certSha256.isBlank()) certSha256 = fbSha256
                 if (apkSignatureInfo == null) apkSignatureInfo = fbCertInfo
             }
+
+            InstallApkSplitMetadata.updateSingleApkSplitEntry(
+                splitEntries,
+                uriForParsing,
+                fileSize,
+                apkSplitName,
+                splitMetadataKnown,
+            )
 
             if (parseFile.exists()) {
                 try {
@@ -514,61 +488,11 @@ object InstallApkSplitsHelper {
             isAndroidAutoSupported = isAndroidAutoSupported,
             isWearOsSupported = isWearOsSupported,
             trackers = emptyList(),
+            splitName = apkSplitName,
+            splitMetadataKnown = splitMetadataKnown,
         )
     }
 
-    fun applySmartPick(entries: MutableList<SplitEntry>, context: Context) {
-        if (entries.size <= 1) {
-            for (i in entries.indices) {
-                if (!entries[i].selected) entries[i] = entries[i].copy(selected = true)
-            }
-            return
-        }
-
-        val abiPriority = Build.SUPPORTED_ABIS.orEmpty().mapIndexed { i, abi ->
-            abi.replace('-', '_').lowercase() to i
-        }.toMap()
-        val bestLibsPriority = entries
-            .filter { it.type == SplitType.Libs }
-            .minOfOrNull { abiPriority[it.name.replace('-', '_').lowercase()] ?: Int.MAX_VALUE }
-
-        val deviceDpi = context.resources.displayMetrics.densityDpi
-        val densityBest = entries
-            .filter { it.type == SplitType.ScreenDensity }
-            .minByOrNull {
-                val dpi = it.name.removeSuffix("dpi").toIntOrNull() ?: Int.MAX_VALUE
-                kotlin.math.abs(dpi - deviceDpi)
-            }
-            ?.name
-
-        val userLangs = run {
-            val list = androidx.core.os.LocaleListCompat.getDefault()
-            (0 until list.size()).flatMap {
-                val loc = list[it]
-                if (loc != null) listOf(loc.toLanguageTag().lowercase(), loc.language.lowercase()) else emptyList()
-            }
-        }.toSet() + "en"
-
-        for (i in entries.indices) {
-            val e = entries[i]
-            val keep = when (e.type) {
-                SplitType.Base, SplitType.Feature, SplitType.Other -> true
-                SplitType.Libs -> {
-                    val normalized = e.name.replace('-', '_').lowercase()
-                    val p = abiPriority[normalized] ?: Int.MAX_VALUE
-                    val isBest = p == bestLibsPriority
-                    val bestAbi = abiPriority.entries.find { it.value == bestLibsPriority }?.key
-                    val containsBest = bestAbi != null && normalized.contains(bestAbi)
-                    isBest || containsBest
-                }
-                SplitType.ScreenDensity -> e.name.equals(densityBest, ignoreCase = true)
-                SplitType.Locale -> {
-                    val splitTag = e.name.lowercase()
-                    val splitBase = splitTag.substringBefore('-').substringBefore('_')
-                    splitTag in userLangs || splitBase in userLangs
-                }
-            }
-            if (e.selected != keep) entries[i] = e.copy(selected = keep)
-        }
-    }
+    fun applySmartPick(entries: MutableList<SplitEntry>, context: Context) =
+        InstallApkSplitSelectionHelper.applySmartPick(entries, context)
 }

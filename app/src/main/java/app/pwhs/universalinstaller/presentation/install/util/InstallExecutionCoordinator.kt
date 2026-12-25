@@ -241,6 +241,7 @@ object InstallExecutionCoordinator {
         val isPrivilegedBackend = backendName == "Shizuku" || backendName == "Root"
 
         for (entry in picked) {
+            val sourceUris = entry.sourceUris.ifEmpty { listOf(entry.uri) }
             val iconPath = InstallSessionManager.cacheIcon(application, entry.apkInfo)
             val opType = when {
                 entry.apkInfo.installedVersionCode == null || entry.apkInfo.installedVersionCode == 0L -> "INSTALL"
@@ -257,7 +258,7 @@ object InstallExecutionCoordinator {
                 iconPath = iconPath,
                 uris = entry.splitUris,
                 originalUri = entry.uri,
-                deleteAfterInstall = deleteAfterInstall,
+                deleteAfterInstall = deleteAfterInstall && sourceUris.size == 1,
                 allowDowngrade = isDowngrade(entry.apkInfo),
                 installerMode = backendName,
                 operationType = opType,
@@ -278,6 +279,18 @@ object InstallExecutionCoordinator {
                 }
             } else null
 
+            val onInstallSuccess: (suspend () -> Unit)? =
+                if ((deleteAfterInstall && sourceUris.size > 1) || batchOnSuccess != null) {
+                    {
+                        if (deleteAfterInstall && sourceUris.size > 1) {
+                            sourceUris.forEach { uri ->
+                                SourceFileDeleter.deleteSourceFileAndWarn(application, uri)
+                            }
+                        }
+                        batchOnSuccess?.invoke()
+                    }
+                } else null
+
             val pkgName = entry.apkInfo.packageName
             val appLabel = entry.apkInfo.appName.ifBlank { entry.fileName }
             controller.install(
@@ -286,9 +299,9 @@ object InstallExecutionCoordinator {
                 scope = scope,
                 context = application,
                 originalUri = entry.uri,
-                deleteAfterInstall = deleteAfterInstall,
+                deleteAfterInstall = deleteAfterInstall && sourceUris.size == 1,
                 allowDowngrade = isDowngrade(entry.apkInfo),
-                onSuccess = batchOnSuccess,
+                onSuccess = onInstallSuccess,
                 onSessionCreated = { id ->
                     onSessionTracked?.invoke(id, pkgName, appLabel, iconPath)
                 },
@@ -304,21 +317,31 @@ object InstallExecutionCoordinator {
         sessionId: UUID,
         resolveActiveController: suspend () -> BaseInstallController,
         onSuccess: () -> Unit,
+        onFailure: (String) -> Unit = {},
     ) {
+        val units = resolveSkippedInstallUnits(application, listOf(uri), onFailure) ?: return
+        if (units.size != 1) {
+            val message = "Expected one install package, found ${units.size}"
+            Timber.e(message)
+            showSkippedInstallFailure(application, message, onFailure)
+            return
+        }
+        val unit = units.single()
         val deleteAfterInstall = InstallSessionManager.readDeleteApkPref(application)
         val controller = resolveActiveController()
         val sessionData = SessionData(
             id = sessionId,
             name = fileName,
             appName = fileName,
+            packageName = unit.packageName,
         )
         controller.install(
-            uris = listOf(uri),
+            uris = unit.uris,
             sessionData = sessionData,
             scope = scope,
             context = application,
             originalUri = uri,
-            deleteAfterInstall = deleteAfterInstall,
+            deleteAfterInstall = deleteAfterInstall && unit.sourceUris.size == 1,
             onSuccess = onSuccess,
         )
     }
@@ -329,25 +352,61 @@ object InstallExecutionCoordinator {
         uris: List<Uri>,
         resolveActiveController: suspend () -> BaseInstallController,
     ) {
+        val units = resolveSkippedInstallUnits(application, uris) ?: return
         val deleteAfterInstall = InstallSessionManager.readDeleteApkPref(application)
         val controller = resolveActiveController()
-        for (uri in uris) {
-            val fileName = application.contentResolver.getDisplayName(uri)
+        for (unit in units) {
             val sessionData = SessionData(
                 id = UUID.randomUUID(),
-                name = fileName,
-                appName = fileName,
+                name = unit.sourceName,
+                appName = unit.sourceName,
+                packageName = unit.packageName,
             )
+            val onSuccess: (suspend () -> Unit)? =
+                if (deleteAfterInstall && unit.sourceUris.size > 1) {
+                    {
+                        unit.sourceUris.forEach { sourceUri ->
+                            SourceFileDeleter.deleteSourceFileAndWarn(application, sourceUri)
+                        }
+                    }
+                } else null
             controller.install(
-                uris = listOf(uri),
+                uris = unit.uris,
                 sessionData = sessionData,
                 scope = scope,
                 context = application,
-                originalUri = uri,
-                deleteAfterInstall = deleteAfterInstall,
-                onSuccess = null,
+                originalUri = unit.sourceUri,
+                deleteAfterInstall = deleteAfterInstall && unit.sourceUris.size == 1,
+                onSuccess = onSuccess,
             )
         }
+    }
+
+    private suspend fun resolveSkippedInstallUnits(
+        application: Application,
+        uris: List<Uri>,
+        onFailure: (String) -> Unit = {},
+    ): List<ApkInstallUnit>? = try {
+        SplitPackageInstallResolver.resolve(application, uris)
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        Timber.e(e, "Failed to resolve APK install units while skipping analysis")
+        showSkippedInstallFailure(application, e.message.orEmpty(), onFailure)
+        null
+    }
+
+    private suspend fun showSkippedInstallFailure(
+        application: Application,
+        message: String,
+        onFailure: (String) -> Unit = {},
+    ) = withContext(Dispatchers.Main) {
+        Toast.makeText(
+            application,
+            application.getString(R.string.dialog_parse_failed_text),
+            Toast.LENGTH_LONG,
+        ).show()
+        onFailure(message)
     }
 
     private fun triggerDex2oatOptimization(

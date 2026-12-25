@@ -15,6 +15,8 @@ import java.util.zip.ZipFile
 internal data class FallbackApkParsed(
     val appName: String? = null,
     val packageName: String? = null,
+    val splitName: String? = null,
+    val splitMetadataKnown: Boolean = false,
     val versionName: String? = null,
     val versionCode: Long = 0L,
     val icon: Drawable? = null,
@@ -52,6 +54,8 @@ internal object InstallApkFallbackHelper {
         return FallbackApkParsed(
             appName = bundleMeta?.appName ?: manifest?.appLabel,
             packageName = manifest?.packageName ?: bundleMeta?.packageName,
+            splitName = manifest?.splitName,
+            splitMetadataKnown = manifest != null,
             versionName = manifest?.versionName ?: bundleMeta?.versionName,
             versionCode = manifest?.versionCode?.takeIf { it > 0L } ?: bundleMeta?.versionCode ?: 0L,
             icon = bundleIcon,

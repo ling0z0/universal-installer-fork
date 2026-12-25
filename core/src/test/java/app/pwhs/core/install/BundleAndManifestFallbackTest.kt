@@ -87,6 +87,7 @@ class BundleAndManifestFallbackTest {
         val parsed = ApkManifestFallbackParser.parseBinaryXml(axml)
         assertNotNull(parsed)
         assertEquals("com.google.android.apps.antigravity", parsed?.packageName)
+        assertEquals("config.arm64_v8a", parsed?.splitName)
         assertEquals("2026.12.18", parsed?.versionName)
         assertEquals(1000000144L, parsed?.versionCode)
         assertEquals(34, parsed?.minSdk)
@@ -101,6 +102,8 @@ class BundleAndManifestFallbackTest {
             "manifest",
             "package",
             "com.google.android.apps.antigravity",
+            "split",
+            "config.arm64_v8a",
             "versionCode",
             "versionName",
             "2026.12.18",
@@ -125,6 +128,7 @@ class BundleAndManifestFallbackTest {
                 idx("manifest"),
                 listOf(
                     Attr(idx("package"), idx("com.google.android.apps.antigravity"), 0x03, idx("com.google.android.apps.antigravity")),
+                    Attr(idx("split"), idx("config.arm64_v8a"), 0x03, idx("config.arm64_v8a")),
                     Attr(idx("versionCode"), -1, 0x10, 1000000144),
                     Attr(idx("versionName"), idx("2026.12.18"), 0x03, idx("2026.12.18")),
                     Attr(idx("compileSdkVersion"), -1, 0x10, 37),

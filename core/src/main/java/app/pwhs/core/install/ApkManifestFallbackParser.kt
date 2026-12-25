@@ -7,6 +7,7 @@ import java.util.zip.ZipFile
 
 data class FallbackManifestInfo(
     val packageName: String? = null,
+    val splitName: String? = null,
     val versionName: String? = null,
     val versionCode: Long = 0L,
     val minSdk: Int = 0,
@@ -74,6 +75,7 @@ object ApkManifestFallbackParser {
         var resIds = IntArray(0)
 
         var packageName: String? = null
+        var splitName: String? = null
         var versionName: String? = null
         var versionCodeLow = 0L
         var versionCodeMajor = 0L
@@ -132,6 +134,7 @@ object ApkManifestFallbackParser {
                             when (elemName) {
                                 "manifest" -> when {
                                     attrName == "package" -> packageName = strVal ?: packageName
+                                    attrName == "split" -> splitName = strVal ?: splitName
                                     resId == ATTR_VERSION_NAME || attrName == "versionName" ->
                                         versionName = strVal ?: versionName
                                     resId == ATTR_VERSION_CODE || attrName == "versionCode" ->
@@ -190,6 +193,7 @@ object ApkManifestFallbackParser {
         val combinedVersionCode = (versionCodeMajor shl 32) or versionCodeLow
         return FallbackManifestInfo(
             packageName = packageName,
+            splitName = splitName,
             versionName = versionName,
             versionCode = combinedVersionCode,
             minSdk = minSdk,

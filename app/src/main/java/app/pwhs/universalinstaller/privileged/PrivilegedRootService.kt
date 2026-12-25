@@ -110,6 +110,8 @@ class PrivilegedRootService : RootService() {
                 },
             )
             out.putString("versionName", archive.versionName)
+            out.putString("splitName", archive.splitNames?.firstOrNull())
+            out.putBoolean("splitMetadataKnown", true)
             out.putStringArray("permissions", archive.requestedPermissions)
             out.putStringArray("features", archive.reqFeatures?.mapNotNull { it.name }?.toTypedArray())
             out.putInt("minSdk", appInfo.minSdkVersion)

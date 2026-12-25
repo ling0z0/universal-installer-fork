@@ -1,14 +1,13 @@
 package app.pwhs.universalinstaller.presentation.install.util
 
 import android.app.Application
-import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.core.util.StorageUtil
 import app.pwhs.universalinstaller.presentation.install.BatchInstallState
 import app.pwhs.universalinstaller.presentation.install.controller.BaseInstallController
-import com.topjohnwu.superuser.Shell
+import app.pwhs.universalinstaller.util.extension.getDisplayName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,7 +15,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import java.io.File
 import java.util.UUID
 
 class InstallBatchDelegate(
@@ -49,12 +47,17 @@ class InstallBatchDelegate(
         )
         batchParseJob?.cancel()
         batchParseJob = scope.launch {
-            val effectiveUris = uris.map { prepareParseUri(context, it) }
-            // Option A: temp parse copies are NOT deleted here. They may be referenced by
-            // BatchInstallState.Ready(entries).splitUris and consumed by executeBatchInstall
-            // after this coroutine returns. Reclamation handled by AppCacheManager's TTL sweep / clearCache.
             try {
-                val entries = BatchInstallHelper.parseBatchUrisWithAckpine(
+                val effectiveUris = uris.map { uri ->
+                    SplitPackageInstallResolver.prepareUriForParsing(
+                        context = context,
+                        uri = uri,
+                        displayName = context.contentResolver.getDisplayName(uri),
+                        accessor = contentAccessor,
+                    )
+                }
+                val originalByEffectiveUri = effectiveUris.zip(uris).toMap()
+                val parsedEntries = BatchInstallHelper.parseBatchUrisWithAckpine(
                     context = context,
                     uris = effectiveUris,
                     useMerge = mergeSplits,
@@ -62,6 +65,16 @@ class InstallBatchDelegate(
                         _batchState.value = BatchInstallState.Parsing(uris, processed, total)
                     },
                 )
+                val entries = parsedEntries.map { entry ->
+                    val originalUri = originalByEffectiveUri[entry.uri] ?: entry.uri
+                    entry.copy(
+                        uri = originalUri,
+                        sourceUris = entry.sourceUris
+                            .map { originalByEffectiveUri[it] ?: it }
+                            .distinct()
+                            .ifEmpty { listOf(originalUri) },
+                    )
+                }
                 _batchState.value = BatchInstallState.Ready(entries)
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
@@ -142,27 +155,4 @@ class InstallBatchDelegate(
             )
         }
     }
-}
-
-private fun prepareParseUri(context: Context, uri: Uri): Uri {
-    if (uri.scheme == ContentResolver.SCHEME_CONTENT) return uri
-    val path = uri.path ?: return uri
-    if (File(path).canRead()) return uri
-    return copyApkToCacheForParsing(context, path)?.let { Uri.fromFile(it) } ?: uri
-}
-
-private fun copyApkToCacheForParsing(context: Context, originalPath: String): File? {
-    if (!Shell.rootAccess()) return null
-    val dest = File(
-        context.cacheDir,
-        "batch_parse_${originalPath.hashCode().toUInt()}_${Thread.currentThread().id}.apk",
-    )
-    val src = "'" + originalPath.replace("'", "'\\''") + "'"
-    val dst = "'" + dest.absolutePath.replace("'", "'\\''") + "'"
-    val result = Shell.cmd("cp $src $dst && chmod 644 $dst").exec()
-    if (result.isSuccess && dest.exists() && dest.length() > 0L) return dest
-    val detail = (result.out + result.err).joinToString("\n").ifBlank { "exit=${result.code}" }
-    Timber.w("InstallBatchDelegate copyApkToCacheForParsing failed: $detail")
-    runCatching { if (dest.exists()) dest.delete() }
-    return null
 }

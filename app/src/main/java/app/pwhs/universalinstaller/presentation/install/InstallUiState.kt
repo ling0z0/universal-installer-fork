@@ -148,6 +148,8 @@ data class BatchApkEntry(
     val splitUris: List<android.net.Uri>,
     val selected: Boolean = true,
     val parseError: String? = null,
+    /** Original input files represented by this row, including merged loose split APKs. */
+    val sourceUris: List<android.net.Uri> = listOf(uri),
     /**
      * Soft warning — e.g. another entry in the batch already targets the same package name.
      * Unlike [parseError], the entry is still installable; the label just flags a likely conflict

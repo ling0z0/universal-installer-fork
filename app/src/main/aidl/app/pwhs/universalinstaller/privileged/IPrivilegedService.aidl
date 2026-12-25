@@ -25,8 +25,8 @@ interface IPrivilegedService {
      * Parse an archive that only root can read, inside this root process — no copy to the
      * app cache is made. Returns an empty Bundle when parsing fails.
      *
-     * Keys: packageName, versionCode, versionName, permissions, features,
-     *       minSdk, targetSdk, certSha256, sizeBytes, iconPng.
+     * Keys: packageName, splitName, splitMetadataKnown, versionCode, versionName,
+     *       permissions, features, minSdk, targetSdk, certSha256, sizeBytes, iconPng.
      *
      * `iconSizePx` is the square edge the icon is rasterised to before PNG compression.
      */
