@@ -36,6 +36,10 @@ class ApkFileIconFetcher(
             }
         }
 
+        // 受限目录（别的应用的 Android/data、/data/data）读不到就到此为止：不为了一个图标
+        // 把整包复制进 cacheDir，元数据和图标由调用方走 root 通路拿。
+        if (!file.canRead()) return@withContext null
+
         val extracted = BaseApkExtractor.pathForParsing(context, data.path, "temp_icon")
             ?: return@withContext null
         val pathForParsing = extracted.path

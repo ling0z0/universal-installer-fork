@@ -14,6 +14,7 @@ internal object ApkBinaryMetadataReader {
     private const val LOCAL_HEADER_SIG = 0x04034b50
     private const val MAX_EOCD_SEARCH = 65557L
     private const val SIG_BLOCK_FOOTER_SIZE = 24L
+    private const val MAX_SIG_BLOCK_PAIRS = 16L * 1024L * 1024L
     private val SIG_BLOCK_MAGIC = "APK Sig Block 42".toByteArray(Charsets.US_ASCII)
 
     private const val APK_SIG_V2_ID = 0x7109871a
@@ -84,22 +85,89 @@ internal object ApkBinaryMetadataReader {
 
                 val pairsBytes = ByteArray(pairsSize.toInt())
                 raf.readFully(pairsBytes)
-                val pairsBuf = ByteBuffer.wrap(pairsBytes).order(ByteOrder.LITTLE_ENDIAN)
-                val result = mutableListOf<Pair<Int, ByteArray>>()
-                var pos = 0
-                while (pos + 12 <= pairsBytes.size) {
-                    val entryLen = pairsBuf.getLong(pos)
-                    pos += 8
-                    if (entryLen < 4L || entryLen > (pairsBytes.size - pos).toLong()) break
-                    val id = pairsBuf.getInt(pos)
-                    val valueLen = (entryLen - 4L).toInt()
-                    val value = pairsBytes.copyOfRange(pos + 4, pos + 4 + valueLen)
-                    result.add(id to value)
-                    pos += entryLen.toInt()
-                }
-                result
+                parseSigningBlockPairs(pairsBytes)
             }
         }.getOrDefault(emptyList())
+    }
+
+    /** Parses the `(length, id, value)` records of an APK Signing Block value area. */
+    private fun parseSigningBlockPairs(pairsBytes: ByteArray): List<Pair<Int, ByteArray>> {
+        val pairsBuf = ByteBuffer.wrap(pairsBytes).order(ByteOrder.LITTLE_ENDIAN)
+        val result = mutableListOf<Pair<Int, ByteArray>>()
+        var pos = 0
+        while (pos + 12 <= pairsBytes.size) {
+            val entryLen = pairsBuf.getLong(pos)
+            pos += 8
+            if (entryLen < 4L || entryLen > (pairsBytes.size - pos).toLong()) break
+            val id = pairsBuf.getInt(pos)
+            val valueLen = (entryLen - 4L).toInt()
+            val value = pairsBytes.copyOfRange(pos + 4, pos + 4 + valueLen)
+            result.add(id to value)
+            pos += entryLen.toInt()
+        }
+        return result
+    }
+
+    /** APK Signing Block 在 value 区里的固定魔术字，紧跟在 footer 的 size 字段之后。 */
+    private fun isSigningBlockMagic(bytes: ByteArray): Boolean = bytes.contentEquals(SIG_BLOCK_MAGIC)
+
+    /**
+     * 在一个"文件尾部窗口"里找并解析 APK Signing Block（v2 / v3 / v3.1 记录）。
+     *
+     * 只吃内存窗口，不碰磁盘：窗口由 [app.pwhs.core.util.ApkContentAccessor.readTail] /
+     * `readEntryTail` 提供（channel 随机读或流式尾窗），这里负责 EOCD → 中央目录 → 签名块
+     * 三段定位。
+     *
+     * @param window 文件（或 ZIP 条目解压后）末尾的连续字节
+     * @param startOffset `window[0]` 在虚拟文件里的绝对偏移
+     * @param totalSize 虚拟文件完整长度
+     * @return null 表示窗口不够（需要更大的窗口），空列表表示确实没有签名块
+     */
+    internal fun signingBlockPairsFromWindow(
+        window: ByteArray,
+        startOffset: Long,
+        totalSize: Long,
+    ): List<Pair<Int, ByteArray>>? {
+        if (window.size < 22 || totalSize <= 0L) return null
+        val buf = ByteBuffer.wrap(window).order(ByteOrder.LITTLE_ENDIAN)
+        var cdOffset = 0L
+        var cdSize = 0L
+        var found = false
+        for (i in window.size - 22 downTo 0) {
+            if (buf.getInt(i) != EOCD_SIG) continue
+            val size = buf.getInt(i + 12).toLong() and 0xFFFFFFFFL
+            val offset = buf.getInt(i + 16).toLong() and 0xFFFFFFFFL
+            val commentLen = buf.getShort(i + 20).toInt() and 0xFFFF
+            if (i + 22 + commentLen > window.size) continue
+            if (offset <= 0L || size <= 0L || offset + size > totalSize) continue
+            cdOffset = offset
+            cdSize = size
+            found = true
+            break
+        }
+        if (!found) return null
+
+        val footerAbs = cdOffset - SIG_BLOCK_FOOTER_SIZE
+        if (footerAbs < 0L) return emptyList()
+        if (footerAbs < startOffset) return null
+        val footerIdx = (footerAbs - startOffset).toInt()
+        if (footerIdx + SIG_BLOCK_FOOTER_SIZE > window.size) return null
+        if (!isSigningBlockMagic(window.copyOfRange(footerIdx + 8, footerIdx + 24))) return emptyList()
+
+        val blockSizeFooter = buf.getLong(footerIdx)
+        if (blockSizeFooter < SIG_BLOCK_FOOTER_SIZE || blockSizeFooter > cdOffset) return emptyList()
+        val blockStartAbs = cdOffset - blockSizeFooter - 8L
+        if (blockStartAbs < 0L) return emptyList()
+        if (blockStartAbs < startOffset) return null
+        val blockStartIdx = (blockStartAbs - startOffset).toInt()
+        if (blockStartIdx + 8 > window.size) return null
+        if (buf.getLong(blockStartIdx) != blockSizeFooter) return emptyList()
+
+        val pairsSize = blockSizeFooter - SIG_BLOCK_FOOTER_SIZE
+        if (pairsSize <= 0L || pairsSize > MAX_SIG_BLOCK_PAIRS) return emptyList()
+        val pairsStart = blockStartIdx + 8
+        if (pairsStart + pairsSize > window.size) return null
+        return parseSigningBlockPairs(window.copyOfRange(pairsStart, pairsStart + pairsSize.toInt()))
     }
 
     internal fun detectSigningSchemes(apkFile: File, hasV1JarSignature: Boolean): List<String> {

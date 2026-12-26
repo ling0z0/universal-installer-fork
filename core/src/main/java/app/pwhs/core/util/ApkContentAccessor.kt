@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import timber.log.Timber
 import java.io.InputStream
+import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 
 /** 一次哈希探测的结果：哈希值 + 命中的真实路径（可为 null，仅 content:// 时）。 */
@@ -11,6 +12,21 @@ data class ApkHashResult(
     val sha256: String,
     val realPath: String?,
 )
+
+/**
+ * 文件（或 ZIP 条目解压后）末尾的一段字节窗口，用来零拷贝地摸到 ZIP 尾部结构：
+ * EOCD → 中央目录 → APK Signing Block 全在文件末尾。
+ *
+ * [bytes] 是末尾的连续字节，[totalSize] 是完整长度，因此 `bytes[0]` 的绝对偏移是
+ * `totalSize - bytes.size`（见 [startOffset]）。对 ZIP 条目而言 [totalSize] 是**解压后**长度，
+ * 因为签名块与 EOCD 的偏移都是相对条目起点算的。
+ */
+class ApkTailWindow(
+    val bytes: ByteArray,
+    val totalSize: Long,
+) {
+    val startOffset: Long get() = totalSize - bytes.size.toLong()
+}
 
 /**
  * APK 内容访问抽象：hash / 流 / channel / 长度，全部零副本。
@@ -46,6 +62,121 @@ interface ApkContentAccessor {
      * 取文件准确长度；拿不到时返回 0（调用方须自行判断失败）。
      */
     fun length(context: Context, uri: Uri, preferPath: String? = null): Long
+
+    /**
+     * 读 [uri] 末尾最多 [maxBytes] 字节，供 ZIP 尾部结构解析使用。
+     *
+     * 默认实现优先 [openChannel]：真随机读，只读这一段，不扫前文；拿不到 channel 时退到
+     * [openStream] 顺序读完并只保留尾部。两条都不落盘。
+     */
+    fun readTail(
+        context: Context,
+        uri: Uri,
+        maxBytes: Int,
+        preferPath: String? = null,
+    ): ApkTailWindow? {
+        if (maxBytes <= 0) return null
+        runCatching { readTailViaChannel(this, context, uri, maxBytes, preferPath) }
+            .getOrNull()?.let { return it }
+        return runCatching { readTailViaStream(this, context, uri, maxBytes, preferPath) }.getOrNull()
+    }
+
+    /**
+     * 读 ZIP 容器里某个条目（base / split APK）末尾最多 [maxBytes] 字节。
+     *
+     * 默认实现只能顺序读容器并跳过前面的条目；具体实现可以覆盖成随机读——解析中央目录后
+     * 直接 seek 到条目数据区尾部（app 侧的 libsu 实现就是这么做的）。
+     */
+    fun readEntryTail(
+        context: Context,
+        container: Uri,
+        entryName: String,
+        entrySize: Long,
+        maxBytes: Int,
+    ): ApkTailWindow? {
+        if (maxBytes <= 0 || entryName.isBlank()) return null
+        return runCatching {
+            val input = openStream(context, container) ?: return@runCatching null
+            input.use {
+                val zip = java.util.zip.ZipInputStream(it)
+                val wanted = entryName.substringAfterLast('/')
+                var entry = zip.nextEntry
+                while (entry != null) {
+                    if (entry.name == entryName || entry.name.substringAfterLast('/') == wanted) break
+                    zip.closeEntry()
+                    entry = zip.nextEntry
+                }
+                if (entry == null) null else readTailWindowFromStream(zip, maxBytes)
+            }
+        }.getOrNull()
+    }
+}
+
+/** [ApkContentAccessor.readTail] 的随机读通路：只读末尾 [maxBytes] 字节。 */
+private fun readTailViaChannel(
+    accessor: ApkContentAccessor,
+    context: Context,
+    uri: Uri,
+    maxBytes: Int,
+    preferPath: String?,
+): ApkTailWindow? {
+    val channel = accessor.openChannel(context, uri, preferPath) ?: return null
+    return channel.use { ch ->
+        val total = ch.size()
+        if (total <= 0L) return@use null
+        val size = minOf(maxBytes.toLong(), total).toInt()
+        ch.position(total - size)
+        val buffer = ByteBuffer.allocate(size)
+        while (buffer.hasRemaining()) {
+            if (ch.read(buffer) < 0) break
+        }
+        if (buffer.position() != size) return@use null
+        ApkTailWindow(buffer.array(), total)
+    }
+}
+
+/** [ApkContentAccessor.readTail] 的兜底通路：顺序读完，只留尾部。 */
+private fun readTailViaStream(
+    accessor: ApkContentAccessor,
+    context: Context,
+    uri: Uri,
+    maxBytes: Int,
+    preferPath: String?,
+): ApkTailWindow? {
+    val input = accessor.openStream(context, uri, preferPath) ?: return null
+    return input.use { readTailWindowFromStream(it, maxBytes) }
+}
+
+/** 顺序读完 [input]，用环形缓冲只保留最后 [maxBytes] 字节。 */
+private fun readTailWindowFromStream(input: InputStream, maxBytes: Int): ApkTailWindow? {
+    if (maxBytes <= 0) return null
+    val ring = ByteArray(maxBytes)
+    val chunk = ByteArray(64 * 1024)
+    var total = 0L
+    var pos = 0
+    while (true) {
+        val n = input.read(chunk)
+        if (n < 0) break
+        if (n == 0) continue
+        total += n
+        var off = 0
+        while (off < n) {
+            val c = minOf(n - off, maxBytes - pos)
+            System.arraycopy(chunk, off, ring, pos, c)
+            pos = (pos + c) % maxBytes
+            off += c
+        }
+    }
+    if (total <= 0L) return null
+    val kept = minOf(total, maxBytes.toLong()).toInt()
+    val out = ByteArray(kept)
+    if (total <= maxBytes.toLong()) {
+        System.arraycopy(ring, 0, out, 0, kept)
+    } else {
+        System.arraycopy(ring, pos, out, 0, maxBytes - pos)
+        System.arraycopy(ring, 0, out, maxBytes - pos, pos)
+    }
+    return ApkTailWindow(out, total)
 }
 
 /**

@@ -199,15 +199,12 @@ object SignatureCheck {
      * 只能做一份用后即删的 cache 副本，这是 API 硬约束，不是设计选择。
      */
     fun extractCertSha256FromApkFile(context: Context, apkFile: File): String {
-        val targetFile = if (apkFile.canRead()) {
-            apkFile
-        } else if (Shell.rootAccess()) {
-            copyApkToCacheForParsing(context, apkFile.absolutePath)
-        } else {
-            return ""
+        // 受限路径（别的应用的 Android/data、/data/data）：不落盘，走 accessor 尾部窗口读签名块。
+        if (!apkFile.canRead()) {
+            return RestrictedApkReader.certSha256(context, Uri.fromFile(apkFile))
         }
-        if (targetFile == null || !targetFile.exists() || !targetFile.canRead()) return ""
-        val workFile = if (targetFile == apkFile) null else targetFile
+        val targetFile = apkFile
+        if (!targetFile.exists() || !targetFile.canRead()) return ""
         return try {
             if (!targetFile.exists() || !targetFile.canRead()) return ""
             val fromPm = runCatching {
@@ -230,29 +227,10 @@ object SignatureCheck {
             val fromJar = runCatching { certSha256FromJar(targetFile) }.getOrDefault("")
             if (fromJar.isNotBlank()) return fromJar
             runCatching { certSha256FromMetaInf(targetFile) }.getOrDefault("")
-        } finally {
-            workFile?.let { temp -> runCatching { if (temp.exists()) temp.delete() } }
+        } catch (t: Throwable) {
+            Timber.w(t, "extractCertSha256FromApkFile failed for %s", apkFile.absolutePath)
+            ""
         }
-    }
-
-    /**
-     * 仅用于证书解析：root shell 把受限路径 APK 复制到 cache，返回该文件；失败返回 null。
-     * 这是全项目唯一保留的"全文件复制"路径——证书解析无法流式，API 硬约束。
-     */
-    private fun copyApkToCacheForParsing(context: Context, originalPath: String): File? {
-        val dest = File(
-            context.cacheDir,
-            "sigcheck_cert_${originalPath.hashCode().toUInt()}_${Thread.currentThread().id}.apk",
-        )
-        dest.parentFile?.mkdirs()
-        val src = shQuote(originalPath)
-        val dst = shQuote(dest.absolutePath)
-        val result = Shell.cmd("cp $src $dst && chmod 644 $dst").exec()
-        if (result.isSuccess && dest.exists() && dest.length() > 0L) return dest
-        val detail = (result.out + result.err).joinToString("\n").ifBlank { "exit=${result.code}" }
-        Timber.w("SignatureCheck copyApkToCacheForParsing failed: $detail")
-        runCatching { if (dest.exists()) dest.delete() }
-        return null
     }
 
     private fun certSha256FromJar(apkFile: File): String {
@@ -464,4 +442,131 @@ object SignatureCheck {
 
     private fun shQuote(value: String): String =
         "'" + value.replace("'", "'\\''") + "'"
+}
+
+/**
+ * 受限目录（别的应用的 Android/data、/data/data）里的安装包，本 uid 一个字节都读不到、
+ * PackageManager / ZipFile / JarFile 全部不可用。
+ *
+ * 这里只用 [app.pwhs.core.util.ApkContentAccessor]（root 通道）在内存里取两块东西：
+ * 1. `AndroidManifest.xml` 条目 → [BinaryXmlDecoder] 反编译成文本 → 正则取包名/版本/权限等；
+ * 2. 文件尾部窗口 → APK Signing Block v2/v3 → 证书。
+ *
+ * 全程不产生临时文件，替换掉原来 `root_meta_*` / `sigcheck_cert_*` 的整包复制。
+ */
+internal object RestrictedApkReader {
+
+    private val TAIL_WINDOWS = intArrayOf(4 * 1024 * 1024, 16 * 1024 * 1024)
+
+    data class Meta(
+        val packageName: String = "",
+        val appLabel: String = "",
+        val versionName: String = "",
+        val versionCode: Long = 0L,
+        val minSdk: Int = 0,
+        val targetSdk: Int = 0,
+        val compileSdk: Int = 0,
+        val permissions: List<String> = emptyList(),
+        val isDebuggable: Boolean = false,
+        val allowBackup: Boolean = true,
+        val usesCleartextTraffic: Boolean = false,
+        val isTestOnly: Boolean = false,
+        val extractNativeLibs: Boolean = false,
+        val hasNetworkSecurityConfig: Boolean = false,
+        val manifestXml: String = "",
+    )
+
+    fun contentAccessor(): app.pwhs.core.util.ApkContentAccessor? =
+        runCatching { org.koin.core.context.GlobalContext.get().get<app.pwhs.core.util.ApkContentAccessor>() }
+            .getOrNull()
+            ?: runCatching { LibsuApkContentAccessor() }.getOrNull()
+
+    fun manifestXml(context: Context, uri: Uri): String? {
+        val accessor = contentAccessor() ?: return null
+        return runCatching {
+            accessor.openStream(context, uri)?.use { input ->
+                val zip = java.util.zip.ZipInputStream(input)
+                var entry = zip.nextEntry
+                while (entry != null && entry.name != "AndroidManifest.xml") {
+                    zip.closeEntry()
+                    entry = zip.nextEntry
+                }
+                if (entry == null) {
+                    null
+                } else {
+                    val bytes = zip.readBytes()
+                    if (bytes.size >= 8 && bytes[0].toInt() and 0xFF == 0x03 && bytes[1].toInt() == 0) {
+                        app.pwhs.universalinstaller.presentation.manage.inspector.BinaryXmlDecoder
+                            .decode(bytes)
+                    } else {
+                        String(bytes, Charsets.UTF_8).takeIf { it.trimStart().startsWith("<") }
+                    }
+                }
+            }
+        }.getOrNull()
+    }
+
+    fun meta(context: Context, uri: Uri): Meta? {
+        val xml = manifestXml(context, uri) ?: return null
+        fun attr(name: String): String? =
+            Regex(name + "\\s*=\\s*\"([^\"]*)\"").find(xml)?.groupValues?.getOrNull(1)
+
+        fun boolAttr(name: String, fallback: Boolean): Boolean =
+            when (attr(name)?.lowercase()) {
+                "true" -> true
+                "false" -> false
+                else -> fallback
+            }
+
+        val packageName = attr("package").orEmpty().let {
+            if (it.isNotBlank()) it else Regex("<manifest[^>]*package=\"([^\"]+)\"")
+                .find(xml)?.groupValues?.getOrNull(1).orEmpty()
+        }
+        if (packageName.isBlank()) return null
+
+        val permissions = Regex("<uses-permission[^>]*?name\\s*=\\s*\"([^\"]+)\"")
+            .findAll(xml).mapNotNull { it.groupValues.getOrNull(1) }.distinct().toList()
+        val label = Regex("<application[^>]*?label\\s*=\\s*\"([^\"]+)\"")
+            .find(xml)?.groupValues?.getOrNull(1).orEmpty()
+            .let { if (it.startsWith("@")) "" else it }
+
+        return Meta(
+            packageName = packageName,
+            appLabel = label,
+            versionName = attr("versionName").orEmpty(),
+            versionCode = attr("versionCode")?.toLongOrNull() ?: 0L,
+            minSdk = attr("minSdkVersion")?.toIntOrNull() ?: 0,
+            targetSdk = attr("targetSdkVersion")?.toIntOrNull() ?: 0,
+            compileSdk = attr("compileSdkVersion")?.toIntOrNull() ?: 0,
+            permissions = permissions,
+            isDebuggable = boolAttr("debuggable", false),
+            allowBackup = boolAttr("allowBackup", true),
+            usesCleartextTraffic = boolAttr("usesCleartextTraffic", false),
+            isTestOnly = boolAttr("testOnly", false),
+            extractNativeLibs = boolAttr("extractNativeLibs", false),
+            hasNetworkSecurityConfig = Regex("networkSecurityConfig\\s*=\\s*\"([^\"]+)\"")
+                .containsMatchIn(xml),
+            manifestXml = xml,
+        )
+    }
+
+    /** v2/v3 签名块里的证书；v1 的 META-INF 证书需要可读文件，受限路径下拿不到。 */
+    fun certs(context: Context, uri: Uri): List<SignatureCertInfo> {
+        val accessor = contentAccessor() ?: return emptyList()
+        for (windowSize in TAIL_WINDOWS) {
+            val window = runCatching { accessor.readTail(context, uri, windowSize) }.getOrNull() ?: break
+            val pairs = runCatching {
+                app.pwhs.universalinstaller.presentation.manage.inspector.ApkBinaryMetadataReader
+                    .signingBlockPairsFromWindow(window.bytes, window.startOffset, window.totalSize)
+            }.getOrNull() ?: continue
+            val raw = app.pwhs.universalinstaller.presentation.manage.inspector.ApkBinaryMetadataReader
+                .extractSigningBlockCertsFromPairs(pairs)
+            val mapped = raw.mapNotNull { SignatureCheck.extractCertInfoFromBytes(it, listOf("v2")) }
+            if (mapped.isNotEmpty()) return mapped
+        }
+        return emptyList()
+    }
+
+    fun certSha256(context: Context, uri: Uri): String =
+        certs(context, uri).firstOrNull { it.sha256.isNotBlank() }?.sha256.orEmpty()
 }

@@ -34,6 +34,14 @@ import java.security.MessageDigest
  */
 class PrivilegedRootService : RootService() {
 
+    private companion object {
+        /** 组件类型码，和 [readArchiveMeta] 回传的 `componentTypes` 对应。 */
+        const val COMPONENT_ACTIVITY = 1
+        const val COMPONENT_SERVICE = 2
+        const val COMPONENT_RECEIVER = 3
+        const val COMPONENT_PROVIDER = 4
+    }
+
     override fun onBind(intent: Intent): IBinder {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             org.lsposed.hiddenapibypass.HiddenApiBypass.addHiddenApiExemptions(
@@ -85,21 +93,35 @@ class PrivilegedRootService : RootService() {
 
         override fun readArchiveMeta(path: String, iconSizePx: Int): Bundle {
             val out = Bundle()
-            if (!File(path).let { it.exists() && it.canRead() }) return out
+            if (!File(path).let { it.exists() && it.canRead() }) {
+                out.putString("failure", "unreadable:" + path)
+                return out
+            }
 
             val pm = packageManager
             val flags = PackageManager.GET_META_DATA or
                 PackageManager.GET_PERMISSIONS or
                 PackageManager.GET_CONFIGURATIONS or
+                PackageManager.GET_ACTIVITIES or
+                PackageManager.GET_SERVICES or
+                PackageManager.GET_RECEIVERS or
+                PackageManager.GET_PROVIDERS or
+                PackageManager.MATCH_DISABLED_COMPONENTS or
                 archiveFlag
             val archive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageArchiveInfo(path, PackageManager.PackageInfoFlags.of(flags.toLong()))
             } else {
                 @Suppress("DEPRECATION")
                 pm.getPackageArchiveInfo(path, flags)
-            } ?: return out
+            } ?: run {
+                out.putString("failure", "package_parse_failed:" + path)
+                return out
+            }
 
-            val appInfo = archive.applicationInfo ?: return out
+            val appInfo = archive.applicationInfo ?: run {
+                out.putString("failure", "no_application_info:" + path)
+                return out
+            }
             out.putString("packageName", archive.packageName)
             out.putLong(
                 "versionCode",
@@ -116,6 +138,32 @@ class PrivilegedRootService : RootService() {
             out.putInt("targetSdk", appInfo.targetSdkVersion)
             out.putLong("sizeBytes", File(path).length())
             out.putString("certSha256", certSha256Of(archive))
+            out.putString("appLabel", runCatching { appInfo.loadLabel(pm).toString() }.getOrNull())
+            out.putInt(
+                "compileSdk",
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) appInfo.compileSdkVersion else 0,
+            )
+            out.putBoolean(
+                "extractNativeLibs",
+                appInfo.flags and android.content.pm.ApplicationInfo.FLAG_EXTRACT_NATIVE_LIBS != 0,
+            )
+            out.putBoolean(
+                "isDebuggable",
+                appInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0,
+            )
+            out.putBoolean(
+                "allowBackup",
+                appInfo.flags and android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP != 0,
+            )
+            out.putBoolean(
+                "usesCleartext",
+                appInfo.flags and android.content.pm.ApplicationInfo.FLAG_USES_CLEARTEXT_TRAFFIC != 0,
+            )
+            out.putBoolean(
+                "isTestOnly",
+                appInfo.flags and android.content.pm.ApplicationInfo.FLAG_TEST_ONLY != 0,
+            )
+            writeComponents(out, archive)
 
             // loadIcon resolves resources straight out of this archive; sourceDir must point
             // at the real file for ResourcesManager to open it (root can).
@@ -128,6 +176,52 @@ class PrivilegedRootService : RootService() {
 
             return out
         }
+    }
+
+    /**
+     * 组件清单按「平行数组」传回：类型码 + 全类名 + 导出/启用/权限。
+     * 只用名字不传 label，几千个组件也就百来 KB，稳在 1 MB binder 限制内。
+     */
+    private fun writeComponents(out: Bundle, archive: android.content.pm.PackageInfo) {
+        val types = ArrayList<Int>()
+        val names = ArrayList<String>()
+        val exported = ArrayList<Boolean>()
+        val enabled = ArrayList<Boolean>()
+        val permissions = ArrayList<String>()
+
+        fun add(list: List<out android.content.pm.ComponentInfo>?, type: Int) {
+            list?.forEach { component ->
+                if (component == null) return@forEach
+                val name = component.name
+                if (name.isNullOrBlank()) return@forEach
+                types.add(type)
+                names.add(name)
+                exported.add(component.exported)
+                enabled.add(component.enabled)
+                permissions.add(componentPermission(component).orEmpty())
+            }
+        }
+
+        add(archive.activities?.toList(), COMPONENT_ACTIVITY)
+        add(archive.services?.toList(), COMPONENT_SERVICE)
+        add(archive.receivers?.toList(), COMPONENT_RECEIVER)
+        add(archive.providers?.toList(), COMPONENT_PROVIDER)
+        if (names.isEmpty()) return
+
+        out.putIntArray("componentTypes", types.toIntArray())
+        out.putStringArray("componentNames", names.toTypedArray())
+        out.putBooleanArray("componentExported", exported.toBooleanArray())
+        out.putBooleanArray("componentEnabled", enabled.toBooleanArray())
+        out.putStringArray("componentPermissions", permissions.toTypedArray())
+    }
+
+    /** `permission` 只在 ActivityInfo / ServiceInfo / ProviderInfo 上，基类 ComponentInfo 没有。 */
+    private fun componentPermission(component: android.content.pm.ComponentInfo): String? = when (component) {
+        is android.content.pm.ActivityInfo -> component.permission
+        is android.content.pm.ServiceInfo -> component.permission
+        // ProviderInfo 没有 permission 字段，manifest 的 android:permission 落在 readPermission 上。
+        is android.content.pm.ProviderInfo -> component.readPermission
+        else -> null
     }
 
     private val archiveFlag: Int

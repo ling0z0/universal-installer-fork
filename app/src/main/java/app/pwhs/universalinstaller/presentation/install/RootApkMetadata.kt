@@ -2,6 +2,7 @@ package app.pwhs.universalinstaller.presentation.install
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,7 +12,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.LruCache
 import app.pwhs.universalinstaller.privileged.PrivilegedServiceClient
-import app.pwhs.universalinstaller.util.SignatureCheck
+import app.pwhs.universalinstaller.util.RestrictedApkReader
 import com.topjohnwu.superuser.Shell
 import timber.log.Timber
 import java.io.File
@@ -25,8 +26,8 @@ import java.util.concurrent.ConcurrentHashMap
  *    so `PackageParser` reads the base APK under `/data/app` directly, and the icon is
  *    rasterised there and returned as PNG bytes over binder — **no copy is written to the app
  *    cache**.
- * 2. Only if that fails, fall back to the old path: root `cp` into [Context.getCacheDir],
- *    [PackageManager.getPackageArchiveInfo] + [ApplicationInfo.loadIcon], delete immediately.
+ * 2. Only if that fails, read `AndroidManifest.xml` + the signing block through
+ *    [app.pwhs.core.util.ApkContentAccessor] (root channel) — still no copy in the app cache.
  *
  * Nothing is left under `scanned_root` / `ui_scan`. Install still uses the **original**
  * absolute path (`file://` + root `pm install-write`).
@@ -64,17 +65,19 @@ internal object RootApkMetadata {
             if (hit != null && hit.certSha256.isNotBlank()) return hit
         }
         if (!RootApkScanner.isRootAvailable()) return null
-        return runCatching { parseAndCache(context, path).first }
+        return runCatching { parseAndCache(context, path)?.first }
             .onFailure { Timber.w(it, "Root PackageManager parse failed for %s", path) }
             .getOrNull()
+            ?.first
     }
 
     fun iconBitmap(context: Context, path: String): Bitmap? {
         synchronized(iconCache) { iconCache.get(path) }?.let { return it }
         if (!RootApkScanner.isRootAvailable()) return null
-        return runCatching { parseAndCache(context, path).second }
+        return runCatching { parseAndCache(context, path)?.second }
             .onFailure { Timber.w(it, "Root icon parse failed for %s", path) }
             .getOrNull()
+            ?.second
     }
 
     /** Drawable for install dialog UI (wraps cached bitmap when available). */
@@ -83,7 +86,7 @@ internal object RootApkMetadata {
         return BitmapDrawable(context.resources, bmp)
     }
 
-    private fun parseAndCache(context: Context, path: String): Pair<Info, Bitmap?> {
+    private fun parseAndCache(context: Context, path: String): Pair<Info, Bitmap?>? {
         synchronized(infoCache) {
             val cachedInfo = infoCache.get(path)
             val cachedIcon = synchronized(iconCache) { iconCache.get(path) }
@@ -93,8 +96,9 @@ internal object RootApkMetadata {
         val pair = runCatching { parseViaRootService(context, path) }
             .onFailure { Timber.w(it, "Root service parse failed for %s", path) }
             .getOrNull()
-            // 2) Last resort: short-lived copy under cacheDir.
-            ?: parseWithPackageManager(context, path)
+            // 2) Root service 不可用：走 accessor（root 通道）在内存里解析 manifest + 签名，不落盘。
+            ?: parseViaAccessor(context, path)
+            ?: return null
         synchronized(infoCache) { infoCache.put(path, pair.first) }
         pair.second?.let { bmp -> synchronized(iconCache) { iconCache.put(path, bmp) } }
         return pair
@@ -132,88 +136,28 @@ internal object RootApkMetadata {
         return info to icon
     }
 
-    private fun parseWithPackageManager(context: Context, path: String): Pair<Info, Bitmap?> {
-        val pm = context.packageManager
-        val temp = File(
-            context.cacheDir,
-            "root_meta_${path.hashCode().toUInt()}_${Thread.currentThread().id}.apk",
+    /**
+     * 受限路径的兜底：不复制整包，只通过 [app.pwhs.core.util.ApkContentAccessor] 读
+     * `AndroidManifest.xml` 条目和文件尾部签名块。图标拿不到就返回 null（列表会用它自己的
+     * 图标通路），元数据仍然完整。
+     */
+    private fun parseViaAccessor(context: Context, path: String): Pair<Info, Bitmap?>? {
+        val uri = Uri.fromFile(File(path))
+        val meta = RestrictedApkReader.meta(context, uri) ?: return null
+        val info = Info(
+            packageName = meta.packageName,
+            versionCode = meta.versionCode,
+            versionName = meta.versionName.ifBlank { null },
+            permissions = meta.permissions,
+            minSdk = meta.minSdk,
+            targetSdk = meta.targetSdk,
+            certSha256 = RestrictedApkReader.certSha256(context, uri),
+            abis = emptyList(),
+            isAndroidAutoSupported = false,
+            isWearOsSupported = false,
+            sizeBytes = runCatching { File(path).length() }.getOrDefault(-1L),
         )
-        try {
-            stageViaRoot(path, temp)
-            if (!temp.exists() || temp.length() == 0L) error("empty staged apk")
-
-            val flags = PackageManager.GET_META_DATA or
-                PackageManager.GET_PERMISSIONS or
-                PackageManager.GET_CONFIGURATIONS or
-                SignatureCheck.archiveFlag
-            val archive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageArchiveInfo(temp.absolutePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getPackageArchiveInfo(temp.absolutePath, flags)
-            } ?: error("getPackageArchiveInfo returned null")
-
-            val pkgName = archive.packageName?.takeIf { it.isNotBlank() }
-                ?: error("missing package name")
-            val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                archive.longVersionCode
-            } else {
-                @Suppress("DEPRECATION") archive.versionCode.toLong()
-            }
-            val versionName = archive.versionName
-            val appInfo = archive.applicationInfo
-            val minSdk = appInfo?.minSdkVersion ?: 0
-            val targetSdk = appInfo?.targetSdkVersion ?: 0
-            val permissions = archive.requestedPermissions?.toList().orEmpty()
-            val abis = runCatching {
-                // nativeLibraryDir is for installed apps; from archive we scan zip names if needed
-                emptyList<String>()
-            }.getOrDefault(emptyList())
-            val isWear = archive.reqFeatures?.any {
-                it.name == "android.hardware.type.watch"
-            } == true
-
-            var icon: Bitmap? = null
-            if (appInfo != null) {
-                appInfo.sourceDir = temp.absolutePath
-                appInfo.publicSourceDir = temp.absolutePath
-                icon = runCatching { drawableToBitmap(appInfo.loadIcon(pm)) }.getOrNull()
-            }
-
-            // Compute outside Info(...) so ifBlank's lambda is not parsed as a trailing
-            // argument to the data-class constructor (INAPPLICABLE_CANDIDATE).
-            val certSha256 = run {
-                val fromFile = SignatureCheck.extractCertSha256FromApkFile(context, temp)
-                if (fromFile.isNotBlank()) fromFile else SignatureCheck.extractCertSha256(archive)
-            }
-            val info = Info(
-                packageName = pkgName,
-                versionCode = versionCode,
-                versionName = versionName,
-                permissions = permissions,
-                minSdk = minSdk,
-                targetSdk = targetSdk,
-                certSha256 = certSha256,
-                abis = abis,
-                isAndroidAutoSupported = false,
-                isWearOsSupported = isWear,
-                sizeBytes = temp.length(),
-            )
-            return info to icon
-        } finally {
-            runCatching { if (temp.exists()) temp.delete() }
-        }
-    }
-
-    private fun stageViaRoot(srcPath: String, dest: File) {
-        dest.parentFile?.mkdirs()
-        val src = shQuote(srcPath)
-        val dst = shQuote(dest.absolutePath)
-        val result = Shell.cmd("cp $src $dst && chmod 644 $dst").exec()
-        if (!result.isSuccess || !dest.exists()) {
-            val detail = (result.out + result.err).joinToString("\n").ifBlank { "exit=${result.code}" }
-            error("root cp failed: $detail")
-        }
+        return info to null
     }
 
     private fun drawableToBitmap(drawable: Drawable): Bitmap {
@@ -229,6 +173,4 @@ internal object RootApkMetadata {
         return bitmap
     }
 
-    private fun shQuote(value: String): String =
-        "'" + value.replace("'", "'\\''") + "'"
 }
