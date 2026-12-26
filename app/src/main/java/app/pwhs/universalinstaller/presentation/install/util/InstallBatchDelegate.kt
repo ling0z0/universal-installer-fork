@@ -36,6 +36,36 @@ class InstallBatchDelegate(
 
     private var batchParseJob: Job? = null
 
+    /**
+     * Bumped by every state-machine transition (new parse, dismiss, skip, confirm). A parse job
+     * that has already been cancelled can still finish a blocking step and try to publish
+     * `Parsing(n/n)`; that write used to resurrect the sheet after "skip" or "cancel" and left it
+     * stuck at 100% because the job died before it could publish `Ready`. Only the job whose epoch
+     * is still current may write.
+     */
+    private var parseEpoch = 0
+
+    /** Guards the skip-parse install against a second click while the first one is running. */
+    private var skipInstallInFlight = false
+
+    /** Entries finished by the running parse, kept so a mid-parse cancel can still show them. */
+    private var partialEntries: List<app.pwhs.universalinstaller.presentation.install.BatchApkEntry> =
+        emptyList()
+
+    /** Merge flag of the running parse, reused when building the partial confirmation list. */
+    private var lastMergeSplits = false
+
+    private fun publish(epoch: Int, next: BatchInstallState) {
+        if (epoch == parseEpoch) _batchState.value = next
+    }
+
+    /** Invalidates the running parse before a transition this delegate itself performs. */
+    private fun invalidateParseJob() {
+        parseEpoch++
+        batchParseJob?.cancel()
+        batchParseJob = null
+    }
+
     fun parseBatch(
         context: Context,
         uris: List<Uri>,
@@ -43,12 +73,15 @@ class InstallBatchDelegate(
         contentAccessor: ApkContentAccessor? = null,
     ) {
         if (uris.size <= 1) return
+        invalidateParseJob()
+        val epoch = parseEpoch
+        partialEntries = emptyList()
+        lastMergeSplits = mergeSplits
         _batchState.value = BatchInstallState.Parsing(
             uris = uris,
             processed = 0,
             total = uris.size,
         )
-        batchParseJob?.cancel()
         batchParseJob = scope.launch {
             val effectiveUris = uris.map { prepareParseUri(context, it) }
             // Option A: temp parse copies are NOT deleted here. They may be referenced by
@@ -60,15 +93,18 @@ class InstallBatchDelegate(
                     uris = effectiveUris,
                     useMerge = mergeSplits,
                     onProgress = { processed, total ->
-                        _batchState.value = BatchInstallState.Parsing(uris, processed, total)
+                        publish(epoch, BatchInstallState.Parsing(uris, processed, total))
+                    },
+                    onEntry = { done ->
+                        if (epoch == parseEpoch) partialEntries = done
                     },
                 )
-                _batchState.value = BatchInstallState.Ready(entries)
+                publish(epoch, BatchInstallState.Ready(entries))
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (t: Throwable) {
                 Timber.w(t, "InstallBatchDelegate: parseBatchUrisWithAckpine failed")
-                _batchState.value = BatchInstallState.Idle
+                publish(epoch, BatchInstallState.Idle)
             }
         }
     }
@@ -82,7 +118,32 @@ class InstallBatchDelegate(
     }
 
     fun dismissBatchInstall() {
-        _batchState.value = BatchInstallState.Idle
+        val state = _batchState.value
+        val done = partialEntries
+        // Cancelling the job matters: without it the coroutine kept parsing after the sheet closed
+        // and re-published Parsing(n/n), which reopened a sheet the user had just dismissed.
+        invalidateParseJob()
+        partialEntries = emptyList()
+        if (state is BatchInstallState.Parsing && done.isNotEmpty()) {
+            // Long-standing behaviour users rely on: cancelling an in-flight analysis does not
+            // throw the work away, it drops into the confirmation list built from the files that
+            // were already parsed. It used to happen only by accident (the zombie parse job
+            // published Ready afterwards); now it is explicit and races are impossible.
+            _batchState.value = BatchInstallState.Ready(
+                BatchInstallHelper.processBatchEntries(
+                    entries = done,
+                    useMerge = lastMergeSplits,
+                    dupLabel = application.getString(
+                        app.pwhs.universalinstaller.R.string.batch_install_dup_package
+                    ),
+                    mergedLabel = application.getString(
+                        app.pwhs.universalinstaller.R.string.batch_install_merged_splits
+                    ),
+                )
+            )
+        } else {
+            _batchState.value = BatchInstallState.Idle
+        }
     }
 
     fun openBatchDetail(uri: Uri) {
@@ -101,6 +162,7 @@ class InstallBatchDelegate(
     fun confirmBatchInstall(selectedProfileId: String?) {
         val ready = _batchState.value as? BatchInstallState.Ready ?: return
         val picked = ready.entries.filter { it.selected && it.splitUris.isNotEmpty() }
+        invalidateParseJob()
         _batchState.value = BatchInstallState.Idle
         if (picked.isEmpty()) return
 
@@ -124,34 +186,44 @@ class InstallBatchDelegate(
 
     fun skipBatchParseAndInstall(onAnalysisSkipped: (List<Uri>) -> Unit = {}) {
         val parsing = _batchState.value as? BatchInstallState.Parsing ?: return
+        // The stuck sheet at "n/n" let a second click start a second install pass. One skip, one
+        // install: ignore clicks until the first pass reports back.
+        if (skipInstallInFlight) {
+            Timber.d("skipBatchParseAndInstall ignored: install already in flight")
+            return
+        }
         val uris = parsing.uris
-        batchParseJob?.cancel()
-        batchParseJob = null
+        invalidateParseJob()
         _batchState.value = BatchInstallState.Idle
 
         if (!StorageUtil.hasSufficientStorage()) {
             onStorageInsufficient(0L)
             return
         }
+        skipInstallInFlight = true
 
         // The user chose not to wait for the analysis, not to skip the package structure: archives
         // are expanded here so each session gets real APKs instead of the container.
         onAnalysisSkipped(uris)
         scope.launch {
-            val items = uris.map { uri ->
-                val name = application.contentResolver.getDisplayName(uri)
-                InstallExecutionCoordinator.SkipInstallItem(
-                    originalUri = uri,
-                    uris = InstallApkSplitsHelper.resolveInstallUris(application, uri, name),
-                    fileName = name,
+            try {
+                val items = uris.map { uri ->
+                    val name = application.contentResolver.getDisplayName(uri)
+                    InstallExecutionCoordinator.SkipInstallItem(
+                        originalUri = uri,
+                        uris = InstallApkSplitsHelper.resolveInstallUris(application, uri, name),
+                        fileName = name,
+                    )
+                }
+                InstallExecutionCoordinator.executeSkipBatch(
+                    application = application,
+                    scope = scope,
+                    items = items,
+                    resolveActiveController = { resolveController(null) },
                 )
+            } finally {
+                skipInstallInFlight = false
             }
-            InstallExecutionCoordinator.executeSkipBatch(
-                application = application,
-                scope = scope,
-                items = items,
-                resolveActiveController = { resolveController(null) },
-            )
         }
     }
 }

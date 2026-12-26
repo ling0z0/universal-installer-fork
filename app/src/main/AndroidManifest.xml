@@ -514,6 +514,14 @@
             </intent-filter>
         </service>
 
+        <!-- Streams a single APK entry out of a split container (.xapk / .apkm / zip-of-APKs)
+             without unpacking it into the app cache. Read-only, in-app only. -->
+        <provider
+            android:name="app.pwhs.universalinstaller.util.SplitEntryProvider"
+            android:authorities="${applicationId}.splitentry"
+            android:exported="false"
+            android:grantUriPermissions="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

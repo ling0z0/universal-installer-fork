@@ -1,11 +1,17 @@
 package app.pwhs.universalinstaller.util
 
+import android.content.ContentProvider
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Environment
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.OpenableColumns
 import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.core.util.ApkHashResult
 import app.pwhs.universalinstaller.BuildConfig
@@ -14,9 +20,12 @@ import com.topjohnwu.superuser.nio.FileSystemManager
 import timber.log.Timber
 import java.io.File
 import java.io.FileInputStream
+import java.io.FilterInputStream
 import java.io.InputStream
 import java.nio.channels.FileChannel
 import java.security.MessageDigest
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 
 /**
  * 受限目录（别的应用的 `Android/data/...`）APK 的读取实现，全程不落盘。
@@ -345,4 +354,166 @@ class LibsuApkContentAccessor(
     }
 
     private fun shQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+}
+
+/**
+ * URI for **one APK inside a split container** (`.xapk` / `.apkm` / zip-of-APKs).
+ *
+ * The container holds the payloads already; extracting them into `cacheDir` just to hand the
+ * installer a `file://` path doubles the disk cost of the install (and leaves the copies behind on
+ * failure). These URIs name the entry instead: [SplitEntryProvider] streams that entry straight out
+ * of the ZIP, so every consumer that already opens APKs through `ContentResolver` — ackpine
+ * sessions, `pm install-write -` on stdin, Shizuku shell — reads the bytes without a temp file.
+ */
+object SplitEntryUris {
+
+    /** Must match the `android:authorities` of [SplitEntryProvider] in AndroidManifest.xml. */
+    const val AUTHORITY_SUFFIX = ".splitentry"
+
+    private const val PATH_ENTRY = "entry"
+    private const val KEY_CONTAINER = "c"
+    private const val KEY_ENTRY = "n"
+    private const val KEY_SIZE = "s"
+
+    fun authority(context: Context): String = BuildConfig.APPLICATION_ID + AUTHORITY_SUFFIX
+
+    fun forEntry(context: Context, container: Uri, entryName: String, size: Long): Uri =
+        Uri.Builder()
+            .scheme(ContentResolver.SCHEME_CONTENT)
+            .authority(authority(context))
+            .appendPath(PATH_ENTRY)
+            .appendQueryParameter(KEY_CONTAINER, container.toString())
+            .appendQueryParameter(KEY_ENTRY, entryName)
+            .appendQueryParameter(KEY_SIZE, size.coerceAtLeast(0L).toString())
+            .build()
+
+    fun isSplitEntry(uri: Uri?): Boolean =
+        uri != null &&
+            uri.scheme == ContentResolver.SCHEME_CONTENT &&
+            uri.authority?.endsWith(AUTHORITY_SUFFIX) == true
+
+    fun containerOf(uri: Uri): Uri? = uri.getQueryParameter(KEY_CONTAINER)?.let { runCatching { Uri.parse(it) }.getOrNull() }
+
+    fun entryNameOf(uri: Uri): String? = uri.getQueryParameter(KEY_ENTRY)?.takeIf { it.isNotBlank() }
+
+    fun sizeOf(uri: Uri): Long = uri.getQueryParameter(KEY_SIZE)?.toLongOrNull() ?: 0L
+}
+
+/**
+ * Serves one ZIP entry of a split container as a readable `content://` stream.
+ *
+ * `openFile` hands out the read end of a pipe; a short-lived thread pumps the entry into the write
+ * end. Nothing is unpacked and nothing is cached — the bytes exist only in the pipe buffer while the
+ * installer is consuming them.
+ */
+class SplitEntryProvider : ContentProvider() {
+
+    override fun onCreate(): Boolean = true
+
+    override fun getType(uri: Uri): String? = "application/vnd.android.package-archive"
+
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?,
+    ): Cursor {
+        val name = SplitEntryUris.entryNameOf(uri)?.substringAfterLast('/').orEmpty()
+        val size = SplitEntryUris.sizeOf(uri).coerceAtLeast(0L)
+        val columns = projection?.takeIf { it.isNotEmpty() }
+            ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+        val cursor = MatrixCursor(columns)
+        val row = cursor.newRow()
+        for (column in columns) {
+            when (column) {
+                OpenableColumns.DISPLAY_NAME -> row.add(name)
+                OpenableColumns.SIZE -> row.add(size)
+                else -> row.add(null as Any?)
+            }
+        }
+        return cursor
+    }
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
+        val ctx = context ?: return null
+        val container = SplitEntryUris.containerOf(uri) ?: return null
+        val entry = SplitEntryUris.entryNameOf(uri) ?: return null
+        val pipe = ParcelFileDescriptor.createPipe()
+        val read = pipe[0]
+        val write = pipe[1]
+        // The client may close early (install cancelled); the copy then fails and the thread exits.
+        Thread({
+            val source = runCatching { openEntryStream(ctx, container, entry) }.getOrNull()
+            if (source == null) {
+                Timber.w("SplitEntryProvider: entry %s not readable in %s", entry, container)
+                runCatching { write.close() }
+            } else {
+                try {
+                    source.use { input ->
+                        ParcelFileDescriptor.AutoCloseOutputStream(write).use { out ->
+                            input.copyTo(out, bufferSize = 64 * 1024)
+                        }
+                    }
+                } catch (t: Throwable) {
+                    Timber.w(t, "SplitEntryProvider: streaming %s failed", entry)
+                    runCatching { write.close() }
+                }
+            }
+        }, "split-entry-stream").start()
+        return read
+    }
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? =
+        throw UnsupportedOperationException("SplitEntryProvider is read-only")
+
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int =
+        throw UnsupportedOperationException("SplitEntryProvider is read-only")
+
+    override fun update(
+        uri: Uri,
+        values: ContentValues?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+    ): Int = throw UnsupportedOperationException("SplitEntryProvider is read-only")
+
+    /**
+     * A readable container is read through [ZipFile] (central directory, no scanning); otherwise the
+     * container is streamed and the reader walks entries until it reaches the wanted one.
+     */
+    private fun openEntryStream(context: Context, container: Uri, entryName: String): InputStream? {
+        val path = container.takeIf { it.scheme == ContentResolver.SCHEME_FILE }?.path
+        if (path != null && File(path).canRead()) {
+            val zip = ZipFile(path)
+            val zipEntry = zip.getEntry(entryName)
+            if (zipEntry == null) {
+                runCatching { zip.close() }
+                return null
+            }
+            return object : FilterInputStream(zip.getInputStream(zipEntry)) {
+                override fun close() {
+                    runCatching { super.close() }
+                    runCatching { zip.close() }
+                }
+            }
+        }
+
+        val raw = runCatching { context.contentResolver.openInputStream(container) }.getOrNull() ?: return null
+        val zip = ZipInputStream(raw.buffered())
+        var current = zip.nextEntry
+        while (current != null) {
+            if (!current.isDirectory && current.name == entryName) {
+                return object : FilterInputStream(zip) {
+                    override fun close() {
+                        runCatching { super.close() }
+                        runCatching { raw.close() }
+                    }
+                }
+            }
+            zip.closeEntry()
+            current = zip.nextEntry
+        }
+        runCatching { zip.close() }
+        return null
+    }
 }
