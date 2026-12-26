@@ -651,7 +651,7 @@ object InstallApkSplitsHelper {
         }
     }
 
-    private fun ackpineSplitUris(context: Context, uri: Uri): List<Uri> {
+    private suspend fun ackpineSplitUris(context: Context, uri: Uri): List<Uri> {
         return try {
             val sequence = ZippedApkSplits.getApksForUri(uri, context)
                 .validate()

@@ -159,9 +159,9 @@ class InstallBatchDelegate(
 /**
  * 批量解析前把 URI 换成「可读的东西」。
  *
- * 受限目录（别的应用的 `Android/data`、`Android/obb`、`/data/data/*/cache`）里的**单个 .apk
- * 不再 root `cp` 进 cacheDir**：一个 200 MB 的游戏包就是 200 MB 缓存，取消批量安装后还要等
- * 30 分钟 TTL 才回收。原路径直接交给下游就够了——
+ * 受限目录（别的应用的 `Android/data`、`Android/obb`、DATA 分区的应用私有 cache）里的
+ * **单个 .apk 不再 root `cp` 进 cacheDir**：一个 200 MB 的游戏包就是 200 MB 缓存，取消批量
+ * 安装后还要等 30 分钟 TTL 才回收。原路径直接交给下游就够了——
  * [app.pwhs.universalinstaller.presentation.install.util.InstallApkSplitsHelper] 的 restricted
  * 分支会用 [app.pwhs.universalinstaller.presentation.install.RootApkMetadata] 在 root 进程里原地
  * 解析，Base 入口指向原始 `file://` 路径，安装时由
