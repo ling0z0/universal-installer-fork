@@ -40,6 +40,8 @@ object PendingInstallStore {
      *   APK while believing it was a split package is the kind of wrong this avoids.
      * @param stagedFiles copies this entry owns and must remove when the install will not happen.
      *   Empty for the no-copy paths, which is the point.
+     * @param analysisSkipped the user skipped VirusTotal / tracker analysis for this file; carried
+     *   across the notification hand-off so restoring does not restart the scan they opted out of.
      */
     data class Entry(
         val id: String,
@@ -54,6 +56,7 @@ object PendingInstallStore {
         val isDowngrade: Boolean = false,
         val apkInfo: ApkInfo? = null,
         val stagedFiles: List<File> = emptyList(),
+        val analysisSkipped: Boolean = false,
     )
 
     private val entries = ConcurrentHashMap<String, Entry>()
@@ -72,6 +75,7 @@ object PendingInstallStore {
         isDowngrade: Boolean = false,
         apkInfo: ApkInfo? = null,
         stagedFiles: List<File> = emptyList(),
+        analysisSkipped: Boolean = false,
     ): Entry {
         val entry = Entry(
             id = "pending-${nextId.getAndIncrement()}",
@@ -86,6 +90,7 @@ object PendingInstallStore {
             isDowngrade = isDowngrade,
             apkInfo = apkInfo,
             stagedFiles = stagedFiles,
+            analysisSkipped = analysisSkipped,
         )
         entries[entry.id] = entry
         return entry

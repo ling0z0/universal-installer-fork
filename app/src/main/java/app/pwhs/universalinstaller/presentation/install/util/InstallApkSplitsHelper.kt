@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import app.pwhs.core.install.ZipInspectionResult
 import app.pwhs.core.install.ZipPackageInspector
 import app.pwhs.core.install.ZipPackageType
 import app.pwhs.core.util.WatchAppCheck
@@ -32,6 +33,38 @@ import java.util.zip.ZipFile
 
 object InstallApkSplitsHelper {
 
+    /**
+     * Extensions that may be a zip container. `.apk+` is accepted by [PackageFileFilter] but has no
+     * ackpine parser either, so it is treated as an archive here instead of falling through to the
+     * single-APK branch (which used to feed the container straight to PackageManager).
+     */
+    private val ARCHIVE_EXTENSIONS = setOf("apks", "xapk", "apkm", "apk+", "zip")
+
+    /** Split-id ABI tokens as they appear in `config.*` split names. */
+    private val ABI_SPLIT_TOKENS = setOf(
+        "armeabi", "armeabi_v7a", "arm64_v8a", "x86", "x86_64", "mips", "mips64",
+    )
+
+    /** Split-id density tokens → numeric dpi, which is what [applySmartPick] compares against. */
+    private val DPI_SPLIT_TOKENS = mapOf(
+        "ldpi" to 120,
+        "mdpi" to 160,
+        "tvdpi" to 213,
+        "hdpi" to 240,
+        "xhdpi" to 320,
+        "xxhdpi" to 480,
+        "xxxhdpi" to 640,
+    )
+
+    /**
+     * Sniffs a container, preferring a real file so [ZipPackageInspector] can read the central
+     * directory instead of inflating the whole stream: a `.xapk` may hold a multi-GB OBB, and
+     * [java.util.zip.ZipInputStream] has to decompress through it to reach the next entry.
+     */
+    private fun inspectArchive(context: Context, uri: Uri): ZipInspectionResult =
+        InstallScanHelper.resolveDirectFile(context, uri)?.let { ZipPackageInspector.inspect(it) }
+            ?: ZipPackageInspector.inspect(context, uri)
+
     fun buildSplitProvider(
         context: Context,
         uri: Uri,
@@ -39,28 +72,36 @@ object InstallApkSplitsHelper {
     ): SplitPackage.Provider {
         val rawExt = extension.lowercase()
         val ext = if (PackageFileFilter.isSupportedExtension(rawExt)) rawExt else "apk"
-        return when {
-            ext == "apk" ||
-                    context.contentResolver.getType(uri)?.lowercase() ==
-                    "application/vnd.android.package-archive" ->
-                SingletonApkSequence(uri, context).toSplitPackage()
-            ext == "zip" -> {
-                val inspection = ZipPackageInspector.inspect(context, uri)
-                when (inspection.type) {
-                    is ZipPackageType.SingleApk -> SingletonApkSequence(uri, context).toSplitPackage()
-                    is ZipPackageType.SplitBundle -> ZippedApkSplits.getApksForUri(uri, context)
-                        .validate()
-                        .toSplitPackage()
-                        .filterCompatible(context)
-                    is ZipPackageType.NotAPackage -> EmptySplitSequence().toSplitPackage()
-                }
-            }
-            ext in listOf("apks", "xapk", "apkm") ->
-                ZippedApkSplits.getApksForUri(uri, context)
+        if (ext == "apk" ||
+            context.contentResolver.getType(uri)?.lowercase() ==
+            "application/vnd.android.package-archive"
+        ) {
+            return SingletonApkSequence(uri, context).toSplitPackage()
+        }
+        if (ext !in ARCHIVE_EXTENSIONS) {
+            return SingletonApkSequence(uri, context).toSplitPackage()
+        }
+
+        // Sniff the container instead of trusting the file extension. An `.xapk` / `.apkm` /
+        // zip-of-APKs has no `toc.pb`, so ackpine's ZippedApkSplits cannot enumerate it; handing it
+        // over anyway used to throw inside the parse job and leave baseApkUri null, after which the
+        // container itself went to PackageManager.getPackageArchiveInfo and failed with
+        // `FileNotFoundException: AndroidManifest.xml`.
+        val inspection = inspectArchive(context, uri)
+        return when (inspection.type) {
+            is ZipPackageType.SingleApk -> SingletonApkSequence(uri, context).toSplitPackage()
+            // Unreadable or not a package at all: an empty provider lets the caller report
+            // "no installable splits" instead of throwing or mis-parsing the container.
+            is ZipPackageType.NotAPackage -> EmptySplitSequence().toSplitPackage()
+            is ZipPackageType.SplitBundle -> when {
+                // .apks — ackpine understands the toc.pb layout best, keep it in charge.
+                inspection.hasTocPb -> ZippedApkSplits.getApksForUri(uri, context)
                     .validate()
                     .toSplitPackage()
                     .filterCompatible(context)
-            else -> SingletonApkSequence(uri, context).toSplitPackage()
+                // .xapk / .apkm / plain zip: extractApkInfoAndCacheUris() unpacks the bundle itself.
+                else -> EmptySplitSequence().toSplitPackage()
+            }
         }
     }
 
@@ -96,11 +137,14 @@ object InstallApkSplitsHelper {
             0L
         }
 
-        val zipInspection = if (extension == "zip") {
-            ZipPackageInspector.inspect(context, originalUri)
+        val zipInspection = if (extension in ARCHIVE_EXTENSIONS) {
+            inspectArchive(context, originalUri)
         } else null
 
-        if (zipInspection != null && !zipInspection.isInstallable) {
+        // Only a readable archive can be declared "not an installable package". When the container
+        // sits behind a restricted path this uid cannot open, inspection fails to read it and must
+        // not be mistaken for "not a package".
+        if (zipInspection != null && !zipInspection.isInstallable && !zipInspection.readError) {
             Timber.w("ZIP file is not an installable package: %s", fileName)
             return ApkInfo(
                 appName = fileName.substringBeforeLast('.'),
@@ -134,135 +178,195 @@ object InstallApkSplitsHelper {
         val supportedAbis = mutableListOf<String>()
         val splitEntries = mutableListOf<SplitEntry>()
 
-        try {
-            val sequence = splitPackage.get()
-            var entries = try {
-                sequence.toList()
-            } finally {
-                (sequence as? CloseableSequence<*>)?.close()
+        // .xapk / .apkm / zip-of-APKs: no toc.pb, so ackpine has nothing to enumerate. Unpack once
+        // and point the entries at real files. This is what keeps the container away from
+        // PackageManager.getPackageArchiveInfo (which fails on it with FileNotFoundException:
+        // AndroidManifest.xml) and away from the installer session (which fails with
+        // INSTALL_PARSE_FAILED … split_0: AndroidManifest.xml).
+        val unpacked = if (zipInspection != null && (zipInspection.needsUnpack || zipInspection.readError)) {
+            try {
+                withContext(Dispatchers.IO) { unpackSplitBundle(context, originalUri, zipInspection) }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to unpack split bundle %s", fileName)
+                null
             }
+        } else null
 
-            if (entries.isEmpty() && extension in setOf("apks", "xapk", "apkm", "zip")) {
-                Timber.w("SplitPackage enumerated 0 entries for $originalUri (fileName=$fileName ext=$extension) — retrying as single APK")
-                val fallbackSequence = SingletonApkSequence(originalUri, context).toSplitPackage().get()
-                entries = try {
-                    fallbackSequence.toList()
+        if (unpacked != null) {
+            val baseUri = InstallScanHelper.resolveUriForFile(context, unpacked.baseApk)
+            baseApkUri = baseUri
+            splitEntries.add(
+                SplitEntry(
+                    name = "Base APK",
+                    type = SplitType.Base,
+                    uri = baseUri,
+                    sizeBytes = unpacked.baseApk.length(),
+                )
+            )
+            splitLoop@ for ((splitId, file) in unpacked.splits) {
+                if (file == unpacked.baseApk) continue@splitLoop
+                val (type, name) = classifySplitId(splitId)
+                if (type == SplitType.Libs) {
+                    supportedAbis.add(name.replace('_', '-').lowercase())
+                }
+                splitEntries.add(
+                    SplitEntry(
+                        name = name,
+                        type = type,
+                        uri = InstallScanHelper.resolveUriForFile(context, file),
+                        sizeBytes = file.length(),
+                    )
+                )
+            }
+            splitCount = splitEntries.size
+            if (ackpinePackageName.isEmpty()) ackpinePackageName = unpacked.packageName.orEmpty()
+            applySmartPick(splitEntries, context)
+            onPendingUrisResolved(splitEntries.filter { it.selected }.map { it.uri })
+        }
+
+        if (unpacked == null) {
+            try {
+                val sequence = splitPackage.get()
+                var entries = try {
+                    sequence.toList()
                 } finally {
-                    (fallbackSequence as? CloseableSequence<*>)?.close()
+                    (sequence as? CloseableSequence<*>)?.close()
                 }
-            }
-            splitCount = entries.size
-            if (entries.isEmpty() && baseApkUri != null) {
-                splitEntries.add(
-                    SplitEntry(
-                        name = "Base APK",
-                        type = SplitType.Base,
-                        uri = baseApkUri,
-                        sizeBytes = fileSize.coerceAtLeast(0L),
+
+                if (entries.isEmpty() && extension in setOf("apks", "xapk", "apkm", "zip")) {
+                    Timber.w("SplitPackage enumerated 0 entries for $originalUri (fileName=$fileName ext=$extension) — retrying as single APK")
+                    val fallbackSequence = SingletonApkSequence(originalUri, context).toSplitPackage().get()
+                    entries = try {
+                        fallbackSequence.toList()
+                    } finally {
+                        (fallbackSequence as? CloseableSequence<*>)?.close()
+                    }
+                }
+                splitCount = entries.size
+                if (entries.isEmpty() && baseApkUri != null) {
+                    splitEntries.add(
+                        SplitEntry(
+                            name = "Base APK",
+                            type = SplitType.Base,
+                            uri = baseApkUri,
+                            sizeBytes = fileSize.coerceAtLeast(0L),
+                        )
                     )
-                )
-            }
+                }
 
-            // Restricted single package: ackpine cannot open the original file, so it enumerates
-            // zero entries and baseApkUri stays null. Point a Base entry at the raw path instead —
-            // RootTargetedInstaller installs it with `pm install-write <path>`, no copy involved.
-            if (entries.isEmpty() && baseApkUri == null &&
-                originalUri.scheme == "file" &&
-                originalUri.path?.let { !File(it).canRead() } == true
-            ) {
-                splitEntries.add(
-                    SplitEntry(
-                        name = "Base APK",
-                        type = SplitType.Base,
-                        uri = originalUri,
-                        sizeBytes = fileSize.coerceAtLeast(0L),
+                // Restricted single package: ackpine cannot open the original file, so it enumerates
+                // zero entries and baseApkUri stays null. Point a Base entry at the raw path instead —
+                // RootTargetedInstaller installs it with `pm install-write <path>`, no copy involved.
+                if (entries.isEmpty() && baseApkUri == null &&
+                    originalUri.scheme == "file" &&
+                    originalUri.path?.let { !File(it).canRead() } == true
+                ) {
+                    splitEntries.add(
+                        SplitEntry(
+                            name = "Base APK",
+                            type = SplitType.Base,
+                            uri = originalUri,
+                            sizeBytes = fileSize.coerceAtLeast(0L),
+                        )
                     )
-                )
-                baseApkUri = originalUri
-            }
-
-            for (entry in entries) {
-                val apk = entry.apk
-                if (ackpinePackageName.isEmpty()) {
-                    ackpinePackageName = when (apk) {
-                        is Apk.Base -> apk.packageName
-                        is Apk.Libs -> apk.packageName
-                        is Apk.Localization -> apk.packageName
-                        is Apk.ScreenDensity -> apk.packageName
-                        is Apk.Feature -> apk.packageName
-                        is Apk.Other -> apk.packageName
-                    }
-                }
-                if (ackpineVersionName.isEmpty()) {
-                    ackpineVersionName = when (apk) {
-                        is Apk.Base -> apk.versionName
-                        else -> ""
-                    }
-                }
-                if (ackpineVersionCode == 0L) {
-                    ackpineVersionCode = when (apk) {
-                        is Apk.Base -> apk.versionCode
-                        is Apk.Libs -> apk.versionCode
-                        is Apk.Localization -> apk.versionCode
-                        is Apk.ScreenDensity -> apk.versionCode
-                        is Apk.Feature -> apk.versionCode
-                        is Apk.Other -> apk.versionCode
-                    }
-                }
-                if (ackpineSize == 0L) {
-                    ackpineSize = when (apk) {
-                        is Apk.Base -> apk.size
-                        is Apk.Libs -> apk.size
-                        is Apk.Localization -> apk.size
-                        is Apk.ScreenDensity -> apk.size
-                        is Apk.Feature -> apk.size
-                        is Apk.Other -> apk.size
-                    }
+                    baseApkUri = originalUri
                 }
 
-                when (apk) {
-                    is Apk.Base -> {
-                        baseApkUri = apk.uri
-                        splitEntries.add(SplitEntry("Base APK", SplitType.Base, apk.uri, apk.size))
+                for (entry in entries) {
+                    val apk = entry.apk
+                    if (ackpinePackageName.isEmpty()) {
+                        ackpinePackageName = when (apk) {
+                            is Apk.Base -> apk.packageName
+                            is Apk.Libs -> apk.packageName
+                            is Apk.Localization -> apk.packageName
+                            is Apk.ScreenDensity -> apk.packageName
+                            is Apk.Feature -> apk.packageName
+                            is Apk.Other -> apk.packageName
+                        }
                     }
-                    is Apk.Libs -> {
-                        supportedAbis.add(apk.abi.name)
-                        splitEntries.add(SplitEntry(apk.abi.name, SplitType.Libs, apk.uri, apk.size))
+                    if (ackpineVersionName.isEmpty()) {
+                        ackpineVersionName = when (apk) {
+                            is Apk.Base -> apk.versionName
+                            else -> ""
+                        }
                     }
-                    is Apk.Localization -> {
-                        splitEntries.add(SplitEntry(apk.locale.toLanguageTag(), SplitType.Locale, apk.uri, apk.size))
+                    if (ackpineVersionCode == 0L) {
+                        ackpineVersionCode = when (apk) {
+                            is Apk.Base -> apk.versionCode
+                            is Apk.Libs -> apk.versionCode
+                            is Apk.Localization -> apk.versionCode
+                            is Apk.ScreenDensity -> apk.versionCode
+                            is Apk.Feature -> apk.versionCode
+                            is Apk.Other -> apk.versionCode
+                        }
                     }
-                    is Apk.ScreenDensity -> {
-                        splitEntries.add(SplitEntry("${apk.dpi}dpi", SplitType.ScreenDensity, apk.uri, apk.size))
+                    if (ackpineSize == 0L) {
+                        ackpineSize = when (apk) {
+                            is Apk.Base -> apk.size
+                            is Apk.Libs -> apk.size
+                            is Apk.Localization -> apk.size
+                            is Apk.ScreenDensity -> apk.size
+                            is Apk.Feature -> apk.size
+                            is Apk.Other -> apk.size
+                        }
                     }
-                    is Apk.Feature -> {
-                        splitEntries.add(SplitEntry(apk.name, SplitType.Feature, apk.uri, apk.size))
-                    }
-                    else -> {
-                        val reclassified = InstallApkFallbackHelper.reclassifyOtherSplit(apk.name)
-                        if (reclassified != null) {
-                            if (reclassified.first == SplitType.Libs) {
-                                supportedAbis.add(reclassified.second)
-                            }
-                            splitEntries.add(SplitEntry(reclassified.second, reclassified.first, apk.uri, apk.size))
-                        } else {
-                            splitEntries.add(
-                                SplitEntry(
-                                    name = apk.name.ifBlank { apk.uri.lastPathSegment ?: "unknown" },
-                                    type = SplitType.Other,
-                                    uri = apk.uri,
-                                    sizeBytes = apk.size,
+
+                    when (apk) {
+                        is Apk.Base -> {
+                            baseApkUri = apk.uri
+                            splitEntries.add(SplitEntry("Base APK", SplitType.Base, apk.uri, apk.size))
+                        }
+                        is Apk.Libs -> {
+                            supportedAbis.add(apk.abi.name)
+                            splitEntries.add(SplitEntry(apk.abi.name, SplitType.Libs, apk.uri, apk.size))
+                        }
+                        is Apk.Localization -> {
+                            splitEntries.add(SplitEntry(apk.locale.toLanguageTag(), SplitType.Locale, apk.uri, apk.size))
+                        }
+                        is Apk.ScreenDensity -> {
+                            splitEntries.add(SplitEntry("${apk.dpi}dpi", SplitType.ScreenDensity, apk.uri, apk.size))
+                        }
+                        is Apk.Feature -> {
+                            splitEntries.add(SplitEntry(apk.name, SplitType.Feature, apk.uri, apk.size))
+                        }
+                        else -> {
+                            val reclassified = InstallApkFallbackHelper.reclassifyOtherSplit(apk.name)
+                            if (reclassified != null) {
+                                if (reclassified.first == SplitType.Libs) {
+                                    supportedAbis.add(reclassified.second)
+                                }
+                                splitEntries.add(SplitEntry(reclassified.second, reclassified.first, apk.uri, apk.size))
+                            } else {
+                                splitEntries.add(
+                                    SplitEntry(
+                                        name = apk.name.ifBlank { apk.uri.lastPathSegment ?: "unknown" },
+                                        type = SplitType.Other,
+                                        uri = apk.uri,
+                                        sizeBytes = apk.size,
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }
-            }
 
-            applySmartPick(splitEntries, context)
-            onPendingUrisResolved(splitEntries.filter { it.selected }.map { it.uri })
-        } catch (e: Exception) {
-            Timber.e(e, "Error reading SplitPackage entries")
+                applySmartPick(splitEntries, context)
+                onPendingUrisResolved(splitEntries.filter { it.selected }.map { it.uri })
+            } catch (e: Exception) {
+                Timber.e(e, "Error reading SplitPackage entries")
+            }
+        }
+        // An archive that neither ackpine nor the unpacker could turn into splits is not something
+        // PackageManager can parse — return a metadata-only entry instead of handing it the container.
+        if (splitEntries.isEmpty() && originalUri.scheme != "file" && extension in ARCHIVE_EXTENSIONS) {
+            Timber.w(
+                "No split entries resolved for %s (ext=%s inspected=%s) — metadata-only result",
+                fileName,
+                extension,
+                zipInspection?.type?.javaClass?.simpleName ?: "none",
+            )
         }
 
         val uriForParsing = baseApkUri ?: originalUri
@@ -508,6 +612,215 @@ object InstallApkSplitsHelper {
             isWearOsSupported = isWearOsSupported,
             trackers = emptyList(),
         )
+    }
+
+    /**
+     * Install URIs for [uri] without running any analysis.
+     *
+     * "Skip analysis" must still resolve the package structure: an archive is unpacked (or, for
+     * `.apks`, enumerated by ackpine) so the installer session receives real APKs instead of the
+     * container. Handing the container over is exactly what produced
+     * `INSTALL_PARSE_FAILED_UNEXPECTED_EXCEPTION … split_0: AndroidManifest.xml`.
+     */
+    suspend fun resolveInstallUris(
+        context: Context,
+        uri: Uri,
+        fileName: String,
+    ): List<Uri> = withContext(Dispatchers.IO) {
+        val rawExt = fileName.substringAfterLast('.', "").lowercase()
+        val extension = if (PackageFileFilter.isSupportedExtension(rawExt)) rawExt else "apk"
+        if (extension !in ARCHIVE_EXTENSIONS) return@withContext listOf(uri)
+
+        val inspection = inspectArchive(context, uri)
+        when {
+            // Readable but not a package at all — nothing to install.
+            !inspection.isInstallable && !inspection.readError -> emptyList()
+            inspection.type is ZipPackageType.SingleApk -> listOf(uri)
+            inspection.hasTocPb -> ackpineSplitUris(context, uri)
+            else -> {
+                val bundle = unpackSplitBundle(context, uri, inspection)
+                when {
+                    bundle != null -> listOf(InstallScanHelper.resolveUriForFile(context, bundle.baseApk)) +
+                        bundle.splits.map { (_, file) -> InstallScanHelper.resolveUriForFile(context, file) }
+                    // Unreadable path with no splits inside: a single package the root backend
+                    // installs straight from its own path (no copy).
+                    inspection.readError -> listOf(uri)
+                    else -> emptyList()
+                }
+            }
+        }
+    }
+
+    private fun ackpineSplitUris(context: Context, uri: Uri): List<Uri> {
+        return try {
+            val sequence = ZippedApkSplits.getApksForUri(uri, context)
+                .validate()
+                .toSplitPackage()
+                .get()
+            try {
+                sequence.toList().map { it.apk.uri }
+            } finally {
+                (sequence as? CloseableSequence<*>)?.close()
+            }
+        } catch (e: Exception) {
+            Timber.e(e, "ackpine split enumeration failed for %s", uri)
+            emptyList()
+        }
+    }
+
+    /** A container resolved to a local file, plus whether this code owns (and must delete) it. */
+    private class BundleSource(val file: File, val staged: Boolean)
+
+    /** Split id → extracted file, with the base APK kept separately. */
+    private class UnpackedBundle(
+        val baseApk: File,
+        val splits: List<Pair<String, File>>,
+        val packageName: String?,
+    )
+
+    /**
+     * Extracts every `*.apk` of a `.xapk` / `.apkm` / zip-of-APKs into `cacheDir/split_bundle_*`
+     * and picks the base from `manifest.json`'s `split_apks[].id == "base"`, falling back to the
+     * name and then to the largest entry.
+     *
+     * The result is cached per (uri, size, mtime) so a failed install that the user retries does not
+     * unpack a second time; [AppCacheManager.pruneStaleSplitBundles] reclaims old directories.
+     */
+    private fun unpackSplitBundle(
+        context: Context,
+        uri: Uri,
+        inspection: ZipInspectionResult,
+    ): UnpackedBundle? {
+        val source = stageBundleSource(context, uri) ?: return null
+        try {
+            // A restricted container cannot be read in place, so the in-place inspection only saw
+            // an error. Inspect the staged copy before deciding it has nothing to unpack.
+            val effective = if (inspection.readError) ZipPackageInspector.inspect(source.file) else inspection
+            if (!effective.needsUnpack) return null
+            AppCacheManager.pruneStaleSplitBundles(context)
+            val dir = File(context.cacheDir, AppCacheManager.SPLIT_BUNDLE_PREFIX + bundleKey(source.file, uri))
+            val marker = File(dir, ".complete")
+            if (!marker.exists() || dir.listFiles().isNullOrEmpty()) {
+                dir.deleteRecursively()
+                if (!dir.mkdirs()) {
+                    Timber.w("Cannot create bundle dir %s", dir)
+                    return null
+                }
+                var extracted = 0
+                ZipFile(source.file).use { zip ->
+                    val entries = zip.entries()
+                    while (entries.hasMoreElements()) {
+                        val entry = entries.nextElement()
+                        if (entry.isDirectory) continue
+                        if (!entry.name.endsWith(".apk", ignoreCase = true)) continue
+                        val name = uniqueFileName(dir, entry.name.substringAfterLast('/'))
+                        zip.getInputStream(entry).use { input ->
+                            File(dir, name).outputStream().use { output ->
+                                input.copyTo(output, bufferSize = 64 * 1024)
+                            }
+                        }
+                        extracted++
+                    }
+                }
+                if (extracted == 0) {
+                    dir.deleteRecursively()
+                    Timber.w("No *.apk entries inside split bundle %s", uri)
+                    return null
+                }
+                marker.writeText(extracted.toString())
+            }
+
+            val files = dir.listFiles { file -> file.isFile && file.name.endsWith(".apk", ignoreCase = true) }
+                .orEmpty()
+            if (files.isEmpty()) return null
+            val baseName = effective.baseApkEntry()?.substringAfterLast('/')
+            val baseFile = baseName?.let { name ->
+                files.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            } ?: files.maxByOrNull { it.length() } ?: return null
+            val splits = files
+                .filter { it.absolutePath != baseFile.absolutePath }
+                .map { splitIdFor(it, effective) to it }
+            return UnpackedBundle(baseFile, splits, effective.manifestPackageName)
+        } catch (e: Exception) {
+            Timber.e(e, "unpackSplitBundle failed for %s", uri)
+            return null
+        } finally {
+            if (source.staged) AppCacheManager.cleanupTempFile(source.file)
+        }
+    }
+
+    /** Local file for a container: the original when readable, otherwise a staged copy. */
+    private fun stageBundleSource(context: Context, uri: Uri): BundleSource? {
+        InstallScanHelper.resolveDirectFile(context, uri)?.let { return BundleSource(it, staged = false) }
+
+        // Restricted path (Android/data/<pkg>/…): uid 0 copies it into our cache so ZipFile can
+        // random-access it. Archives always needed a real file for the split readers.
+        uri.takeIf { it.scheme == "file" }?.path
+            ?.takeIf { !File(it).canRead() }
+            ?.let { restricted ->
+                stagedCopyForParsing(context, restricted, "zip")?.let {
+                    return BundleSource(it, staged = true)
+                }
+            }
+
+        val staged = File(context.cacheDir, "${AppCacheManager.SPLIT_BUNDLE_PREFIX}src_${System.currentTimeMillis()}.zip")
+        val copied = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                staged.outputStream().use { output -> input.copyTo(output, bufferSize = 64 * 1024) }
+            } != null
+        }.getOrDefault(false)
+        if (!copied) {
+            runCatching { staged.delete() }
+            Timber.w("Cannot read split bundle stream from %s", uri)
+            return null
+        }
+        return BundleSource(staged, staged = true)
+    }
+
+    private fun bundleKey(file: File, uri: Uri): String =
+        "$uri:${file.length()}:${file.lastModified()}".hashCode().toUInt().toString(16)
+
+    private fun uniqueFileName(dir: File, rawName: String): String {
+        val name = rawName.ifBlank { "split.apk" }
+        if (!File(dir, name).exists()) return name
+        val stem = name.substringBeforeLast('.')
+        val ext = name.substringAfterLast('.', "apk")
+        var i = 2
+        while (File(dir, "${stem}_$i.$ext").exists()) i++
+        return "${stem}_$i.$ext"
+    }
+
+    /**
+     * Types an unpacked split from its XAPK / `.apkm` split id (`config.arm64_v8a`,
+     * `config.xxhdpi`, `config.zh`). Density must come out numeric (`480dpi`) because
+     * [applySmartPick] matches it against the device's `densityDpi`; the generic
+     * [InstallApkFallbackHelper.reclassifyOtherSplit] returns `XXHDPIdpi`, which never matches.
+     */
+    private fun classifySplitId(splitId: String): Pair<SplitType, String> {
+        val normalized = splitId.lowercase().replace('-', '_').replace('.', '_')
+        ABI_SPLIT_TOKENS.firstOrNull { normalized == it || normalized.endsWith("_$it") }
+            ?.let { return SplitType.Libs to it.replace('_', '-') }
+        DPI_SPLIT_TOKENS.entries
+            .firstOrNull { normalized == it.key || normalized.endsWith("_${it.key}") }
+            ?.let { return SplitType.ScreenDensity to "${it.value}dpi" }
+        val localeCandidate = splitId.substringAfterLast('.')
+            .removePrefix("b+")
+            .replace('+', '-')
+            .replace('_', '-')
+        val locale = java.util.Locale.forLanguageTag(localeCandidate)
+        if (locale.language.length in 2..3 &&
+            java.util.Locale.getISOLanguages().contains(locale.language)
+        ) {
+            return SplitType.Locale to locale.toLanguageTag()
+        }
+        return SplitType.Other to splitId
+    }
+
+    private fun splitIdFor(file: File, inspection: ZipInspectionResult): String {
+        inspection.splitApkIds.entries.firstOrNull { (entry, _) ->
+            entry.substringAfterLast('/').equals(file.name, ignoreCase = true)
+        }?.value?.takeIf { it.isNotBlank() }?.let { return it }
+        return file.nameWithoutExtension
     }
 
     fun applySmartPick(entries: MutableList<SplitEntry>, context: Context) {

@@ -8,6 +8,7 @@ import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.core.util.StorageUtil
 import app.pwhs.universalinstaller.presentation.install.BatchInstallState
 import app.pwhs.universalinstaller.presentation.install.controller.BaseInstallController
+import app.pwhs.universalinstaller.util.extension.getDisplayName
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -121,7 +122,7 @@ class InstallBatchDelegate(
         }
     }
 
-    fun skipBatchParseAndInstall() {
+    fun skipBatchParseAndInstall(onAnalysisSkipped: (List<Uri>) -> Unit = {}) {
         val parsing = _batchState.value as? BatchInstallState.Parsing ?: return
         val uris = parsing.uris
         batchParseJob?.cancel()
@@ -133,11 +134,22 @@ class InstallBatchDelegate(
             return
         }
 
+        // The user chose not to wait for the analysis, not to skip the package structure: archives
+        // are expanded here so each session gets real APKs instead of the container.
+        onAnalysisSkipped(uris)
         scope.launch {
+            val items = uris.map { uri ->
+                val name = application.contentResolver.getDisplayName(uri)
+                InstallExecutionCoordinator.SkipInstallItem(
+                    originalUri = uri,
+                    uris = InstallApkSplitsHelper.resolveInstallUris(application, uri, name),
+                    fileName = name,
+                )
+            }
             InstallExecutionCoordinator.executeSkipBatch(
                 application = application,
                 scope = scope,
-                uris = uris,
+                items = items,
                 resolveActiveController = { resolveController(null) },
             )
         }
@@ -168,21 +180,27 @@ private fun prepareParseUri(context: Context, uri: Uri): Uri {
         Timber.d("InstallBatchDelegate: keep restricted path as-is (no cache copy): $path")
         return uri
     }
-    return copyApkToCacheForParsing(context, path)?.let { Uri.fromFile(it) } ?: uri
+    return stagedCopyForParsing(context, path)?.let { Uri.fromFile(it) } ?: uri
 }
 
-private fun copyApkToCacheForParsing(context: Context, originalPath: String): File? {
+/**
+ * Copies a package this uid cannot read (Android/data/<pkg>/…) into `cacheDir/batch_parse_*` with
+ * uid 0. Only for containers that a parser must random-access — single APKs stay in place and are
+ * installed by path. The `batch_parse_` prefix keeps the copy inside
+ * [AppCacheManager.pruneStaleTempParseFiles]'s TTL sweep.
+ */
+internal fun stagedCopyForParsing(context: Context, originalPath: String, suffix: String = "apk"): File? {
     if (!Shell.rootAccess()) return null
     val dest = File(
         context.cacheDir,
-        "batch_parse_${originalPath.hashCode().toUInt()}_${Thread.currentThread().id}.apk",
+        "batch_parse_${originalPath.hashCode().toUInt()}_${Thread.currentThread().id}.$suffix",
     )
     val src = "'" + originalPath.replace("'", "'\\''") + "'"
     val dst = "'" + dest.absolutePath.replace("'", "'\\''") + "'"
     val result = Shell.cmd("cp $src $dst && chmod 644 $dst").exec()
     if (result.isSuccess && dest.exists() && dest.length() > 0L) return dest
     val detail = (result.out + result.err).joinToString("\n").ifBlank { "exit=${result.code}" }
-    Timber.w("InstallBatchDelegate copyApkToCacheForParsing failed: $detail")
+    Timber.w("InstallBatchDelegate stagedCopyForParsing failed: $detail")
     runCatching { if (dest.exists()) dest.delete() }
     return null
 }

@@ -59,6 +59,7 @@ object PendingInstallStager {
         pendingObbEntries: List<ObbEntry>,
         attachedObbFiles: List<AttachedObb>,
         cachedIconPath: String?,
+        analysisSkipped: Boolean = false,
     ): PendingInstallStore.Entry? {
         apkInfo ?: return null
         val splits = apkInfo.splitEntries
@@ -94,6 +95,7 @@ object PendingInstallStager {
             isDowngrade = isDowngrade(apkInfo),
             apkInfo = stagedInfo,
             stagedFiles = resolved.copiedFiles,
+            analysisSkipped = analysisSkipped,
         )
         return PendingInstallStore.put(entry)
     }

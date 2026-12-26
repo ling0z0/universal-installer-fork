@@ -20,6 +20,14 @@ sealed interface ZipPackageType {
     data object NotAPackage : ZipPackageType
 }
 
+/**
+ * @param splitApkIds XAPK `manifest.json` → `split_apks[].file` → `split_apks[].id`
+ *   (`"base"` or `"config.arm64_v8a"` …). This is the authoritative way to tell the base APK from
+ *   the config splits, instead of guessing from file names.
+ * @param readError true when the archive could not be opened at all (restricted path, truncated
+ *   file). Distinguishes "unreadable" from "readable but not an installable package" so the caller
+ *   never reports the latter for a file it simply cannot see.
+ */
 data class ZipInspectionResult(
     val type: ZipPackageType,
     val hasRootManifest: Boolean = false,
@@ -29,9 +37,34 @@ data class ZipInspectionResult(
     val manifestPackageName: String? = null,
     val manifestVersionName: String? = null,
     val manifestVersionCode: Long? = null,
+    val splitApkIds: Map<String, String> = emptyMap(),
+    val manifestPermissions: List<String> = emptyList(),
+    val manifestMinSdk: Int? = null,
+    val manifestTargetSdk: Int? = null,
+    val readError: Boolean = false,
 ) {
     val isInstallable: Boolean
         get() = type !is ZipPackageType.NotAPackage
+
+    /**
+     * True when the archive is a split bundle that ackpine cannot enumerate: `.xapk` / `.apkm` /
+     * plain zip-of-APKs have no `toc.pb`, which [ru.solrudev.ackpine.splits.ZippedApkSplits]
+     * requires. Such bundles must be unpacked before installation.
+     */
+    val needsUnpack: Boolean
+        get() = type is ZipPackageType.SplitBundle && !hasTocPb
+
+    /** Entry name of the base APK, from `manifest.json` first, then a name-based guess. */
+    fun baseApkEntry(): String? {
+        if (apkEntries.isEmpty()) return null
+        splitApkIds.entries.firstOrNull { it.value.equals("base", ignoreCase = true) }?.let { return it.key }
+        apkEntries.firstOrNull { it.substringAfterLast('/').equals("base.apk", ignoreCase = true) }
+            ?.let { return it }
+        apkEntries.firstOrNull { it.contains("base", ignoreCase = true) }?.let { return it }
+        // A single nested APK is the package itself; with several unnamed entries the caller falls
+        // back to size comparison, so just take the first here.
+        return apkEntries.firstOrNull()
+    }
 }
 
 object ZipPackageInspector {
@@ -43,63 +76,25 @@ object ZipPackageInspector {
      */
     fun inspect(file: File): ZipInspectionResult {
         if (!file.exists() || !file.canRead() || file.length() < 22) {
-            return ZipInspectionResult(ZipPackageType.NotAPackage)
+            return ZipInspectionResult(ZipPackageType.NotAPackage, readError = !file.exists() || !file.canRead())
         }
 
-        var hasRootManifest = false
-        val apkEntries = mutableListOf<String>()
-        var hasManifestJson = false
-        var hasTocPb = false
-        var manifestPackageName: String? = null
-        var manifestVersionName: String? = null
-        var manifestVersionCode: Long? = null
-
+        val acc = Accumulator()
         try {
             ZipFile(file).use { zip ->
                 val entries = zip.entries()
                 while (entries.hasMoreElements()) {
                     val entry = entries.nextElement()
-                    val name = entry.name
-
-                    if (name.equals("AndroidManifest.xml", ignoreCase = true)) {
-                        hasRootManifest = true
-                    }
-                    if (!entry.isDirectory && name.endsWith(".apk", ignoreCase = true)) {
-                        apkEntries.add(name)
-                    }
-                    if (name.equals("manifest.json", ignoreCase = true)) {
-                        hasManifestJson = true
-                        runCatching {
-                            val bytes = zip.getInputStream(entry).use { it.readBytes() }
-                            val json = String(bytes, Charsets.UTF_8)
-                            parseXapkManifest(json)?.let {
-                                manifestPackageName = it.packageName
-                                manifestVersionName = it.versionName
-                                manifestVersionCode = it.versionCode
-                            }
-                        }
-                    }
-                    if (name.equals("toc.pb", ignoreCase = true)) {
-                        hasTocPb = true
+                    acc.onEntry(entry.name, entry.isDirectory) {
+                        zip.getInputStream(entry).use { it.readBytes() }
                     }
                 }
             }
         } catch (e: Exception) {
             Timber.w(e, "Failed to read zip central directory for %s", file.name)
-            return ZipInspectionResult(ZipPackageType.NotAPackage)
+            return ZipInspectionResult(ZipPackageType.NotAPackage, readError = true)
         }
-
-        val type = determineType(hasRootManifest, apkEntries, hasManifestJson, hasTocPb)
-        return ZipInspectionResult(
-            type = type,
-            hasRootManifest = hasRootManifest,
-            apkEntries = apkEntries,
-            hasManifestJson = hasManifestJson,
-            hasTocPb = hasTocPb,
-            manifestPackageName = manifestPackageName,
-            manifestVersionName = manifestVersionName,
-            manifestVersionCode = manifestVersionCode,
-        )
+        return acc.toResult()
     }
 
     /**
@@ -113,10 +108,19 @@ object ZipPackageInspector {
             }
         }
 
+        val stream = try {
+            context.contentResolver.openInputStream(uri)
+        } catch (e: Exception) {
+            Timber.w(e, "Cannot open stream for %s", uri)
+            null
+        }
+        if (stream == null) {
+            // Distinguish "cannot read it" from "read it, not a package": a container behind a
+            // restricted path this uid cannot open must never be reported as invalid.
+            return ZipInspectionResult(ZipPackageType.NotAPackage, readError = true)
+        }
         return try {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                inspectStream(stream)
-            } ?: ZipInspectionResult(ZipPackageType.NotAPackage)
+            stream.use { inspectStream(it) }
         } catch (e: Exception) {
             Timber.w(e, "Failed to inspect zip stream from %s", uri)
             ZipInspectionResult(ZipPackageType.NotAPackage)
@@ -128,97 +132,136 @@ object ZipPackageInspector {
     fun isZipPackage(context: Context, uri: Uri): Boolean = inspect(context, uri).isInstallable
 
     private fun inspectStream(stream: InputStream): ZipInspectionResult {
-        var hasRootManifest = false
-        val apkEntries = mutableListOf<String>()
-        var hasManifestJson = false
-        var hasTocPb = false
-        var manifestPackageName: String? = null
-        var manifestVersionName: String? = null
-        var manifestVersionCode: Long? = null
-
+        val acc = Accumulator()
         var count = 0
         ZipInputStream(stream.buffered()).use { zip ->
             var entry = zip.nextEntry
             while (entry != null && count < MAX_STREAM_ENTRIES) {
                 count++
-                val name = entry.name
-
-                if (name.equals("AndroidManifest.xml", ignoreCase = true)) {
-                    hasRootManifest = true
-                }
-                if (!entry.isDirectory && name.endsWith(".apk", ignoreCase = true)) {
-                    apkEntries.add(name)
-                }
-                if (name.equals("manifest.json", ignoreCase = true)) {
-                    hasManifestJson = true
-                    runCatching {
-                        val bytes = zip.readBytes()
-                        val json = String(bytes, Charsets.UTF_8)
-                        parseXapkManifest(json)?.let {
-                            manifestPackageName = it.packageName
-                            manifestVersionName = it.versionName
-                            manifestVersionCode = it.versionCode
-                        }
-                    }
-                }
-                if (name.equals("toc.pb", ignoreCase = true)) {
-                    hasTocPb = true
-                }
-
+                val current = entry
+                acc.onEntry(current.name, current.isDirectory) { zip.readBytes() }
                 zip.closeEntry()
                 entry = zip.nextEntry
             }
         }
+        return acc.toResult()
+    }
 
-        val type = determineType(hasRootManifest, apkEntries, hasManifestJson, hasTocPb)
-        return ZipInspectionResult(
-            type = type,
-            hasRootManifest = hasRootManifest,
-            apkEntries = apkEntries,
-            hasManifestJson = hasManifestJson,
-            hasTocPb = hasTocPb,
-            manifestPackageName = manifestPackageName,
-            manifestVersionName = manifestVersionName,
-            manifestVersionCode = manifestVersionCode,
+    /**
+     * Shared entry classification for both the [ZipFile] (central directory, random access) and
+     * [ZipInputStream] (streaming) paths, so the two can never drift apart again.
+     */
+    private class Accumulator {
+        private var hasRootManifest = false
+        private val apkEntries = mutableListOf<String>()
+        private var hasManifestJson = false
+        private var hasTocPb = false
+        private var manifest: ParsedManifest? = null
+
+        /** [readBytes] is only invoked for `manifest.json`, never for payload entries. */
+        fun onEntry(name: String, isDirectory: Boolean, readBytes: () -> ByteArray) {
+            if (name.equals("AndroidManifest.xml", ignoreCase = true)) hasRootManifest = true
+            if (!isDirectory && name.endsWith(".apk", ignoreCase = true)) apkEntries.add(name)
+            if (name.equals("manifest.json", ignoreCase = true)) {
+                hasManifestJson = true
+                runCatching {
+                    manifest = parseXapkManifest(String(readBytes(), Charsets.UTF_8))
+                }.onFailure { Timber.w(it, "Failed to read manifest.json in bundle") }
+            }
+            if (name.equals("toc.pb", ignoreCase = true)) hasTocPb = true
+        }
+
+        fun toResult(readError: Boolean = false): ZipInspectionResult {
+            val entries = apkEntries.toList()
+            return ZipInspectionResult(
+                type = determineType(hasRootManifest, entries, hasManifestJson, hasTocPb),
+                hasRootManifest = hasRootManifest,
+                apkEntries = entries,
+                hasManifestJson = hasManifestJson,
+                hasTocPb = hasTocPb,
+                manifestPackageName = manifest?.packageName,
+                manifestVersionName = manifest?.versionName,
+                manifestVersionCode = manifest?.versionCode,
+                splitApkIds = manifest?.splitApkIds.orEmpty(),
+                manifestPermissions = manifest?.permissions.orEmpty(),
+                manifestMinSdk = manifest?.minSdk,
+                manifestTargetSdk = manifest?.targetSdk,
+                readError = readError,
+            )
+        }
+    }
+}
+
+private fun determineType(
+    hasRootManifest: Boolean,
+    apkEntries: List<String>,
+    hasManifestJson: Boolean,
+    hasTocPb: Boolean,
+): ZipPackageType {
+    return when {
+        // Root has AndroidManifest.xml and no nested APKs: It is a single APK renamed as .zip
+        hasRootManifest && apkEntries.isEmpty() -> ZipPackageType.SingleApk
+
+        // Has APKs inside, or bundle manifest/TOC: It is a split bundle
+        apkEntries.isNotEmpty() || hasManifestJson || hasTocPb -> ZipPackageType.SplitBundle(apkEntries)
+
+        // Has AndroidManifest somewhere (e.g. nested in root): Single APK fallback
+        hasRootManifest -> ZipPackageType.SingleApk
+
+        // No Android package content found at all
+        else -> ZipPackageType.NotAPackage
+    }
+}
+
+private data class ParsedManifest(
+    val packageName: String,
+    val versionName: String?,
+    val versionCode: Long?,
+    val splitApkIds: Map<String, String> = emptyMap(),
+    val permissions: List<String> = emptyList(),
+    val minSdk: Int? = null,
+    val targetSdk: Int? = null,
+)
+
+/**
+ * Reads an XAPK / APKPure `manifest.json`. Beyond the headline metadata it carries the split
+ * table (`split_apks: [{file, id}]`), which is the only reliable way to know which nested APK is
+ * the base and which are config splits — the file names are informational, not contractual.
+ */
+private fun parseXapkManifest(json: String): ParsedManifest? {
+    return try {
+        val obj = JSONObject(json)
+        val pkg = obj.optString("package_name").takeIf { it.isNotBlank() } ?: return null
+        val splitApkIds = linkedMapOf<String, String>()
+        obj.optJSONArray("split_apks")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                when (val item = arr.opt(i)) {
+                    is JSONObject -> {
+                        val file = item.optString("file").takeIf { it.isNotBlank() }
+                        val id = item.optString("id")
+                        if (file != null) splitApkIds[file] = id.ifBlank { "base" }
+                    }
+                    is String -> if (item.isNotBlank()) splitApkIds[item] = "base"
+                }
+            }
+        }
+        val permissions = obj.optJSONArray("permissions")?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf(String::isNotBlank) }
+        }.orEmpty()
+        ParsedManifest(
+            packageName = pkg,
+            versionName = obj.optString("version_name").takeIf { it.isNotBlank() },
+            versionCode = when {
+                obj.has("version_code") -> obj.optString("version_code").toLongOrNull()
+                    ?: obj.optLong("version_code", 0L)
+                else -> null
+            },
+            splitApkIds = splitApkIds,
+            permissions = permissions,
+            minSdk = obj.optString("min_sdk_version").toIntOrNull(),
+            targetSdk = obj.optString("target_sdk_version").toIntOrNull(),
         )
-    }
-
-    private fun determineType(
-        hasRootManifest: Boolean,
-        apkEntries: List<String>,
-        hasManifestJson: Boolean,
-        hasTocPb: Boolean,
-    ): ZipPackageType {
-        return when {
-            // Root has AndroidManifest.xml and no nested APKs: It is a single APK renamed as .zip
-            hasRootManifest && apkEntries.isEmpty() -> ZipPackageType.SingleApk
-
-            // Has APKs inside, or bundle manifest/TOC: It is a split bundle
-            apkEntries.isNotEmpty() || hasManifestJson || hasTocPb -> ZipPackageType.SplitBundle(apkEntries)
-
-            // Has AndroidManifest somewhere (e.g. nested in root): Single APK fallback
-            hasRootManifest -> ZipPackageType.SingleApk
-
-            // No Android package content found at all
-            else -> ZipPackageType.NotAPackage
-        }
-    }
-
-    private data class ParsedManifest(
-        val packageName: String,
-        val versionName: String?,
-        val versionCode: Long?,
-    )
-
-    private fun parseXapkManifest(json: String): ParsedManifest? {
-        return try {
-            val obj = JSONObject(json)
-            val pkg = obj.optString("package_name").takeIf { it.isNotBlank() } ?: return null
-            val verName = obj.optString("version_name").takeIf { it.isNotBlank() }
-            val verCode = if (obj.has("version_code")) obj.optLong("version_code", 0L) else null
-            ParsedManifest(pkg, verName, verCode)
-        } catch (_: Exception) {
-            null
-        }
+    } catch (_: Exception) {
+        null
     }
 }

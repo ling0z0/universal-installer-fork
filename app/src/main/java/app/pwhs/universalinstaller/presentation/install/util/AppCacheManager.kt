@@ -24,6 +24,12 @@ object AppCacheManager {
     /** Filename prefix for temporary batch-parse copies created by InstallBatchDelegate. */
     const val TEMP_PARSE_PREFIX = "batch_parse_"
 
+    /** Directory prefix for unpacked `.xapk` / `.apkm` / zip-of-APKs bundles. */
+    const val SPLIT_BUNDLE_PREFIX = "split_bundle_"
+
+    /** Unpacked bundles are kept long enough for a retry, then reclaimed by the TTL sweep. */
+    private const val SPLIT_BUNDLE_MAX_AGE_MS = 60 * 60 * 1000L // 1 hour
+
     /** Default grace period before a batch-parse temp file is eligible for TTL cleanup. */
     private const val TEMP_PARSE_MAX_AGE_MS = 30 * 60 * 1000L // 30 minutes
 
@@ -154,8 +160,29 @@ object AppCacheManager {
         }
     }
 
-    /** Calculates total cached bytes in internal and external cache directories. */
-    fun getCacheSizeBytes(context: Context): Long {
+    /**
+     * TTL sweep for unpacked `.xapk` / `.apkm` split bundles (`cacheDir/split_bundle_*`). A bundle
+     * survives long enough for the user to retry a failed install, then is reclaimed. Called before
+     * each unpack so a long-lived install flow cannot accumulate copies.
+     */
+    fun pruneStaleSplitBundles(
+        context: Context,
+        maxAgeMs: Long = SPLIT_BUNDLE_MAX_AGE_MS,
+    ) {
+        val now = System.currentTimeMillis()
+        context.cacheDir?.listFiles()?.forEach { file ->
+            if (!file.isDirectory) return@forEach
+            if (!file.name.startsWith(SPLIT_BUNDLE_PREFIX)) return@forEach
+            if (now - file.lastModified() < maxAgeMs) return@forEach
+            runCatching {
+                if (file.deleteRecursively()) {
+                    Timber.d("pruneStaleSplitBundles: removed $file")
+                }
+            }.onFailure { Timber.w(it, "pruneStaleSplitBundles: failed to delete $file") }
+        }
+    }
+
+    /** Calculates total cached bytes in internal and external cache directories. */    fun getCacheSizeBytes(context: Context): Long {
         var size = 0L
         runCatching {
             context.cacheDir?.let { size += getFolderSize(it) }

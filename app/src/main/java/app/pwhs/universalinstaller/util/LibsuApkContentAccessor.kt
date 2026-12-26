@@ -3,10 +3,12 @@ package app.pwhs.universalinstaller.util
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
 import android.os.Looper
 import android.os.SystemClock
 import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.core.util.ApkHashResult
+import app.pwhs.universalinstaller.BuildConfig
 import com.topjohnwu.superuser.Shell
 import com.topjohnwu.superuser.nio.FileSystemManager
 import timber.log.Timber
@@ -48,7 +50,9 @@ class LibsuApkContentAccessor(
             return ApkHashResult(fromResolver, resolveRealPathFromUri(context, uri))
         }
 
-        val path = resolveRealPathFromUri(context, uri) ?: uri.path ?: run {
+        val path = resolveRealPathFromUri(context, uri)
+            ?: uri.takeIf { it.scheme == "file" }?.path
+            ?: run {
             Timber.d("Accessor.sha256 miss=no_path uri=$uri")
             return null
         }
@@ -89,7 +93,8 @@ class LibsuApkContentAccessor(
     override fun openStream(context: Context, uri: Uri, preferPath: String?): InputStream? {
         Timber.d("Accessor.openStream enter uri=$uri preferPath=$preferPath")
 
-        val path = preferPath ?: resolveRealPathFromUri(context, uri) ?: uri.path
+        val path = preferPath ?: resolveRealPathFromUri(context, uri)
+            ?: uri.takeIf { it.scheme == "file" }?.path
         if (path != null) {
             val file = File(path)
             Timber.d("Accessor.openStream path=$path canRead=${file.canRead()}")
@@ -134,7 +139,8 @@ class LibsuApkContentAccessor(
     override fun openChannel(context: Context, uri: Uri, preferPath: String?): FileChannel? {
         Timber.d("Accessor.openChannel enter uri=$uri preferPath=$preferPath")
 
-        val path = preferPath ?: resolveRealPathFromUri(context, uri) ?: uri.path
+        val path = preferPath ?: resolveRealPathFromUri(context, uri)
+            ?: uri.takeIf { it.scheme == "file" }?.path
         if (path == null) {
             Timber.d("Accessor.openChannel no_path uri=$uri")
             return null
@@ -177,7 +183,8 @@ class LibsuApkContentAccessor(
             return it
         }
 
-        val path = preferPath ?: resolveRealPathFromUri(context, uri) ?: uri.path
+        val path = preferPath ?: resolveRealPathFromUri(context, uri)
+            ?: uri.takeIf { it.scheme == "file" }?.path
         if (path != null) {
             val file = File(path)
             if (file.canRead() && file.length() > 0L) {
@@ -283,6 +290,13 @@ class LibsuApkContentAccessor(
     private fun resolveRealPathFromUri(context: Context, uri: Uri): String? {
         if (uri.scheme == "file") return uri.path
         if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
+        if (uri.authority == "${BuildConfig.APPLICATION_ID}.fileprovider") {
+            // A FileProvider URI carries a document id (`/external_files/Download/x.apk`), not a
+            // filesystem path. Passing it to nio/shell fails with ENOENT (see the
+            // `Accessor.openStream nio failed path=/external_files/...` log lines), so resolve it
+            // back through the same roots declared in res/xml/file_paths.xml first.
+            fileProviderPath(context, uri)?.let { return it }
+        }
         runCatching {
             context.contentResolver.query(uri, arrayOf("_data"), null, null, null)?.use { c ->
                 if (c.moveToFirst()) {
@@ -293,6 +307,28 @@ class LibsuApkContentAccessor(
             }
         }.onFailure { Timber.w(it, "resolveRealPathFromUri failed uri=$uri") }
         return null
+    }
+
+    /** Maps `content://<app>.fileprovider/<root>/<segments>` back to an absolute filesystem path. */
+    private fun fileProviderPath(context: Context, uri: Uri): String? {
+        val segments = uri.pathSegments.takeIf { it.isNotEmpty() } ?: return null
+        val base = when (segments.first()) {
+            "external_files" -> Environment.getExternalStorageDirectory()
+            "root" -> File("/")
+            "cache" -> context.cacheDir
+            "downloads" -> File(context.cacheDir, "downloads")
+            "share" -> File(context.cacheDir, "share")
+            "apk_parse_fallback" -> File(context.cacheDir, "apk_parse_fallback")
+            "external_cache" -> context.externalCacheDir
+            else -> null
+        } ?: return null
+        val relative = segments.drop(1)
+        if (relative.any { it == ".." }) return null
+        return if (relative.isEmpty()) {
+            base.absolutePath
+        } else {
+            File(base, relative.joinToString(File.separator)).absolutePath
+        }
     }
 
     private fun digestStream(input: InputStream): String {

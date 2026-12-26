@@ -119,6 +119,29 @@ class InstallParseDelegate(
     private var hashJob: Job? = null
     private var trackerScanJob: Job? = null
     private val securityScanGeneration = AtomicLong()
+
+    /**
+     * Original URIs whose security analysis the user explicitly skipped.
+     *
+     * `securityScanGeneration` only stops *in-flight* jobs; it cannot stop the next parse from
+     * seeding a fresh `SCANNING` placeholder. Without this set, a failed install → retry (or a
+     * dialog restore from the notification) re-runs the hash lookup and tracker scan, and the
+     * prepare screen opens the scan sheet again on the file the user already skipped.
+     */
+    private val analysisSkippedUris: MutableSet<String> =
+        java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /** Records that the user skipped the analysis for [uri]; cleared once the install is dismissed. */
+    fun markAnalysisSkipped(uri: Uri?) {
+        uri?.let { analysisSkippedUris.add(it.toString()) }
+    }
+
+    fun markAnalysisSkipped(uris: Collection<Uri>) {
+        uris.forEach { analysisSkippedUris.add(it.toString()) }
+    }
+
+    private fun isAnalysisSkipped(uri: Uri?): Boolean =
+        uri != null && analysisSkippedUris.contains(uri.toString())
     
     fun parseApkInfo(
         context: Context,
@@ -175,10 +198,13 @@ class InstallParseDelegate(
                 obbDelegate.setPendingEntries(result.obbEntries)
                 // Seed initial scanning placeholders before emitting pendingApkInfo so the
                 // ModalBottomSheet renders at its final height on frame 0 without mid-slide jumps.
+                // Unless the user skipped the analysis for this file — then keep the fields empty,
+                // otherwise the prepare screen's `isScanInProgress()` reopens the scan sheet.
+                val analysisSkipped = isAnalysisSkipped(uri)
                 val vtDisabled = InstallVirusTotalHelper.isDisabled(context, securityScannerOrchestrator)
-                val trackerTarget = resolveTrackerTarget(uri, result.splitUris)
+                val trackerTarget = if (analysisSkipped) null else resolveTrackerTarget(uri, result.splitUris)
                 val initialInfo = result.info.copy(
-                    vtResult = if (!vtDisabled) {
+                    vtResult = if (!vtDisabled && !analysisSkipped) {
                         VtResult(status = VtStatus.SCANNING, scanPhase = VtScanPhase.HASHING)
                     } else {
                         null
@@ -191,8 +217,10 @@ class InstallParseDelegate(
                 if (result.matchingProfileId != null) {
                     onProfileMatched(result.matchingProfileId)
                 }
-                launchHashLookupOnly(context, uri, startDelayMs = 320L)
-                launchTrackerScan(context, uri, result.splitUris, startDelayMs = 320L)
+                if (!analysisSkipped) {
+                    launchHashLookupOnly(context, uri, startDelayMs = 320L)
+                    launchTrackerScan(context, uri, result.splitUris, startDelayMs = 320L)
+                }
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (t: Throwable) {
@@ -219,6 +247,8 @@ class InstallParseDelegate(
         invalidateSecurityScans()
         virusTotalNotifier.cancelAll()
         val stagedUri = pendingOriginalUri
+        // The skip only covers one install attempt: reopening the same file later must scan again.
+        stagedUri?.let { analysisSkippedUris.remove(it.toString()) }
         _pendingApkInfo.value = null
         pendingApkUris = null
         pendingFileName = null
@@ -237,6 +267,7 @@ class InstallParseDelegate(
             pendingObbEntries = obbDelegate.pendingObbEntries,
             attachedObbFiles = obbDelegate.attachedObbFiles.value,
             cachedIconPath = InstallSessionManager.cacheIcon(application, _pendingApkInfo.value),
+            analysisSkipped = isAnalysisSkipped(pendingOriginalUri),
         )
         if (entry != null) {
             dismissPendingInstall()
@@ -246,6 +277,9 @@ class InstallParseDelegate(
 
     fun restorePendingInstall(entry: PendingInstallStore.Entry, resumeBackgroundScans: Boolean = true) {
         invalidateSecurityScans()
+        // A stashed install carries the user's "skip analysis" decision with it; re-apply before
+        // deciding whether background scans resume, otherwise restoring restarts the scan.
+        if (entry.analysisSkipped) markAnalysisSkipped(entry.originalUri)
         val cleanedInfo = entry.apkInfo?.let { info ->
             PendingInstallStager.sanitizeApkInfoForStash(
                 info.copy(sourceUri = info.sourceUri ?: entry.originalUri),
@@ -257,7 +291,7 @@ class InstallParseDelegate(
         pendingOriginalUri = entry.originalUri
         obbDelegate.restore(entry.obbEntries, entry.attachedObbs)
         stashCurrentParsed()
-        if (resumeBackgroundScans && cleanedInfo != null) {
+        if (resumeBackgroundScans && cleanedInfo != null && !isAnalysisSkipped(entry.originalUri)) {
             val fallbackUri = entry.apkUris.firstOrNull()
             if (cleanedInfo.sha256.isBlank() || cleanedInfo.vtResult == null) {
                 launchHashLookupOnly(application, entry.originalUri, fallbackUri = fallbackUri)
@@ -292,6 +326,8 @@ class InstallParseDelegate(
     }
 
     fun skipSecurityChecksForCurrentInstall() {
+        // Persist the choice for this file: every later parse / restore / retry must stay skipped.
+        markAnalysisSkipped(pendingOriginalUri)
         invalidateSecurityScans()
         _pendingApkInfo.value = _pendingApkInfo.value?.clearInProgressSecurityChecks()
     }
@@ -305,6 +341,9 @@ class InstallParseDelegate(
         if (primaryUri == null && fallbackUri == null) return
         val fileName = expectedFileName ?: "APK"
         val current = _pendingApkInfo.value ?: return
+        // An explicit "check VirusTotal" is the user overriding an earlier skip.
+        primaryUri?.let { analysisSkippedUris.remove(it.toString()) }
+        fallbackUri?.let { analysisSkippedUris.remove(it.toString()) }
         val generation = securityScanGeneration.get()
         scanJob = scope.launch {
             if (InstallVirusTotalHelper.isDisabled(context, securityScannerOrchestrator)) return@launch
@@ -343,6 +382,10 @@ class InstallParseDelegate(
         fallbackUri: Uri? = null,
         startDelayMs: Long = 0L,
     ) {
+        if (isAnalysisSkipped(originalUri) || isAnalysisSkipped(pendingOriginalUri)) {
+            Timber.d("Hash lookup skipped by user for %s", originalUri)
+            return
+        }
         // Hashing runs outside parseJob: cancel any in-flight hash so a slow first file can
         // never land its SHA-256 on a second APK parsed in the meantime.
         hashJob?.cancel()
@@ -413,6 +456,10 @@ class InstallParseDelegate(
         splitUris: List<Uri>?,
         startDelayMs: Long = 0L,
     ) {
+        if (isAnalysisSkipped(uri) || isAnalysisSkipped(pendingOriginalUri)) {
+            Timber.d("Tracker scan skipped by user for %s", uri)
+            return
+        }
         trackerScanJob?.cancel()
         val targetUri = resolveTrackerTarget(uri, splitUris) ?: return
         val expectedOriginal = pendingOriginalUri

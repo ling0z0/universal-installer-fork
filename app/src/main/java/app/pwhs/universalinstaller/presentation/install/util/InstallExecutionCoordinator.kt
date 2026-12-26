@@ -20,7 +20,6 @@ import app.pwhs.universalinstaller.presentation.install.dialog.isDowngrade
 import app.pwhs.universalinstaller.presentation.setting.PreferencesKeys
 import app.pwhs.universalinstaller.telemetry.Telemetry
 import app.pwhs.universalinstaller.telemetry.TelemetryEvents
-import app.pwhs.universalinstaller.util.extension.getDisplayName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -296,10 +295,22 @@ object InstallExecutionCoordinator {
         }
     }
 
+    /**
+     * One "skip & install" item: the file the user picked, plus the APK URIs that actually go into
+     * the session. For an `.xapk` / `.apkm` / `.apks` the container is expanded first — a session
+     * cannot install the container itself (`split_0: AndroidManifest.xml`).
+     */
+    data class SkipInstallItem(
+        val originalUri: Uri,
+        val uris: List<Uri>,
+        val fileName: String,
+    )
+
     suspend fun executeSkipSingle(
         application: Application,
         scope: CoroutineScope,
-        uri: Uri,
+        uris: List<Uri>,
+        originalUri: Uri,
         fileName: String,
         sessionId: UUID,
         resolveActiveController: suspend () -> BaseInstallController,
@@ -313,11 +324,11 @@ object InstallExecutionCoordinator {
             appName = fileName,
         )
         controller.install(
-            uris = listOf(uri),
+            uris = uris,
             sessionData = sessionData,
             scope = scope,
             context = application,
-            originalUri = uri,
+            originalUri = originalUri,
             deleteAfterInstall = deleteAfterInstall,
             onSuccess = onSuccess,
         )
@@ -326,24 +337,27 @@ object InstallExecutionCoordinator {
     suspend fun executeSkipBatch(
         application: Application,
         scope: CoroutineScope,
-        uris: List<Uri>,
+        items: List<SkipInstallItem>,
         resolveActiveController: suspend () -> BaseInstallController,
     ) {
         val deleteAfterInstall = InstallSessionManager.readDeleteApkPref(application)
         val controller = resolveActiveController()
-        for (uri in uris) {
-            val fileName = application.contentResolver.getDisplayName(uri)
+        for (item in items) {
+            if (item.uris.isEmpty()) {
+                Timber.w("Skipping %s: no installable APKs resolved", item.fileName)
+                continue
+            }
             val sessionData = SessionData(
                 id = UUID.randomUUID(),
-                name = fileName,
-                appName = fileName,
+                name = item.fileName,
+                appName = item.fileName,
             )
             controller.install(
-                uris = listOf(uri),
+                uris = item.uris,
                 sessionData = sessionData,
                 scope = scope,
                 context = application,
-                originalUri = uri,
+                originalUri = item.originalUri,
                 deleteAfterInstall = deleteAfterInstall,
                 onSuccess = null,
             )

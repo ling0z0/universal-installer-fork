@@ -384,7 +384,11 @@ class InstallViewModel(
     
     fun skipBatchParseAndInstall() {
         scanDelegate.resetScanState()
-        batchDelegate.skipBatchParseAndInstall()
+        // Keep the "analysis skipped" decision for every file of the batch, so a retry of any
+        // session does not re-run the hash lookup / tracker scan the user opted out of.
+        batchDelegate.skipBatchParseAndInstall { uris ->
+            parseDelegate.markAnalysisSkipped(uris)
+        }
     }
     
     fun skipParseAndInstallSingle() {
