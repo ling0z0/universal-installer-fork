@@ -144,10 +144,30 @@ class InstallBatchDelegate(
     }
 }
 
+/**
+ * 批量解析前把 URI 换成「可读的东西」。
+ *
+ * 受限目录（别的应用的 `Android/data`、`Android/obb`、`/data/data/*/cache`）里的**单个 .apk
+ * 不再 root `cp` 进 cacheDir**：一个 200 MB 的游戏包就是 200 MB 缓存，取消批量安装后还要等
+ * 30 分钟 TTL 才回收。原路径直接交给下游就够了——
+ * [app.pwhs.universalinstaller.presentation.install.util.InstallApkSplitsHelper] 的 restricted
+ * 分支会用 [app.pwhs.universalinstaller.presentation.install.RootApkMetadata] 在 root 进程里原地
+ * 解析，Base 入口指向原始 `file://` 路径，安装时由
+ * [app.pwhs.universalinstaller.presentation.install.controller.RootTargetedInstaller] 走
+ * `pm install-write <path>` 读，全程零拷贝。
+ *
+ * 只有「一个归档里套着多个分包」的格式（apks / xapk / apkm / zip）才保留拷贝兜底：ackpine 的
+ * `ZippedApkSplits` 必须能对真实文件随机读，这个 uid 打不开受限路径，没有第二条路。
+ */
 private fun prepareParseUri(context: Context, uri: Uri): Uri {
     if (uri.scheme == ContentResolver.SCHEME_CONTENT) return uri
     val path = uri.path ?: return uri
     if (File(path).canRead()) return uri
+    val isSingleApk = path.substringAfterLast('.', "").equals("apk", ignoreCase = true)
+    if (isSingleApk) {
+        Timber.d("InstallBatchDelegate: keep restricted path as-is (no cache copy): $path")
+        return uri
+    }
     return copyApkToCacheForParsing(context, path)?.let { Uri.fromFile(it) } ?: uri
 }
 

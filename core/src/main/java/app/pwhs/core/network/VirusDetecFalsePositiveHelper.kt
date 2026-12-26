@@ -108,13 +108,87 @@ internal suspend fun uploadFalsePositiveSampleWithHelper(
     language: String,
     onProgress: (Int) -> Unit = {},
     onConfirming: () -> Unit = {},
-): Result<Unit> = withContext(Dispatchers.IO) {
-    runCatching {
-        require(sampleUpload.url.isNotBlank()) { "Missing sample upload URL" }
+): Result<Unit> = putFalsePositiveSample(
+    httpHelper = httpHelper,
+    sampleUpload = sampleUpload,
+    reportId = reportId,
+    language = language,
+    onConfirming = onConfirming,
+    sizeCheck = {
         require(file.isFile && file.canRead()) { "Sample APK file is not readable" }
         if (sampleUpload.maxBytes > 0L && file.length() > sampleUpload.maxBytes) {
             error("APK sample exceeds max upload size (${sampleUpload.maxBytes} bytes)")
         }
+        file.length()
+    },
+    put = { contentType, headers ->
+        BinaryUploadClient.putFile(
+            uploadUrl = sampleUpload.url,
+            file = file,
+            contentType = contentType,
+            headers = headers,
+            onProgress = onProgress,
+        ).getOrThrow()
+    },
+)
+
+/**
+ * 零副本版本：受限目录（Android/data、/data/app）里的样本，这个 uid 打不开，
+ * 也不允许为了上报往 cacheDir 复制一份。字节由调用方的 `openStream`（通常是
+ * [app.pwhs.core.util.ApkContentAccessor] 的 root 通路）直接流进 PUT body。
+ * 剩余流程（确认回调、直传/签名 URL 判断）与文件版本完全一致。
+ */
+internal suspend fun uploadFalsePositiveSampleStreamWithHelper(
+    httpHelper: VirusDetecHttpHelper,
+    sampleUpload: FalsePositiveSampleUpload,
+    reportId: String,
+    length: Long,
+    openStream: () -> java.io.InputStream?,
+    language: String,
+    onProgress: (Int) -> Unit = {},
+    onConfirming: () -> Unit = {},
+): Result<Unit> = putFalsePositiveSample(
+    httpHelper = httpHelper,
+    sampleUpload = sampleUpload,
+    reportId = reportId,
+    language = language,
+    onConfirming = onConfirming,
+    sizeCheck = {
+        require(length > 0L) { "Sample stream length must be > 0 (was $length)" }
+        if (sampleUpload.maxBytes > 0L && length > sampleUpload.maxBytes) {
+            error("APK sample exceeds max upload size (${sampleUpload.maxBytes} bytes)")
+        }
+        length
+    },
+    put = { contentType, headers ->
+        BinaryUploadClient.putStream(
+            uploadUrl = sampleUpload.url,
+            length = length,
+            contentType = contentType,
+            headers = headers,
+            openStream = openStream,
+            onProgress = onProgress,
+        ).getOrThrow()
+    },
+)
+
+/**
+ * 两种来源共用的骨架：校验 → PUT 样本 → 通知后端确认。
+ * [sizeCheck] 负责各自的来源校验并返回字节数（仅用于日志），[put] 负责真正写 body。
+ */
+private suspend fun putFalsePositiveSample(
+    httpHelper: VirusDetecHttpHelper,
+    sampleUpload: FalsePositiveSampleUpload,
+    reportId: String,
+    language: String,
+    onConfirming: () -> Unit,
+    sizeCheck: () -> Long,
+    put: suspend (contentType: String, headers: Map<String, String>) -> Unit,
+): Result<Unit> = withContext(Dispatchers.IO) {
+    runCatching {
+        require(sampleUpload.url.isNotBlank()) { "Missing sample upload URL" }
+        val size = sizeCheck()
+        Timber.d("FalsePositive sample upload: size=${size}B report=$reportId")
 
         val isDirect = isBackendDirectUrl(
             uploadUrl = sampleUpload.url,
@@ -127,13 +201,7 @@ internal suspend fun uploadFalsePositiveSampleWithHelper(
             emptyMap()
         }
 
-        BinaryUploadClient.putFile(
-            uploadUrl = sampleUpload.url,
-            file = file,
-            contentType = sampleUpload.contentType.ifBlank { DEFAULT_APK_CONTENT_TYPE },
-            headers = putHeaders,
-            onProgress = onProgress,
-        ).getOrThrow()
+        put(sampleUpload.contentType.ifBlank { DEFAULT_APK_CONTENT_TYPE }, putHeaders)
 
         onConfirming()
 

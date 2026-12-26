@@ -10,6 +10,7 @@ import androidx.core.graphics.drawable.toBitmap
 import app.pwhs.core.install.ApkManifestFallbackParser
 import app.pwhs.core.install.BundleArchiveFallbackReader
 import app.pwhs.universalinstaller.domain.trust.ApkTrustIntelStore
+import app.pwhs.universalinstaller.presentation.install.util.InstallScanHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
@@ -44,20 +45,42 @@ internal object ApkFileInspectorLoader {
         val sessionDir = File(cacheRoot, "s_${now}").apply { mkdirs() }
 
         val displayName = resolveDisplayName(context, uri).ifBlank { "app.apk" }
-        val inputFile = File(sessionDir, sanitizeFileName(displayName))
-        val copied = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(inputFile).use { output -> input.copyTo(output, 64 * 1024) }
-            } ?: return@runCatching false
-            inputFile.exists() && inputFile.length() > 0L
-        }.getOrDefault(false)
 
-        if (!copied) {
-            runCatching { sessionDir.deleteRecursively() }
-            return@withContext ExternalApkLoadResult(
-                uiState = AppInspectorUiState(isLoading = false, error = "Unable to read APK file."),
-                tempDir = null,
-            )
+        // 检查器是「按真实路径分析」的：PackageManager.getPackageArchiveInfo、ZipFile、JarFile
+        // 都只认文件系统路径，所以不可能像安装链路那样纯流式。能省掉的拷贝先省掉：
+        // 来源本身就有可读路径（file://、自家 FileProvider）时直接用原文件，不再整包复制。
+        val directFile = InstallScanHelper.resolveDirectFile(context, uri)
+        val inputFile: File
+        if (directFile != null) {
+            inputFile = directFile
+        } else {
+            val copiedFile = File(sessionDir, sanitizeFileName(displayName))
+            val copied = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(copiedFile).use { output -> input.copyTo(output, 64 * 1024) }
+                } ?: return@runCatching false
+                copiedFile.exists() && copiedFile.length() > 0L
+            }.getOrDefault(false)
+
+            if (!copied) {
+                runCatching { sessionDir.deleteRecursively() }
+                // 受限目录（别的应用的 Android/data、/data/data）这个 uid 打不开。检查器需要真实
+                // 路径，与其悄悄把整包复制进 cacheDir，不如明确拒绝——安装/扫描链路走的是零拷贝
+                // 的 root 通路，看基础信息请用安装预览。
+                val restricted = uri.scheme == "file" && uri.path?.let { !File(it).canRead() } == true
+                return@withContext ExternalApkLoadResult(
+                    uiState = AppInspectorUiState(
+                        isLoading = false,
+                        error = if (restricted) {
+                            "Restricted path: the inspector needs a readable file and will not copy the package into cache."
+                        } else {
+                            "Unable to read APK file."
+                        },
+                    ),
+                    tempDir = null,
+                )
+            }
+            inputFile = copiedFile
         }
 
         val splits = resolveSplitsFromFile(sessionDir, inputFile, displayName)

@@ -142,6 +142,7 @@ internal object BinaryUploadClient {
         uploadUrl: String,
         length: Long,
         contentType: String = DEFAULT_CONTENT_TYPE,
+        headers: Map<String, String> = emptyMap(),
         openStream: () -> InputStream?,
         onProgress: (Int) -> Unit = {},
     ): Result<Unit> = withContext(Dispatchers.IO) {

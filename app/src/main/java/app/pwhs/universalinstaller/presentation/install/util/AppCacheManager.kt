@@ -46,6 +46,12 @@ object AppCacheManager {
         staged.path?.let { stagedToSource[it] = original }
     }
 
+    /**
+     * 历史遗留：解析/安装链路已经不再预先把外部 URI 落盘（见 InstallParseDelegate /
+     * InstallBatchDelegate / InstallApkSplitsHelper 的 restricted 分支，全部改走
+     * ApkContentAccessor + RootApkMetadata 零拷贝通路）。目前全仓库已无调用方，
+     * 保留只为兼容旧补丁/外部调用；新代码不要再走这里。
+     */
     suspend fun stageExternalUri(context: Context, uri: Uri, displayName: String): Uri? =
         withContext(Dispatchers.IO) {
             try {

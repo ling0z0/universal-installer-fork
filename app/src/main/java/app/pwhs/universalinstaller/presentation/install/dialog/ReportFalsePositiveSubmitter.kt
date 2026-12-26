@@ -10,14 +10,15 @@ import app.pwhs.core.domain.model.FalsePositiveRequest
 import app.pwhs.core.domain.model.FalsePositiveResponse
 import app.pwhs.core.domain.model.FalsePositiveSampleUpload
 import app.pwhs.core.network.VirusDetecService
+import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.universalinstaller.presentation.install.util.InstallVirusTotalHelper
 import app.pwhs.universalinstaller.util.SignatureCheck
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.koin.core.context.GlobalContext
 import timber.log.Timber
 import java.io.File
-import java.io.FileOutputStream
 import java.security.MessageDigest
 
 data class FalsePositiveReportContext(
@@ -307,48 +308,69 @@ private suspend fun uploadSampleBestEffort(
     val targetSha = sha256.trim().lowercase()
     val maxBytes = sampleUpload.maxBytes
 
-    var tempFile: File? = null
-    val uploadFile: File = withContext(Dispatchers.IO) {
-        val direct = source.directFile
-        if (direct != null && direct.isFile && direct.canRead()) {
-            val len = direct.length()
-            if (len <= 0L || (maxBytes > 0L && len > maxBytes)) {
-                Timber.d("FP sample upload skipped: direct file size=$len exceeds max=$maxBytes")
-                return@withContext null
-            }
-            val computed = computeFileHashes(direct)
-            if (computed == null || computed.first != targetSha) {
-                Timber.w("FP sample upload skipped: SHA-256 mismatch for direct file")
-                return@withContext null
-            }
-            return@withContext direct
+    // 1) 有可读的真实文件：直接上传原文件，不复制。
+    val direct = source.directFile
+    if (direct != null && direct.isFile && direct.canRead()) {
+        val len = withContext(Dispatchers.IO) { direct.length() }
+        if (len <= 0L || (maxBytes > 0L && len > maxBytes)) {
+            Timber.d("FP sample upload skipped: direct file size=$len exceeds max=$maxBytes")
+            return
         }
-
-        val uri = source.sampleUri ?: return@withContext null
-        val staged = File(context.cacheDir, "fp_sample_${targetSha.take(12)}.apk")
-        tempFile = staged
-        val copiedSha = copyUriToTempWithSha256(context, uri, staged, maxBytes)
-        if (copiedSha == null || copiedSha != targetSha) {
-            Timber.w("FP sample upload skipped: copied URI SHA-256 mismatch or oversize")
-            runCatching { staged.delete() }
-            return@withContext null
+        val computed = withContext(Dispatchers.IO) { computeFileHashes(direct) }
+        if (computed == null || computed.first != targetSha) {
+            Timber.w("FP sample upload skipped: SHA-256 mismatch for direct file")
+            return
         }
-        staged
-    } ?: return
-
-    try {
         onStageChange(FpSubmitStage.UploadingSample(0))
         virusDetecService.uploadFalsePositiveSample(
             sampleUpload = sampleUpload,
             reportId = reportId,
-            file = uploadFile,
+            file = direct,
             onProgress = { pct -> onStageChange(FpSubmitStage.UploadingSample(pct)) },
             onConfirming = { onStageChange(FpSubmitStage.ConfirmingSample) },
         ).onFailure { err ->
             Timber.w(err, "FP sample upload/confirm failed for report $reportId")
         }
-    } finally {
-        tempFile?.let { runCatching { it.delete() } }
+        return
+    }
+
+    // 2) 受限目录（别的应用的 Android/data、/data/app）或只有 content:// 的来源：
+    //    经 accessor 的 root 通路流式上传，**不再**往 cacheDir 复制 fp_sample_*.apk。
+    //    长度与哈希同样由 accessor 提供（root 下是 stat / sha256sum，不落盘）。
+    val uri = source.sampleUri ?: run {
+        Timber.d("FP sample upload skipped: no readable file and no URI")
+        return
+    }
+    val accessor = runCatching { GlobalContext.get().get<ApkContentAccessor>() }.getOrNull() ?: run {
+        Timber.w("FP sample upload skipped: no ApkContentAccessor")
+        return
+    }
+
+    val length = withContext(Dispatchers.IO) { accessor.length(context, uri) }
+    if (length <= 0L) {
+        Timber.d("FP sample upload skipped: accessor length unavailable uri=$uri")
+        return
+    }
+    if (maxBytes > 0L && length > maxBytes) {
+        Timber.d("FP sample upload skipped: stream size=$length exceeds max=$maxBytes")
+        return
+    }
+    val actualSha = withContext(Dispatchers.IO) { accessor.sha256(context, uri)?.sha256 }
+    if (actualSha == null || actualSha != targetSha) {
+        Timber.w("FP sample upload skipped: stream SHA-256 mismatch uri=$uri")
+        return
+    }
+
+    onStageChange(FpSubmitStage.UploadingSample(0))
+    virusDetecService.uploadFalsePositiveSampleStream(
+        sampleUpload = sampleUpload,
+        reportId = reportId,
+        length = length,
+        openStream = { accessor.openStream(context, uri) },
+        onProgress = { pct -> onStageChange(FpSubmitStage.UploadingSample(pct)) },
+        onConfirming = { onStageChange(FpSubmitStage.ConfirmingSample) },
+    ).onFailure { err ->
+        Timber.w(err, "FP stream sample upload/confirm failed for report $reportId")
     }
 }
 
@@ -367,33 +389,6 @@ private fun computeFileHashes(file: File): Pair<String, String>? = runCatching {
     val sha = shaDigest.digest().joinToString("") { "%02x".format(it) }
     val md5 = md5Digest.digest().joinToString("") { "%02x".format(it) }
     sha to md5
-}.getOrNull()
-
-private fun copyUriToTempWithSha256(
-    context: Context,
-    uri: Uri,
-    outFile: File,
-    maxBytes: Long,
-): String? = runCatching {
-    val digest = MessageDigest.getInstance("SHA-256")
-    val buffer = ByteArray(16 * 1024)
-    var total = 0L
-    context.contentResolver.openInputStream(uri)?.use { input ->
-        FileOutputStream(outFile).use { output ->
-            var read = input.read(buffer)
-            while (read >= 0) {
-                total += read
-                if (maxBytes > 0L && total > maxBytes) {
-                    return null
-                }
-                digest.update(buffer, 0, read)
-                output.write(buffer, 0, read)
-                read = input.read(buffer)
-            }
-        }
-    } ?: return null
-    if (total <= 0L) return null
-    digest.digest().joinToString("") { "%02x".format(it) }
 }.getOrNull()
 
 private fun queryUriSize(context: Context, uri: Uri): Long = runCatching {

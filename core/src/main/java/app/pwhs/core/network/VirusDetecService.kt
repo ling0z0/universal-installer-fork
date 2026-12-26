@@ -338,6 +338,30 @@ open class VirusDetecService(
         onConfirming = onConfirming,
     )
 
+    /**
+     * 零副本版本：受限目录（Android/data、/data/app）里的样本不落盘，直接从 [openStream]
+     * 提供的流（通常是 [app.pwhs.core.util.ApkContentAccessor] 的 root 通路）上传。
+     * 每次重试都会重新调用 [openStream]，拿到新流。
+     */
+    open suspend fun uploadFalsePositiveSampleStream(
+        sampleUpload: FalsePositiveSampleUpload,
+        reportId: String,
+        length: Long,
+        openStream: () -> InputStream?,
+        language: String = Locale.getDefault().language.ifBlank { "vi" },
+        onProgress: (Int) -> Unit = {},
+        onConfirming: () -> Unit = {},
+    ): Result<Unit> = uploadFalsePositiveSampleStreamWithHelper(
+        httpHelper = httpHelper,
+        sampleUpload = sampleUpload,
+        reportId = reportId,
+        length = length,
+        openStream = openStream,
+        language = language,
+        onProgress = onProgress,
+        onConfirming = onConfirming,
+    )
+
     open suspend fun getTrialStatus(
         language: String = Locale.getDefault().language.ifBlank { "vi" },
     ): Result<TrialStatusResponse> = withContext(Dispatchers.IO) {
