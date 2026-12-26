@@ -14,9 +14,11 @@ import app.pwhs.universalinstaller.domain.model.SplitEntry
 import app.pwhs.universalinstaller.domain.model.SplitType
 import app.pwhs.universalinstaller.presentation.install.RootApkMetadata
 import app.pwhs.universalinstaller.presentation.install.RootApkParser
+import app.pwhs.universalinstaller.presentation.manage.inspector.ApkBinaryMetadataReader
 import app.pwhs.universalinstaller.presentation.install.EmptySplitSequence
 import app.pwhs.universalinstaller.presentation.install.SingletonApkSequence
 import app.pwhs.universalinstaller.util.SignatureCheck
+import app.pwhs.universalinstaller.util.SplitEntryUris
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ru.solrudev.ackpine.splits.Apk
@@ -178,12 +180,95 @@ object InstallApkSplitsHelper {
         val supportedAbis = mutableListOf<String>()
         val splitEntries = mutableListOf<SplitEntry>()
 
-        // .xapk / .apkm / zip-of-APKs: no toc.pb, so ackpine has nothing to enumerate. Unpack once
-        // and point the entries at real files. This is what keeps the container away from
-        // PackageManager.getPackageArchiveInfo (which fails on it with FileNotFoundException:
-        // AndroidManifest.xml) and away from the installer session (which fails with
-        // INSTALL_PARSE_FAILED … split_0: AndroidManifest.xml).
-        val unpacked = if (zipInspection != null && (zipInspection.needsUnpack || zipInspection.readError)) {
+        // .xapk / .apkm / zip-of-APKs with a readable container: name the entries instead of
+        // extracting them. Every consumer (ackpine, `pm install-write` stdin, Shizuku) opens the
+        // APK through ContentResolver, and [SplitEntryUris] streams the entry out of the ZIP, so
+        // nothing is unpacked into the app cache and PackageManager is never asked to parse the
+        // container (that used to fail with `FileNotFoundException: AndroidManifest.xml`).
+        val streamedSplits = if (zipInspection != null && zipInspection.needsUnpack) {
+            bundleSplitEntries(context, originalUri, zipInspection)
+        } else null
+        if (streamedSplits != null && streamedSplits.isNotEmpty()) {
+            splitEntries.addAll(streamedSplits)
+            splitCount = splitEntries.size
+            baseApkUri = streamedSplits.firstOrNull { it.type == SplitType.Base }?.uri
+                ?: streamedSplits.first().uri
+            for (entry in streamedSplits) {
+                if (entry.type == SplitType.Libs) supportedAbis.add(entry.name.replace('_', '-').lowercase())
+            }
+            applySmartPick(splitEntries, context)
+            onPendingUrisResolved(splitEntries.filter { it.selected }.map { it.uri })
+            val manifestPkg = zipInspection?.manifestPackageName.orEmpty()
+            if (ackpinePackageName.isEmpty()) ackpinePackageName = manifestPkg
+            if (ackpineVersionName.isEmpty()) ackpineVersionName = zipInspection?.manifestVersionName.orEmpty()
+            if (ackpineVersionCode == 0L) ackpineVersionCode = zipInspection?.manifestVersionCode ?: 0L
+            val bundleIcon = runCatching {
+                InstallApkFallbackHelper.loadBundleIconDrawable(context, originalUri)
+            }.getOrNull()
+            Timber.d(
+                "Streamed split bundle %s: %d entries, no unpack",
+                fileName,
+                streamedSplits.size,
+            )
+            // Signing certificate of the base APK, read straight out of the ZIP entry: the block
+            // lives at the end of the entry, so a bounded tail scan is enough and nothing is
+            // unpacked. Only decoded when the package is already installed, because that is the
+            // only case where its certificate is compared.
+            var bundleCertSha256 = ""
+            var bundleCertInfo: app.pwhs.universalinstaller.util.SignatureCertInfo? = null
+            var bundleMismatch: Boolean? = null
+            var bundleInstalledCertInfo: app.pwhs.universalinstaller.util.SignatureCertInfo? = null
+            val certPackageName = zipInspection?.manifestPackageName.orEmpty()
+            val baseSplitEntry = streamedSplits.firstOrNull { it.type == SplitType.Base }
+            if (baseSplitEntry != null && certPackageName.isNotBlank() &&
+                SignatureCheck.isInstalled(context, certPackageName)
+            ) {
+                try {
+                    val (sha256, info) = withContext(Dispatchers.IO) {
+                        readBundledBaseSignature(context, baseSplitEntry)
+                    }
+                    if (sha256.isNotBlank()) {
+                        bundleCertSha256 = sha256
+                        bundleCertInfo = info
+                        val installed = SignatureCheck.extractInstalledCertInfo(context, certPackageName)
+                        bundleInstalledCertInfo = installed
+                        bundleMismatch = installed?.sha256?.takeIf { it.isNotBlank() }
+                            ?.let { !it.equals(sha256, ignoreCase = true) }
+                    }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    Timber.w(t, "Signing block tail scan failed for %s", fileName)
+                }
+            }
+            return ApkInfo(
+                appName = fileName.substringBeforeLast('.'),
+                packageName = ackpinePackageName,
+                versionName = ackpineVersionName,
+                versionCode = ackpineVersionCode,
+                icon = bundleIcon,
+                minSdkVersion = zipInspection?.manifestMinSdk ?: 0,
+                targetSdkVersion = zipInspection?.manifestTargetSdk ?: 0,
+                fileSizeBytes = if (fileSize > 0) fileSize else ackpineSize,
+                permissions = zipInspection?.manifestPermissions.orEmpty(),
+                splitCount = splitCount,
+                fileFormat = fileFormat,
+                supportedAbis = supportedAbis.distinct(),
+                certSha256 = bundleCertSha256,
+                splitEntries = splitEntries,
+                signatureMismatch = bundleMismatch,
+                apkSignatureInfo = bundleCertInfo,
+                installedSignatureInfo = bundleInstalledCertInfo,
+                isBlocked = isBlocked,
+                isAndroidAutoSupported = false,
+                isWearOsSupported = false,
+                trackers = emptyList(),
+            )
+        }
+
+        // Unreadable container (another app's Android/data): the only case that still stages a
+        // copy, because neither the ZIP nor its entries can be opened by this uid at all.
+        val unpacked = if (zipInspection != null && zipInspection.readError) {
             try {
                 withContext(Dispatchers.IO) { unpackSplitBundle(context, originalUri, zipInspection) }
             } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -638,14 +723,21 @@ object InstallApkSplitsHelper {
             inspection.type is ZipPackageType.SingleApk -> listOf(uri)
             inspection.hasTocPb -> ackpineSplitUris(context, uri)
             else -> {
-                val bundle = unpackSplitBundle(context, uri, inspection)
-                when {
-                    bundle != null -> listOf(InstallScanHelper.resolveUriForFile(context, bundle.baseApk)) +
-                        bundle.splits.map { (_, file) -> InstallScanHelper.resolveUriForFile(context, file) }
-                    // Unreadable path with no splits inside: a single package the root backend
-                    // installs straight from its own path (no copy).
-                    inspection.readError -> listOf(uri)
-                    else -> emptyList()
+                val streamed = bundleSplitEntries(context, uri, inspection)
+                if (streamed.isNotEmpty()) {
+                    val picked = streamed.toMutableList()
+                    applySmartPick(picked, context)
+                    picked.filter { it.selected }.map { it.uri }
+                } else {
+                    val bundle = unpackSplitBundle(context, uri, inspection)
+                    when {
+                        bundle != null -> listOf(InstallScanHelper.resolveUriForFile(context, bundle.baseApk)) +
+                            bundle.splits.map { (_, file) -> InstallScanHelper.resolveUriForFile(context, file) }
+                        // Unreadable path with no splits inside: a single package the root backend
+                        // installs straight from its own path (no copy).
+                        inspection.readError -> listOf(uri)
+                        else -> emptyList()
+                    }
                 }
             }
         }
@@ -775,6 +867,90 @@ object InstallApkSplitsHelper {
             return null
         }
         return BundleSource(staged, staged = true)
+    }
+
+    /**
+     * Splits of a **readable** container, as `content://…splitentry/entry?c=…&n=…&s=…` URIs.
+     *
+     * The payloads stay inside the ZIP: the installer opens each URI, [SplitEntryUris] streams that
+     * entry out of the container. No directory under `cacheDir`, nothing to prune, and a retry costs
+     * another stream instead of another multi-hundred-megabyte unpack.
+     */
+    /**
+     * Reads the base APK's v2/v3/v3.1 signing block straight from its ZIP entry stream and turns
+     * the first certificate into `(sha256, info)`. No unpack, no cache file: the block sits at the
+     * end of the entry, so [ApkBinaryMetadataReader.readSigningBlockPairsFromStream] keeps only a
+     * bounded tail window in memory.
+     */
+    private fun readBundledBaseSignature(
+        context: Context,
+        entry: SplitEntry,
+    ): Pair<String, app.pwhs.universalinstaller.util.SignatureCertInfo?> {
+        val pairs = ApkBinaryMetadataReader.readSigningBlockPairsFromStream {
+            runCatching { context.contentResolver.openInputStream(entry.uri) }.getOrNull()
+        }
+        if (pairs.isEmpty()) return "" to null
+        val rawCert = ApkBinaryMetadataReader.extractSigningBlockCertsFromPairs(pairs).firstOrNull()
+            ?: return "" to null
+        val schemes = buildList {
+            if (pairs.any { it.first == 0x7109871a }) add("v2")
+            if (pairs.any { it.first == 0xf05368c0.toInt() }) add("v3")
+            if (pairs.any { it.first == 0x1b93ad61 }) add("v3.1")
+        }
+        val info = SignatureCheck.extractCertInfoFromBytes(rawCert, schemes)
+        return (info?.sha256 ?: "") to info
+    }
+
+    private fun bundleSplitEntries(
+        context: Context,
+        container: Uri,
+        inspection: ZipInspectionResult,
+    ): List<SplitEntry> {
+        if (inspection.apkEntries.isEmpty()) return emptyList()
+        val sizes = zipEntrySizes(context, container)
+        val baseName = inspection.baseApkEntry()?.substringAfterLast('/')
+        val ordered = inspection.apkEntries.sortedBy { name ->
+            if (baseName != null && name.substringAfterLast('/').equals(baseName, ignoreCase = true)) 0 else 1
+        }
+        return ordered.map { name ->
+            val entryFile = name.substringAfterLast('/')
+            val isBase = baseName != null && entryFile.equals(baseName, ignoreCase = true)
+            val size = sizes[name] ?: 0L
+            val entryUri = SplitEntryUris.forEntry(context, container, name, size)
+            if (isBase) {
+                SplitEntry("Base APK", SplitType.Base, entryUri, size)
+            } else {
+                val (type, label) = classifySplitId(splitIdForName(name, inspection))
+                SplitEntry(label, type, entryUri, size)
+            }
+        }
+    }
+
+    /** Split id from the XAPK `manifest.json` table, falling back to the entry file name. */
+    private fun splitIdForName(entryName: String, inspection: ZipInspectionResult): String {
+        inspection.splitApkIds.entries.firstOrNull { (file, _) ->
+            file == entryName ||
+                file.substringAfterLast('/').equals(entryName.substringAfterLast('/'), ignoreCase = true)
+        }?.value?.takeIf { it.isNotBlank() }?.let { return it }
+        return entryName.substringAfterLast('/').substringBeforeLast('.')
+    }
+
+    /** Uncompressed size per `*.apk` entry; empty when the container cannot be read as a file. */
+    private fun zipEntrySizes(context: Context, container: Uri): Map<String, Long> {
+        val file = InstallScanHelper.resolveDirectFile(context, container) ?: return emptyMap()
+        return runCatching {
+            ZipFile(file).use { zip ->
+                val sizes = HashMap<String, Long>()
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    if (!entry.isDirectory && entry.name.endsWith(".apk", ignoreCase = true)) {
+                        sizes[entry.name] = entry.size
+                    }
+                }
+                sizes
+            }
+        }.getOrDefault(emptyMap())
     }
 
     private fun bundleKey(file: File, uri: Uri): String =

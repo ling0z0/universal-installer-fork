@@ -1,6 +1,7 @@
 package app.pwhs.universalinstaller.presentation.manage.inspector
 
 import java.io.File
+import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -14,6 +15,10 @@ internal object ApkBinaryMetadataReader {
     private const val LOCAL_HEADER_SIG = 0x04034b50
     private const val MAX_EOCD_SEARCH = 65557L
     private const val SIG_BLOCK_FOOTER_SIZE = 24L
+    private const val MAX_SIG_BLOCK_PAIRS = 16L * 1024L * 1024L
+
+    /** Tail windows tried when scanning a signing block out of a stream, smallest first. */
+    private val TAIL_WINDOW_CANDIDATES = intArrayOf(4 * 1024 * 1024, 16 * 1024 * 1024)
     private val SIG_BLOCK_MAGIC = "APK Sig Block 42".toByteArray(Charsets.US_ASCII)
 
     private const val APK_SIG_V2_ID = 0x7109871a
@@ -84,22 +89,147 @@ internal object ApkBinaryMetadataReader {
 
                 val pairsBytes = ByteArray(pairsSize.toInt())
                 raf.readFully(pairsBytes)
-                val pairsBuf = ByteBuffer.wrap(pairsBytes).order(ByteOrder.LITTLE_ENDIAN)
-                val result = mutableListOf<Pair<Int, ByteArray>>()
-                var pos = 0
-                while (pos + 12 <= pairsBytes.size) {
-                    val entryLen = pairsBuf.getLong(pos)
-                    pos += 8
-                    if (entryLen < 4L || entryLen > (pairsBytes.size - pos).toLong()) break
-                    val id = pairsBuf.getInt(pos)
-                    val valueLen = (entryLen - 4L).toInt()
-                    val value = pairsBytes.copyOfRange(pos + 4, pos + 4 + valueLen)
-                    result.add(id to value)
-                    pos += entryLen.toInt()
-                }
-                result
+                parseSigningBlockPairs(pairsBytes)
             }
         }.getOrDefault(emptyList())
+    }
+
+    /** Parses the `(length, id, value)` records of an APK Signing Block value area. */
+    private fun parseSigningBlockPairs(pairsBytes: ByteArray): List<Pair<Int, ByteArray>> {
+        val pairsBuf = ByteBuffer.wrap(pairsBytes).order(ByteOrder.LITTLE_ENDIAN)
+        val result = mutableListOf<Pair<Int, ByteArray>>()
+        var pos = 0
+        while (pos + 12 <= pairsBytes.size) {
+            val entryLen = pairsBuf.getLong(pos)
+            pos += 8
+            if (entryLen < 4L || entryLen > (pairsBytes.size - pos).toLong()) break
+            val id = pairsBuf.getInt(pos)
+            val valueLen = (entryLen - 4L).toInt()
+            val value = pairsBytes.copyOfRange(pos + 4, pos + 4 + valueLen)
+            result.add(id to value)
+            pos += entryLen.toInt()
+        }
+        return result
+    }
+
+    /**
+     * Reads the APK Signing Block of a single APK **stream** (a ZIP entry of a container, a pipe,
+     * a content URI) without writing it anywhere.
+     *
+     * The block sits right before the central directory, i.e. at the very end of the file, so the
+     * stream is inflated once and only the last [TAIL_WINDOW_CANDIDATES] bytes are kept in a ring
+     * buffer. If the window turns out too small (very large central directory) the stream is read
+     * once more with a bigger window. Memory stays bounded, nothing is cached on disk.
+     *
+     * Returns an empty list when the APK carries no v2/v3/v3.1 block (v1-only or a plain ZIP).
+     */
+    internal fun readSigningBlockPairsFromStream(
+        open: () -> InputStream?,
+    ): List<Pair<Int, ByteArray>> {
+        for (cap in TAIL_WINDOW_CANDIDATES) {
+            val windowed = readTailWindow(open, cap) ?: return emptyList()
+            val window = windowed.first
+            val totalSize = windowed.second
+            if (window.isEmpty()) return emptyList()
+            val startAbs = totalSize - window.size
+            val parsed = signingBlockPairs(window, startAbs, totalSize)
+            if (parsed != null) return parsed
+            // The whole entry already fits in the window: no block exists, stop retrying.
+            if (window.size < cap) return emptyList()
+        }
+        return emptyList()
+    }
+
+    /** @return last [cap] bytes of the stream plus the real total length. */
+    private fun readTailWindow(open: () -> InputStream?, cap: Int): Pair<ByteArray, Long>? {
+        if (cap <= 0) return null
+        val ring = ByteArray(cap)
+        val chunk = ByteArray(64 * 1024)
+        var total = 0L
+        var pos = 0
+        open()?.use { input ->
+            while (true) {
+                val n = input.read(chunk)
+                if (n < 0) break
+                if (n == 0) continue
+                total += n
+                var off = 0
+                while (off < n) {
+                    val c = minOf(n - off, cap - pos)
+                    System.arraycopy(chunk, off, ring, pos, c)
+                    pos = (pos + c) % cap
+                    off += c
+                }
+            }
+        } ?: return null
+        val kept = minOf(total, cap.toLong()).toInt()
+        val out = ByteArray(kept)
+        if (kept == 0) return out to total
+        if (total <= cap.toLong()) {
+            System.arraycopy(ring, 0, out, 0, kept)
+        } else {
+            System.arraycopy(ring, pos, out, 0, cap - pos)
+            System.arraycopy(ring, 0, out, cap - pos, pos)
+        }
+        return out to total
+    }
+
+    /**
+     * Locates and parses the signing block inside a tail window.
+     *
+     * @return `null` when the needed bytes lie before [startAbs] (window too small), an empty list
+     * when the window does contain the end of the file but there is no signing block.
+     */
+    private fun signingBlockPairs(
+        window: ByteArray,
+        startAbs: Long,
+        totalSize: Long,
+    ): List<Pair<Int, ByteArray>>? {
+        if (window.size < 22) return null
+        val buf = ByteBuffer.wrap(window).order(ByteOrder.LITTLE_ENDIAN)
+        var eocdIdx = -1
+        var cdOffset = 0L
+        var cdSize = 0L
+        for (i in window.size - 22 downTo 0) {
+            if (buf.getInt(i) != EOCD_SIG) continue
+            val size = buf.getInt(i + 12).toLong() and 0xFFFFFFFFL
+            val offset = buf.getInt(i + 16).toLong() and 0xFFFFFFFFL
+            val commentLen = buf.getShort(i + 20).toInt() and 0xFFFF
+            if (i + 22 + commentLen <= window.size && offset + size <= totalSize) {
+                eocdIdx = i
+                cdSize = size
+                cdOffset = offset
+                break
+            }
+        }
+        if (eocdIdx < 0) return null
+        if (cdSize <= 0L) return emptyList()
+
+        val footerAbs = cdOffset - SIG_BLOCK_FOOTER_SIZE
+        if (footerAbs < startAbs) return null
+        if (footerAbs < 8L) return emptyList()
+        val footerIdx = (footerAbs - startAbs).toInt()
+        if (footerIdx < 0 || footerIdx + SIG_BLOCK_FOOTER_SIZE > window.size) return null
+        if (!window.copyOfRange(footerIdx + 8, footerIdx + 24).contentEquals(SIG_BLOCK_MAGIC)) {
+            return emptyList()
+        }
+
+        val blockSizeFooter = buf.getLong(footerIdx)
+        if (blockSizeFooter < SIG_BLOCK_FOOTER_SIZE || blockSizeFooter > cdOffset) return emptyList()
+        val blockStartAbs = cdOffset - blockSizeFooter - 8L
+        if (blockStartAbs < 0L) return emptyList()
+        if (blockStartAbs < startAbs) return null
+        val blockStartIdx = (blockStartAbs - startAbs).toInt()
+        if (blockStartIdx + 8 > window.size) return null
+        if (buf.getLong(blockStartIdx) != blockSizeFooter) return emptyList()
+
+        val pairsSize = blockSizeFooter - SIG_BLOCK_FOOTER_SIZE
+        if (pairsSize <= 0L || pairsSize > MAX_SIG_BLOCK_PAIRS) return emptyList()
+        val pairsStart = blockStartIdx + 8
+        if (pairsStart + pairsSize > window.size) return null
+        return parseSigningBlockPairs(
+            window.copyOfRange(pairsStart, pairsStart + pairsSize.toInt())
+        )
     }
 
     internal fun detectSigningSchemes(apkFile: File, hasV1JarSignature: Boolean): List<String> {
