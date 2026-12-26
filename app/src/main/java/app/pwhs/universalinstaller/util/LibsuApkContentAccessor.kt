@@ -1,22 +1,34 @@
 package app.pwhs.universalinstaller.util
 
+import android.content.ContentProvider
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Environment
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.OpenableColumns
 import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.core.util.ApkHashResult
+import app.pwhs.core.util.ApkTailWindow
 import app.pwhs.universalinstaller.BuildConfig
 import com.topjohnwu.superuser.Shell
 import com.topjohnwu.superuser.nio.FileSystemManager
 import timber.log.Timber
 import java.io.File
 import java.io.FileInputStream
+import java.io.FilterInputStream
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.channels.FileChannel
 import java.security.MessageDigest
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 
 /**
  * 受限目录（别的应用的 `Android/data/...`）APK 的读取实现，全程不落盘。
@@ -36,6 +48,15 @@ import java.security.MessageDigest
 class LibsuApkContentAccessor(
     private val fileSystemManagerProvider: () -> FileSystemManager? = { null },
 ) : ApkContentAccessor {
+
+    private companion object {
+        const val EOCD_SIG = 0x06054b50
+        const val CD_HEADER_SIG = 0x02014b50
+        const val LOCAL_HEADER_SIG = 0x04034b50
+        const val MAX_EOCD_SEARCH = 65557L
+        const val LOCAL_HEADER_SIZE = 30
+        const val MAX_CENTRAL_DIRECTORY = 8L * 1024L * 1024L
+    }
 
     @Volatile private var nioRetryAfter = 0L
 
@@ -171,6 +192,143 @@ class LibsuApkContentAccessor(
                 "mainThread=${isMainThread()}",
         )
         return null
+    }
+
+    /**
+     * 随机读一个 ZIP 条目的尾部（base/split APK 的签名块就在末尾）。
+     *
+     * 先解析容器中央目录拿到条目的 local header 偏移，只有 `STORED` 条目能直接 seek 到数据区
+     * 尾部（几十 KB ~ 几 MB，读多少算多少）；`DEFLATED` 条目无法定位原始字节，交给
+     * [ApkContentAccessor.readEntryTail] 的顺序兜底实现。两条路都不落盘。
+     */
+    override fun readEntryTail(
+        context: Context,
+        container: Uri,
+        entryName: String,
+        entrySize: Long,
+        maxBytes: Int,
+    ): ApkTailWindow? {
+        if (maxBytes <= 0 || entryName.isBlank()) return null
+        runCatching { readEntryTailByOffset(context, container, entryName, maxBytes) }
+            .onFailure { Timber.w(it, "Accessor.readEntryTail offset path failed uri=$container entry=$entryName") }
+            .getOrNull()?.let { return it }
+        return super.readEntryTail(context, container, entryName, entrySize, maxBytes)
+    }
+
+    /** @return null 表示这条通路不适用（非 STORED / ZIP64 / 无 channel），由调用方回退。 */
+    private fun readEntryTailByOffset(
+        context: Context,
+        container: Uri,
+        entryName: String,
+        maxBytes: Int,
+    ): ApkTailWindow? {
+        val channel = openChannel(context, container) ?: return null
+        channel.use { ch ->
+            val containerSize = runCatching { ch.size() }.getOrDefault(0L)
+            if (containerSize < 22L) return null
+
+            val eocd = findEocdFromChannel(ch, containerSize) ?: return null
+            if (eocd.cdOffset <= 0L || eocd.cdSize <= 0L || eocd.cdSize > MAX_CENTRAL_DIRECTORY) return null
+
+            val record = findCentralDirectoryRecord(ch, eocd, entryName) ?: return null
+            // 只有 STORED（method 0）条目的数据区和落盘文件逐字节一致，才能靠偏移直读。
+            if (record.method != 0 || record.compressedSize <= 0L) {
+                Timber.d("Accessor.readEntryTail skip=not_stored entry=$entryName method=${record.method}")
+                return null
+            }
+
+            val localHeader = ByteArray(LOCAL_HEADER_SIZE)
+            if (!readFullyAt(ch, record.localHeaderOffset, localHeader)) return null
+            val headerBuf = ByteBuffer.wrap(localHeader).order(ByteOrder.LITTLE_ENDIAN)
+            if (headerBuf.getInt(0) != LOCAL_HEADER_SIG) return null
+            val nameLen = headerBuf.getShort(26).toInt() and 0xFFFF
+            val extraLen = headerBuf.getShort(28).toInt() and 0xFFFF
+            val dataStart = record.localHeaderOffset + LOCAL_HEADER_SIZE + nameLen + extraLen
+            if (dataStart + record.compressedSize > containerSize) return null
+
+            val size = minOf(maxBytes.toLong(), record.compressedSize).toInt()
+            val from = dataStart + record.compressedSize - size
+            val bytes = ByteArray(size)
+            if (!readFullyAt(ch, from, bytes)) return null
+            Timber.d(
+                "Accessor.readEntryTail hit=offset entry=%s size=%d window=%d",
+                entryName,
+                record.compressedSize,
+                size,
+            )
+            return ApkTailWindow(bytes, record.compressedSize)
+        }
+    }
+
+    private class CentralDirectoryInfo(val cdOffset: Long, val cdSize: Long, val entryCount: Int)
+
+    private class CentralDirectoryRecord(
+        val method: Int,
+        val compressedSize: Long,
+        val localHeaderOffset: Long,
+    )
+
+    private fun findEocdFromChannel(channel: FileChannel, containerSize: Long): CentralDirectoryInfo? {
+        val searchLen = minOf(containerSize, MAX_EOCD_SEARCH).toInt()
+        val tail = ByteArray(searchLen)
+        if (!readFullyAt(channel, containerSize - searchLen, tail)) return null
+        val buf = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN)
+        for (i in searchLen - 22 downTo 0) {
+            if (buf.getInt(i) != EOCD_SIG) continue
+            val entryCount = buf.getShort(i + 10).toInt() and 0xFFFF
+            val cdSize = buf.getInt(i + 12).toLong() and 0xFFFFFFFFL
+            val cdOffset = buf.getInt(i + 16).toLong() and 0xFFFFFFFFL
+            val commentLen = buf.getShort(i + 20).toInt() and 0xFFFF
+            if (i + 22 + commentLen > searchLen) continue
+            // 0xFFFF/0xFFFFFFFF 是 ZIP64 的转义值，这里不处理，交给顺序兜底。
+            if (cdOffset == 0xFFFFFFFFL || cdSize == 0xFFFFFFFFL) return null
+            if (cdOffset + cdSize > containerSize) continue
+            return CentralDirectoryInfo(cdOffset, cdSize, entryCount)
+        }
+        return null
+    }
+
+    private fun findCentralDirectoryRecord(
+        channel: FileChannel,
+        eocd: CentralDirectoryInfo,
+        entryName: String,
+    ): CentralDirectoryRecord? {
+        val cdBytes = ByteArray(eocd.cdSize.toInt())
+        if (!readFullyAt(channel, eocd.cdOffset, cdBytes)) return null
+        val buf = ByteBuffer.wrap(cdBytes).order(ByteOrder.LITTLE_ENDIAN)
+        val wanted = entryName.substringAfterLast('/')
+        var pos = 0
+        var scanned = 0
+        while (pos + 46 <= cdBytes.size && scanned < eocd.entryCount) {
+            if (buf.getInt(pos) != CD_HEADER_SIG) return null
+            val method = buf.getShort(pos + 10).toInt() and 0xFFFF
+            val compressedSize = buf.getInt(pos + 20).toLong() and 0xFFFFFFFFL
+            val nameLen = buf.getShort(pos + 28).toInt() and 0xFFFF
+            val extraLen = buf.getShort(pos + 30).toInt() and 0xFFFF
+            val commentLen = buf.getShort(pos + 32).toInt() and 0xFFFF
+            val localOffset = buf.getInt(pos + 42).toLong() and 0xFFFFFFFFL
+            if (pos + 46 + nameLen > cdBytes.size) return null
+            val name = String(cdBytes, pos + 46, nameLen, Charsets.UTF_8)
+            scanned++
+            if (name == entryName || name.substringAfterLast('/') == wanted) {
+                if (localOffset == 0xFFFFFFFFL || compressedSize == 0xFFFFFFFFL) return null
+                return CentralDirectoryRecord(method, compressedSize, localOffset)
+            }
+            pos += 46 + nameLen + extraLen + commentLen
+        }
+        return null
+    }
+
+    private fun readFullyAt(channel: FileChannel, position: Long, target: ByteArray): Boolean {
+        if (position < 0L) return false
+        return runCatching {
+            channel.position(position)
+            val buffer = ByteBuffer.wrap(target)
+            while (buffer.hasRemaining()) {
+                if (channel.read(buffer) < 0) return false
+            }
+            true
+        }.getOrDefault(false)
     }
 
     override fun length(context: Context, uri: Uri, preferPath: String?): Long {
@@ -345,4 +503,166 @@ class LibsuApkContentAccessor(
     }
 
     private fun shQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+}
+
+/**
+ * URI for **one APK inside a split container** (`.xapk` / `.apkm` / zip-of-APKs).
+ *
+ * The container holds the payloads already; extracting them into `cacheDir` just to hand the
+ * installer a `file://` path doubles the disk cost of the install (and leaves the copies behind on
+ * failure). These URIs name the entry instead: [SplitEntryProvider] streams that entry straight out
+ * of the ZIP, so every consumer that already opens APKs through `ContentResolver` — ackpine
+ * sessions, `pm install-write -` on stdin, Shizuku shell — reads the bytes without a temp file.
+ */
+object SplitEntryUris {
+
+    /** Must match the `android:authorities` of [SplitEntryProvider] in AndroidManifest.xml. */
+    const val AUTHORITY_SUFFIX = ".splitentry"
+
+    private const val PATH_ENTRY = "entry"
+    private const val KEY_CONTAINER = "c"
+    private const val KEY_ENTRY = "n"
+    private const val KEY_SIZE = "s"
+
+    fun authority(context: Context): String = BuildConfig.APPLICATION_ID + AUTHORITY_SUFFIX
+
+    fun forEntry(context: Context, container: Uri, entryName: String, size: Long): Uri =
+        Uri.Builder()
+            .scheme(ContentResolver.SCHEME_CONTENT)
+            .authority(authority(context))
+            .appendPath(PATH_ENTRY)
+            .appendQueryParameter(KEY_CONTAINER, container.toString())
+            .appendQueryParameter(KEY_ENTRY, entryName)
+            .appendQueryParameter(KEY_SIZE, size.coerceAtLeast(0L).toString())
+            .build()
+
+    fun isSplitEntry(uri: Uri?): Boolean =
+        uri != null &&
+            uri.scheme == ContentResolver.SCHEME_CONTENT &&
+            uri.authority?.endsWith(AUTHORITY_SUFFIX) == true
+
+    fun containerOf(uri: Uri): Uri? = uri.getQueryParameter(KEY_CONTAINER)?.let { runCatching { Uri.parse(it) }.getOrNull() }
+
+    fun entryNameOf(uri: Uri): String? = uri.getQueryParameter(KEY_ENTRY)?.takeIf { it.isNotBlank() }
+
+    fun sizeOf(uri: Uri): Long = uri.getQueryParameter(KEY_SIZE)?.toLongOrNull() ?: 0L
+}
+
+/**
+ * Serves one ZIP entry of a split container as a readable `content://` stream.
+ *
+ * `openFile` hands out the read end of a pipe; a short-lived thread pumps the entry into the write
+ * end. Nothing is unpacked and nothing is cached — the bytes exist only in the pipe buffer while the
+ * installer is consuming them.
+ */
+class SplitEntryProvider : ContentProvider() {
+
+    override fun onCreate(): Boolean = true
+
+    override fun getType(uri: Uri): String? = "application/vnd.android.package-archive"
+
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?,
+    ): Cursor {
+        val name = SplitEntryUris.entryNameOf(uri)?.substringAfterLast('/').orEmpty()
+        val size = SplitEntryUris.sizeOf(uri).coerceAtLeast(0L)
+        val columns = projection?.takeIf { it.isNotEmpty() }
+            ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+        val cursor = MatrixCursor(columns)
+        val row = cursor.newRow()
+        for (column in columns) {
+            when (column) {
+                OpenableColumns.DISPLAY_NAME -> row.add(name)
+                OpenableColumns.SIZE -> row.add(size)
+                else -> row.add(null as Any?)
+            }
+        }
+        return cursor
+    }
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? {
+        val ctx = context ?: return null
+        val container = SplitEntryUris.containerOf(uri) ?: return null
+        val entry = SplitEntryUris.entryNameOf(uri) ?: return null
+        val pipe = ParcelFileDescriptor.createPipe()
+        val read = pipe[0]
+        val write = pipe[1]
+        // The client may close early (install cancelled); the copy then fails and the thread exits.
+        Thread({
+            val source = runCatching { openEntryStream(ctx, container, entry) }.getOrNull()
+            if (source == null) {
+                Timber.w("SplitEntryProvider: entry %s not readable in %s", entry, container)
+                runCatching { write.close() }
+            } else {
+                try {
+                    source.use { input ->
+                        ParcelFileDescriptor.AutoCloseOutputStream(write).use { out ->
+                            input.copyTo(out, bufferSize = 64 * 1024)
+                        }
+                    }
+                } catch (t: Throwable) {
+                    Timber.w(t, "SplitEntryProvider: streaming %s failed", entry)
+                    runCatching { write.close() }
+                }
+            }
+        }, "split-entry-stream").start()
+        return read
+    }
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? =
+        throw UnsupportedOperationException("SplitEntryProvider is read-only")
+
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int =
+        throw UnsupportedOperationException("SplitEntryProvider is read-only")
+
+    override fun update(
+        uri: Uri,
+        values: ContentValues?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+    ): Int = throw UnsupportedOperationException("SplitEntryProvider is read-only")
+
+    /**
+     * A readable container is read through [ZipFile] (central directory, no scanning); otherwise the
+     * container is streamed and the reader walks entries until it reaches the wanted one.
+     */
+    private fun openEntryStream(context: Context, container: Uri, entryName: String): InputStream? {
+        val path = container.takeIf { it.scheme == ContentResolver.SCHEME_FILE }?.path
+        if (path != null && File(path).canRead()) {
+            val zip = ZipFile(path)
+            val zipEntry = zip.getEntry(entryName)
+            if (zipEntry == null) {
+                runCatching { zip.close() }
+                return null
+            }
+            return object : FilterInputStream(zip.getInputStream(zipEntry)) {
+                override fun close() {
+                    runCatching { super.close() }
+                    runCatching { zip.close() }
+                }
+            }
+        }
+
+        val raw = runCatching { context.contentResolver.openInputStream(container) }.getOrNull() ?: return null
+        val zip = ZipInputStream(raw.buffered())
+        var current = zip.nextEntry
+        while (current != null) {
+            if (!current.isDirectory && current.name == entryName) {
+                return object : FilterInputStream(zip) {
+                    override fun close() {
+                        runCatching { super.close() }
+                        runCatching { raw.close() }
+                    }
+                }
+            }
+            zip.closeEntry()
+            current = zip.nextEntry
+        }
+        runCatching { zip.close() }
+        return null
+    }
 }

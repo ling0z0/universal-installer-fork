@@ -19,11 +19,13 @@ object BatchInstallHelper {
         uris: List<Uri>,
         useMerge: Boolean,
         onProgress: (Int, Int) -> Unit,
+        onEntry: ((List<BatchApkEntry>) -> Unit)? = null,
     ): List<BatchApkEntry> = parseBatchUris(
         context = context,
         uris = uris,
         useMerge = useMerge,
         onProgress = onProgress,
+        onEntry = onEntry,
         parseSingleForBatch = { uri, displayName, extension ->
             val splitProvider = InstallApkSplitsHelper.buildSplitProvider(context, uri, extension)
             var splitUris = emptyList<Uri>()
@@ -37,6 +39,7 @@ object BatchInstallHelper {
         uris: List<Uri>,
         useMerge: Boolean,
         onProgress: (Int, Int) -> Unit,
+        onEntry: ((List<BatchApkEntry>) -> Unit)? = null,
         parseSingleForBatch: suspend (Uri, String, String) -> Pair<ApkInfo, List<Uri>>,
     ): List<BatchApkEntry> = withContext(Dispatchers.IO) {
         val entries = mutableListOf<BatchApkEntry>()
@@ -61,6 +64,7 @@ object BatchInstallHelper {
                     selected = false,
                     parseError = "Unsupported file format",
                 )
+                onEntry?.invoke(entries.toList())
                 onProgress(index + 1, uris.size)
                 return@forEachIndexed
             }
@@ -75,6 +79,11 @@ object BatchInstallHelper {
                     selected = splitUris.isNotEmpty(),
                     parseError = if (splitUris.isEmpty()) "No installable splits found" else null,
                 )
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                // A cancelled parse (user pressed skip / cancel) must not be turned into a fake
+                // "Parse failed" entry: it would keep the progress callback running to n/n and
+                // make the sheet look finished while the state never becomes Ready.
+                throw ce
             } catch (t: Throwable) {
                 Timber.e(t, "Batch parse failed for $uri")
                 entries += BatchApkEntry(
@@ -96,6 +105,7 @@ object BatchInstallHelper {
                     parseError = t.message ?: "Parse failed",
                 )
             }
+            onEntry?.invoke(entries.toList())
             onProgress(index + 1, uris.size)
         }
 
