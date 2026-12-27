@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import app.pwhs.core.install.ApkManifestFallbackParser
+import app.pwhs.core.install.FallbackManifestInfo
 import app.pwhs.core.install.ZipInspectionResult
 import app.pwhs.core.install.ZipPackageInspector
 import app.pwhs.core.install.ZipPackageType
@@ -18,22 +20,21 @@ import app.pwhs.universalinstaller.presentation.manage.inspector.ApkBinaryMetada
 import app.pwhs.universalinstaller.presentation.install.EmptySplitSequence
 import app.pwhs.universalinstaller.presentation.install.SingletonApkSequence
 import app.pwhs.core.util.ApkContentAccessor
-import app.pwhs.universalinstaller.util.RestrictedApkReader
 import app.pwhs.universalinstaller.util.SignatureCheck
 import app.pwhs.universalinstaller.util.SplitEntryUris
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ru.solrudev.ackpine.splits.Apk
-import ru.solrudev.ackpine.splits.ApkSplits.validate
 import ru.solrudev.ackpine.splits.CloseableSequence
 import ru.solrudev.ackpine.splits.SplitPackage
 import ru.solrudev.ackpine.splits.SplitPackage.Companion.toSplitPackage
-import ru.solrudev.ackpine.splits.ZippedApkSplits
 import ru.solrudev.ackpine.splits.get
 import timber.log.Timber
 import java.io.File
+import java.io.InputStream
 import java.util.Locale
 import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 
 object InstallApkSplitsHelper {
 
@@ -109,15 +110,12 @@ object InstallApkSplitsHelper {
             // Unreadable or not a package at all: an empty provider lets the caller report
             // "no installable splits" instead of throwing or mis-parsing the container.
             is ZipPackageType.NotAPackage -> EmptySplitSequence().toSplitPackage()
-            is ZipPackageType.SplitBundle -> when {
-                // .apks — ackpine understands the toc.pb layout best, keep it in charge.
-                inspection.hasTocPb -> ZippedApkSplits.getApksForUri(uri, context)
-                    .validate()
-                    .toSplitPackage()
-                    .filterCompatible(context)
-                // .xapk / .apkm / plain zip: extractApkInfoAndCacheUris() unpacks the bundle itself.
-                else -> EmptySplitSequence().toSplitPackage()
-            }
+            // `.apks` / `.xapk` / `.apkm` / zip-of-APKs: enumerate the entries ourselves.
+            // ackpine's reader validates split names, and a bundletool `.apks` carries one copy of
+            // every split per `minSdkVersion` variant (`base-af.apk` and `base-af_2.apk` both
+            // declare `config.af`), so `validate()` throws `ConflictingSplitNameException` before
+            // the first entry comes back and the whole bundle degrades to a metadata-only row.
+            is ZipPackageType.SplitBundle -> EmptySplitSequence().toSplitPackage()
         }
     }
 
@@ -199,9 +197,9 @@ object InstallApkSplitsHelper {
         // APK through ContentResolver, and [SplitEntryUris] streams the entry out of the ZIP, so
         // nothing is unpacked into the app cache and PackageManager is never asked to parse the
         // container (that used to fail with `FileNotFoundException: AndroidManifest.xml`).
-        val streamedSplits = if (zipInspection != null && zipInspection.needsUnpack) {
-            bundleSplitEntries(context, originalUri, zipInspection)
-        } else null
+        val streamedSplits = zipInspection
+            ?.takeIf { it.type is ZipPackageType.SplitBundle }
+            ?.let { bundleSplitEntries(context, originalUri, it) }
         if (streamedSplits != null && streamedSplits.isNotEmpty()) {
             splitEntries.addAll(streamedSplits)
             splitCount = splitEntries.size
@@ -216,6 +214,28 @@ object InstallApkSplitsHelper {
             if (ackpinePackageName.isEmpty()) ackpinePackageName = manifestPkg
             if (ackpineVersionName.isEmpty()) ackpineVersionName = zipInspection?.manifestVersionName.orEmpty()
             if (ackpineVersionCode == 0L) ackpineVersionCode = zipInspection?.manifestVersionCode ?: 0L
+            var bundleMinSdk = zipInspection?.manifestMinSdk ?: 0
+            var bundleTargetSdk = zipInspection?.manifestTargetSdk ?: 0
+            var bundlePermissions = zipInspection?.manifestPermissions.orEmpty()
+            // `.apkm` / `.apks` have no `manifest.json`, so the container alone says nothing about
+            // package name or version and the confirmation row looks empty. Read the base entry's
+            // own AndroidManifest once — a few KB, straight out of the ZIP, nothing unpacked.
+            if (ackpinePackageName.isBlank() || ackpineVersionCode == 0L || bundleMinSdk == 0) {
+                val baseEntry = zipInspection?.let { baseEntryName(context, originalUri, it) }
+                val baseMeta = baseEntry?.let { entry ->
+                    withContext(Dispatchers.IO) { readBaseEntryManifest(context, originalUri, entry) }
+                }
+                if (baseMeta != null) {
+                    if (ackpinePackageName.isBlank()) ackpinePackageName = baseMeta.packageName.orEmpty()
+                    if (ackpineVersionName.isBlank()) ackpineVersionName = baseMeta.versionName.orEmpty()
+                    if (ackpineVersionCode == 0L && baseMeta.versionCode > 0L) {
+                        ackpineVersionCode = baseMeta.versionCode
+                    }
+                    if (bundleMinSdk == 0) bundleMinSdk = baseMeta.minSdk
+                    if (bundleTargetSdk == 0) bundleTargetSdk = baseMeta.targetSdk
+                    if (bundlePermissions.isEmpty()) bundlePermissions = baseMeta.permissions
+                }
+            }
             val bundleIcon = runCatching {
                 InstallApkFallbackHelper.loadBundleIconDrawable(context, originalUri)
             }.getOrNull()
@@ -259,10 +279,10 @@ object InstallApkSplitsHelper {
                 versionName = ackpineVersionName,
                 versionCode = ackpineVersionCode,
                 icon = bundleIcon,
-                minSdkVersion = zipInspection?.manifestMinSdk ?: 0,
-                targetSdkVersion = zipInspection?.manifestTargetSdk ?: 0,
+                minSdkVersion = bundleMinSdk,
+                targetSdkVersion = bundleTargetSdk,
                 fileSizeBytes = if (fileSize > 0) fileSize else ackpineSize,
-                permissions = zipInspection?.manifestPermissions.orEmpty(),
+                permissions = bundlePermissions,
                 splitCount = splitCount,
                 fileFormat = fileFormat,
                 supportedAbis = supportedAbis.distinct(),
@@ -515,15 +535,6 @@ object InstallApkSplitsHelper {
                     trackers = emptyList(),
                 )
             }
-            // root service 拿不到：直接用 accessor 尾部窗口读 v2/v3 签名块，不落盘，也不引用 bundle 分支的变量。
-            val restrictedCertInfo = runCatching {
-                RestrictedApkReader.certs(context, uriForParsing).firstOrNull()
-            }.getOrNull()
-            val restrictedInstalledCertInfo = if (restrictedCertInfo != null && ackpinePackageName.isNotBlank()) {
-                runCatching { SignatureCheck.extractInstalledCertInfo(context, ackpinePackageName) }.getOrNull()
-            } else {
-                null
-            }
             Timber.w("Root PackageManager parse failed for %s — returning metadata-only entry", restrictedPath)
             return ApkInfo(
                 appName = fileName.substringBeforeLast('.'),
@@ -538,14 +549,11 @@ object InstallApkSplitsHelper {
                 splitCount = splitEntries.size.coerceAtLeast(1),
                 fileFormat = fileFormat,
                 supportedAbis = supportedAbis.distinct(),
-                certSha256 = restrictedCertInfo?.sha256.orEmpty(),
+                certSha256 = bundleCertSha256,
                 splitEntries = splitEntries,
-                signatureMismatch = restrictedInstalledCertInfo
-                    ?.sha256
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { !it.equals(restrictedCertInfo?.sha256, ignoreCase = true) },
-                apkSignatureInfo = restrictedCertInfo,
-                installedSignatureInfo = restrictedInstalledCertInfo,
+                signatureMismatch = bundleMismatch,
+                apkSignatureInfo = bundleCertInfo,
+                installedSignatureInfo = bundleInstalledCertInfo,
                 isBlocked = isBlocked,
                 isAndroidAutoSupported = false,
                 isWearOsSupported = false,
@@ -747,7 +755,6 @@ object InstallApkSplitsHelper {
             // Readable but not a package at all — nothing to install.
             !inspection.isInstallable && !inspection.readError -> emptyList()
             inspection.type is ZipPackageType.SingleApk -> listOf(uri)
-            inspection.hasTocPb -> ackpineSplitUris(context, uri)
             else -> {
                 val streamed = bundleSplitEntries(context, uri, inspection)
                 if (streamed.isNotEmpty()) {
@@ -766,23 +773,6 @@ object InstallApkSplitsHelper {
                     }
                 }
             }
-        }
-    }
-
-    private suspend fun ackpineSplitUris(context: Context, uri: Uri): List<Uri> {
-        return try {
-            val sequence = ZippedApkSplits.getApksForUri(uri, context)
-                .validate()
-                .toSplitPackage()
-                .get()
-            try {
-                sequence.toList().map { it.apk.uri }
-            } finally {
-                (sequence as? CloseableSequence<*>)?.close()
-            }
-        } catch (e: Exception) {
-            Timber.e(e, "ackpine split enumeration failed for %s", uri)
-            emptyList()
         }
     }
 
@@ -950,6 +940,12 @@ object InstallApkSplitsHelper {
     ): List<SplitEntry> {
         if (inspection.apkEntries.isEmpty()) return emptyList()
         val sizes = zipEntrySizes(context, container)
+        // `.apks`: `toc.pb` is authoritative — it lists which variant this device needs and which
+        // entry is the base, so every split name appears exactly once.
+        if (inspection.hasTocPb) {
+            val fromToc = tocSplitEntries(context, container)
+            if (fromToc != null && fromToc.isNotEmpty()) return fromToc
+        }
         val baseName = inspection.baseApkEntry()?.substringAfterLast('/')
         val ordered = inspection.apkEntries.sortedBy { name ->
             if (baseName != null && name.substringAfterLast('/').equals(baseName, ignoreCase = true)) 0 else 1
@@ -966,6 +962,307 @@ object InstallApkSplitsHelper {
                 SplitEntry(label, type, entryUri, size)
             }
         }
+    }
+
+    // ---- `.apks` (bundletool) --------------------------------------------------------------
+
+    private const val TOC_FILE_NAME = "toc.pb"
+
+    private const val WIRE_VARINT = 0
+    private const val WIRE_FIXED64 = 1
+    private const val WIRE_LENGTH_DELIMITED = 2
+    private const val WIRE_FIXED32 = 5
+
+    // Field numbers from bundletool's `commands.proto`, checked against a bundletool 1.18.3
+    // `.apks`: BuildApksResult.variant → Variant.{targeting, apk_set};
+    // VariantTargeting.sdk_version_targeting → SdkVersionTargeting.value[].min;
+    // ApkSet.apk_description → ApkDescription.{targeting, path, split_apk_metadata}.
+    private const val TOC_FIELD_VARIANT = 1
+    private const val TOC_FIELD_VARIANT_TARGETING = 1
+    private const val TOC_FIELD_VARIANT_SDK_TARGETING = 1
+    private const val TOC_FIELD_SDK_VALUE = 1
+    private const val TOC_FIELD_SDK_MIN = 1
+    private const val TOC_FIELD_APK_SET = 2
+    private const val TOC_FIELD_APK_DESCRIPTION = 2
+    private const val TOC_FIELD_APK_PATH = 2
+    private const val TOC_FIELD_APK_METADATA = 3
+    private const val TOC_FIELD_SPLIT_ID = 1
+    private const val TOC_FIELD_SPLIT_IS_MASTER = 2
+
+    /**
+     * One APK listed in `toc.pb`: path inside the container, its split id (`config.xxhdpi` …) and
+     * whether the module marks it as the master split — the base APK has no split id at all.
+     */
+    internal class TocApkEntry(val path: String, val splitName: String, val isMaster: Boolean) {
+
+        /** The master split of a module is the base APK; it carries no split id. */
+        val isBase: Boolean get() = isMaster || splitName.isBlank()
+    }
+
+    /** A bundletool build variant: the lowest `minSdkVersion` it serves + the APKs it carries. */
+    private class TocVariant(val sdkMin: Int, val apks: List<TocApkEntry>)
+
+    private class ProtoField(val number: Int, val wire: Int, val intValue: Long, val payload: ByteArray?)
+
+    /**
+     * Split entries for a `.apks`, selected by `toc.pb` instead of by enumerating every entry.
+     *
+     * bundletool ships one copy of each split per `minSdkVersion` variant (`base-af.apk`,
+     * `base-af_2.apk`, `base-af_3.apk`), and every copy declares the same split name. Keeping the
+     * variant whose `minSdk` is the highest one still ≤ this device's SDK is what bundletool's own
+     * installer does; mixing copies from other variants makes `pm` reject duplicate split names.
+     */
+    private fun tocSplitEntries(context: Context, container: Uri): List<SplitEntry>? {
+        val apks = tocSelectedApks(context, container) ?: return null
+        if (apks.isEmpty()) return null
+        val sizes = zipEntrySizes(context, container)
+        val ordered = apks.sortedBy { if (it.isBase) 0 else 1 }
+        val entries = ordered.map { apk ->
+            val size = sizes[apk.path] ?: 0L
+            val uri = SplitEntryUris.forEntry(context, container, apk.path, size)
+            if (apk.isBase) {
+                SplitEntry("Base APK", SplitType.Base, uri, size)
+            } else {
+                val (type, label) = classifySplitId(apk.splitName)
+                SplitEntry(label, type, uri, size)
+            }
+        }
+        if (entries.isEmpty()) {
+            Timber.w("toc.pb listed no APKs for %s", container)
+            return null
+        }
+        return entries
+    }
+
+    /** Base entry path: the one `toc.pb` gives an empty split name, else the name-based guess. */
+    private fun baseEntryName(
+        context: Context,
+        container: Uri,
+        inspection: ZipInspectionResult,
+    ): String? {
+        if (inspection.hasTocPb) {
+            tocSelectedApks(context, container)
+                ?.firstOrNull { it.isBase }
+                ?.path
+                ?.let { return it }
+        }
+        return inspection.baseApkEntry()
+    }
+
+    internal fun tocSelectedApks(context: Context, container: Uri): List<TocApkEntry>? {
+        val variants = readTocVariants(context, container) ?: return null
+        val deviceSdk = Build.VERSION.SDK_INT
+        val applicable = variants.filter { it.sdkMin <= deviceSdk }
+        val chosen = applicable.maxByOrNull { it.sdkMin } ?: variants.minByOrNull { it.sdkMin }
+        return chosen?.apks
+    }
+
+    private fun readTocVariants(context: Context, container: Uri): List<TocVariant>? {
+        val file = InstallScanHelper.resolveDirectFile(context, container) ?: return null
+        val bytes = runCatching {
+            ZipFile(file).use { zip ->
+                val entry = zip.entries().asSequence()
+                    .firstOrNull { !it.isDirectory && it.name.equals(TOC_FILE_NAME, ignoreCase = true) }
+                    ?: return@use null
+                zip.getInputStream(entry).use { it.readBytes() }
+            }
+        }.onFailure { Timber.w(it, "Failed to read toc.pb from %s", container) }.getOrNull() ?: return null
+        return runCatching { parseTocVariants(bytes) }
+            .onFailure { Timber.w(it, "toc.pb parse failed for %s", container) }
+            .getOrNull()
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun parseTocVariants(bytes: ByteArray): List<TocVariant> {
+        val variants = mutableListOf<TocVariant>()
+        for (field in protoFields(bytes)) {
+            if (field.number != TOC_FIELD_VARIANT || field.wire != WIRE_LENGTH_DELIMITED) continue
+            val payload = field.payload ?: continue
+            var sdkMin = Int.MAX_VALUE
+            val apks = mutableListOf<TocApkEntry>()
+            for (inner in protoFields(payload)) {
+                if (inner.wire != WIRE_LENGTH_DELIMITED) continue
+                val chunk = inner.payload ?: continue
+                if (inner.number == TOC_FIELD_VARIANT_TARGETING) {
+                    tocVariantSdkMin(chunk)?.let { sdkMin = minOf(sdkMin, it) }
+                } else if (inner.number == TOC_FIELD_APK_SET) {
+                    apks += tocApkEntries(chunk)
+                }
+            }
+            if (apks.isNotEmpty() && sdkMin != Int.MAX_VALUE) variants += TocVariant(sdkMin, apks)
+        }
+        return variants
+    }
+
+    /** `VariantTargeting.sdk_version_targeting.value[].min` — the lowest SDK this variant serves. */
+    private fun tocVariantSdkMin(variantTargeting: ByteArray): Int? {
+        for (field in protoFields(variantTargeting)) {
+            if (field.number != TOC_FIELD_VARIANT_SDK_TARGETING || field.wire != WIRE_LENGTH_DELIMITED) {
+                continue
+            }
+            val sdkTargeting = field.payload ?: continue
+            var min = Int.MAX_VALUE
+            for (value in protoFields(sdkTargeting)) {
+                if (value.number != TOC_FIELD_SDK_VALUE || value.wire != WIRE_LENGTH_DELIMITED) continue
+                val sdkVersion = value.payload ?: continue
+                sdkMinFromSdkVersion(sdkVersion)?.let { min = minOf(min, it) }
+            }
+            if (min != Int.MAX_VALUE) return min
+        }
+        return null
+    }
+
+    /**
+     * `SdkVersion.min` — bundletool wraps it differently across versions (a plain
+     * `{ min: 23 }` or one extra message level), so walk a few levels instead of assuming one.
+     */
+    private fun sdkMinFromSdkVersion(bytes: ByteArray, depth: Int = 0): Int? {
+        if (depth > 3) return null
+        for (member in protoFields(bytes)) {
+            if (member.number != TOC_FIELD_SDK_MIN) continue
+            if (member.wire == WIRE_VARINT && member.intValue in 1L..1000L) {
+                return member.intValue.toInt()
+            }
+            val nested = member.payload ?: continue
+            sdkMinFromSdkVersion(nested, depth + 1)?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * `ApkSet.apk_description[]` for one variant: `path` (field 2) plus
+     * `split_apk_metadata { split_id, is_master_split }` (field 3).
+     */
+    private fun tocApkEntries(apkSet: ByteArray): List<TocApkEntry> {
+        val out = mutableListOf<TocApkEntry>()
+        for (field in protoFields(apkSet)) {
+            if (field.number != TOC_FIELD_APK_DESCRIPTION || field.wire != WIRE_LENGTH_DELIMITED) continue
+            val description = field.payload ?: continue
+            var path = ""
+            var splitName = ""
+            var isMaster = false
+            for (member in protoFields(description)) {
+                if (member.wire != WIRE_LENGTH_DELIMITED) continue
+                val chunk = member.payload ?: continue
+                if (member.number == TOC_FIELD_APK_PATH) {
+                    path = chunk.toString(Charsets.UTF_8)
+                } else if (member.number == TOC_FIELD_APK_METADATA) {
+                    val metadata = splitMetadata(chunk)
+                    if (metadata != null) {
+                        splitName = metadata.first
+                        isMaster = metadata.second
+                    } else {
+                        // Early bundletool wrote the split id as a plain string here.
+                        splitName = chunk.toString(Charsets.UTF_8)
+                    }
+                }
+            }
+            if (path.isNotBlank()) out += TocApkEntry(path, splitName, isMaster)
+        }
+        return out
+    }
+
+    /**
+     * Decodes `SplitApkMetadata { split_id = 1, is_master_split = 2 }`; returns null when [payload]
+     * is not a message but plain text (older `.apks` layout).
+     */
+    private fun splitMetadata(payload: ByteArray): Pair<String, Boolean>? {
+        if (payload.isEmpty()) return null
+        val looksBinary = payload.any { (it.toInt() and 0xFF) < 0x20 || (it.toInt() and 0xFF) >= 0x7F }
+        if (!looksBinary) return null
+        var splitId = ""
+        var isMaster = false
+        for (field in protoFields(payload)) {
+            if (field.number == TOC_FIELD_SPLIT_ID && field.wire == WIRE_LENGTH_DELIMITED) {
+                splitId = field.payload?.toString(Charsets.UTF_8).orEmpty()
+            } else if (field.number == TOC_FIELD_SPLIT_IS_MASTER && field.wire == WIRE_VARINT) {
+                isMaster = field.intValue != 0L
+            }
+        }
+        return splitId to isMaster
+    }
+
+    /** Minimal protobuf walker: enough for `toc.pb`, and it never throws on unknown fields. */
+    private fun protoFields(bytes: ByteArray): List<ProtoField> {
+        val out = mutableListOf<ProtoField>()
+        var index = 0
+        while (index < bytes.size) {
+            val key = readVarint(bytes, index) ?: return out
+            index = key.second
+            val number = (key.first ushr 3).toInt()
+            val wire = (key.first and 0x7L).toInt()
+            if (wire == WIRE_VARINT) {
+                val value = readVarint(bytes, index) ?: return out
+                index = value.second
+                out += ProtoField(number, wire, value.first, null)
+            } else if (wire == WIRE_LENGTH_DELIMITED) {
+                val length = readVarint(bytes, index) ?: return out
+                val size = length.first
+                val start = length.second
+                if (size < 0L || size > Int.MAX_VALUE || start + size > bytes.size) return out
+                val end = start + size.toInt()
+                out += ProtoField(number, wire, 0L, bytes.copyOfRange(start, end))
+                index = end
+            } else if (wire == WIRE_FIXED32 && index + 4 <= bytes.size) {
+                index += 4
+            } else if (wire == WIRE_FIXED64 && index + 8 <= bytes.size) {
+                index += 8
+            } else {
+                return out
+            }
+        }
+        return out
+    }
+
+    private fun readVarint(bytes: ByteArray, start: Int): Pair<Long, Int>? {
+        var result = 0L
+        var shift = 0
+        var index = start
+        while (index < bytes.size && shift < 64) {
+            val byte = bytes[index].toInt() and 0xFF
+            index++
+            result = result or ((byte.toLong() and 0x7F) shl shift)
+            if ((byte and 0x80) == 0) return result to index
+            shift += 7
+        }
+        return null
+    }
+
+    /**
+     * Package name / version / SDK levels from the base entry's own `AndroidManifest.xml`.
+     *
+     * `.apkm` and `.apks` carry no `manifest.json`, so without this the confirmation row shows no
+     * package name at all. Only the base entry's manifest is decompressed; the rest of the entry is
+     * never read and nothing is written to disk.
+     */
+    private fun readBaseEntryManifest(
+        context: Context,
+        container: Uri,
+        entryName: String,
+    ): FallbackManifestInfo? {
+        val file = InstallScanHelper.resolveDirectFile(context, container) ?: return null
+        val bytes = runCatching {
+            ZipFile(file).use { zip ->
+                val entry = zip.entries().asSequence()
+                    .firstOrNull { it.name.equals(entryName, ignoreCase = true) }
+                    ?: return@use null
+                zip.getInputStream(entry).use { readManifestBytes(it) }
+            }
+        }.onFailure { Timber.w(it, "Failed to read base manifest of %s", container) }.getOrNull()
+        return bytes?.let { ApkManifestFallbackParser.parseFromManifestBytes(it) }
+    }
+
+    /** Pulls `AndroidManifest.xml` out of a split APK stream — it sits at the very front. */
+    private fun readManifestBytes(apkStream: InputStream): ByteArray? {
+        ZipInputStream(apkStream.buffered()).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                if (entry.name.equals("AndroidManifest.xml", ignoreCase = true)) return zip.readBytes()
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+        return null
     }
 
     /** Split id from the XAPK `manifest.json` table, falling back to the entry file name. */
