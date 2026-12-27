@@ -12,6 +12,7 @@ import androidx.core.graphics.drawable.toBitmap
 import app.pwhs.core.install.ApkManifestFallbackParser
 import app.pwhs.core.install.BundleArchiveFallbackReader
 import app.pwhs.universalinstaller.domain.trust.ApkTrustIntelStore
+import app.pwhs.universalinstaller.presentation.install.util.InstallApkSplitsHelper
 import app.pwhs.universalinstaller.presentation.install.util.InstallScanHelper
 import app.pwhs.universalinstaller.privileged.PrivilegedServiceClient
 import app.pwhs.universalinstaller.util.RestrictedApkReader
@@ -90,7 +91,7 @@ internal object ApkFileInspectorLoader {
             inputFile = copiedFile
         }
 
-        val splits = resolveSplitsFromFile(sessionDir, inputFile, displayName)
+        val splits = resolveSplitsFromFile(context, sessionDir, inputFile, displayName)
         if (splits.isEmpty()) {
             runCatching { sessionDir.deleteRecursively() }
             return@withContext ExternalApkLoadResult(
@@ -579,7 +580,12 @@ internal object ApkFileInspectorLoader {
         )
     }
 
-    private fun resolveSplitsFromFile(sessionDir: File, inputFile: File, displayName: String): List<SplitApkItem> {
+    private fun resolveSplitsFromFile(
+        context: Context,
+        sessionDir: File,
+        inputFile: File,
+        displayName: String,
+    ): List<SplitApkItem> {
         val isSingleApk = runCatching {
             ZipFile(inputFile).use { it.getEntry("AndroidManifest.xml") != null }
         }.getOrDefault(false)
@@ -595,8 +601,16 @@ internal object ApkFileInspectorLoader {
             )
         }
 
+        // `.apks`: `toc.pb` says which variant this device needs and which entry is the base.
+        // Without it a bundletool container yields all 255 entries, and the base lands on the
+        // oldest `minSdk` copy; with it the inspector shows the same 85 splits the installer uses.
+        val tocEntries = runCatching {
+            InstallApkSplitsHelper.tocSelectedApks(context, Uri.fromFile(inputFile))
+        }.getOrNull()
+        val tocByPath = tocEntries?.associateBy { it.path }
+
         // Bundle archive (.apks / .xapk / .apkm / .zip): extract nested *.apk entries safely.
-        val extracted = mutableListOf<File>()
+        val extracted = mutableListOf<Pair<File, InstallApkSplitsHelper.TocApkEntry?>>()
         val canonicalRoot = sessionDir.canonicalPath + File.separator
         runCatching {
             ZipFile(inputFile).use { zip ->
@@ -604,32 +618,40 @@ internal object ApkFileInspectorLoader {
                 while (entries.hasMoreElements()) {
                     val entry = entries.nextElement()
                     if (entry.isDirectory || !entry.name.lowercase(Locale.US).endsWith(".apk")) continue
+                    if (tocByPath != null && entry.name !in tocByPath) continue
                     val safeName = sanitizeFileName(entry.name.substringAfterLast('/'))
                     val target = File(sessionDir, "split_${extracted.size}_$safeName")
                     if (!target.canonicalPath.startsWith(canonicalRoot)) continue
                     zip.getInputStream(entry).use { input ->
                         FileOutputStream(target).use { output -> input.copyTo(output, 64 * 1024) }
                     }
-                    extracted.add(target)
+                    extracted.add(target to tocByPath?.get(entry.name))
                 }
             }
         }
         if (extracted.isEmpty()) return emptyList()
 
-        // Identify base APK: explicit "base.apk", or manifest without split= attribute, or largest APK.
-        val baseFile = extracted.firstOrNull {
-            it.name.lowercase(Locale.US).endsWith("_base.apk")
-        } ?: extracted.firstOrNull { apk ->
-            val xml = BinaryXmlDecoder.extractFromApk(apk) ?: return@firstOrNull false
-            !BinaryXmlDecoder.parseManifestMetadataFromXml(xml, "").isSplitApk
-        } ?: extracted.maxByOrNull { it.length() }!!
+        // Identify base APK: `toc.pb`'s master split first, then explicit "base.apk",
+        // then a manifest without split= attribute, and finally the largest APK.
+        val baseFile = extracted
+            .firstOrNull { (_, toc) -> toc?.isBase == true }
+            ?.first
+            ?: extracted.firstOrNull { (file, _) ->
+                file.name.lowercase(Locale.US).endsWith("_base.apk")
+            }?.first
+            ?: extracted.firstOrNull { (file, _) ->
+                val xml = BinaryXmlDecoder.extractFromApk(file) ?: return@firstOrNull false
+                !BinaryXmlDecoder.parseManifestMetadataFromXml(xml, "").isSplitApk
+            }?.first
+            ?: extracted.maxByOrNull { (file, _) -> file.length() }!!.first
 
-        return extracted.map { file ->
+        return extracted.map { (file, toc) ->
             val cleanName = file.name.substringAfter('_').substringAfter('_').ifBlank { file.name }
-            val category = if (file.absolutePath == baseFile.absolutePath) {
-                SplitCategory.Base
-            } else {
-                AppInspectorLoader.classifySplit(cleanName)
+            val category = when {
+                file.absolutePath == baseFile.absolutePath -> SplitCategory.Base
+                toc?.splitName?.isNotBlank() == true ->
+                    AppInspectorLoader.classifySplit(toc.splitName)
+                else -> AppInspectorLoader.classifySplit(cleanName)
             }
             SplitApkItem(
                 name = cleanName,
