@@ -18,6 +18,7 @@ import app.pwhs.universalinstaller.presentation.manage.inspector.ApkBinaryMetada
 import app.pwhs.universalinstaller.presentation.install.EmptySplitSequence
 import app.pwhs.universalinstaller.presentation.install.SingletonApkSequence
 import app.pwhs.core.util.ApkContentAccessor
+import app.pwhs.universalinstaller.util.RestrictedApkReader
 import app.pwhs.universalinstaller.util.SignatureCheck
 import app.pwhs.universalinstaller.util.SplitEntryUris
 import kotlinx.coroutines.Dispatchers
@@ -514,6 +515,15 @@ object InstallApkSplitsHelper {
                     trackers = emptyList(),
                 )
             }
+            // root service 拿不到：直接用 accessor 尾部窗口读 v2/v3 签名块，不落盘，也不引用 bundle 分支的变量。
+            val restrictedCertInfo = runCatching {
+                RestrictedApkReader.certs(context, uriForParsing).firstOrNull()
+            }.getOrNull()
+            val restrictedInstalledCertInfo = if (restrictedCertInfo != null && ackpinePackageName.isNotBlank()) {
+                runCatching { SignatureCheck.extractInstalledCertInfo(context, ackpinePackageName) }.getOrNull()
+            } else {
+                null
+            }
             Timber.w("Root PackageManager parse failed for %s — returning metadata-only entry", restrictedPath)
             return ApkInfo(
                 appName = fileName.substringBeforeLast('.'),
@@ -528,11 +538,14 @@ object InstallApkSplitsHelper {
                 splitCount = splitEntries.size.coerceAtLeast(1),
                 fileFormat = fileFormat,
                 supportedAbis = supportedAbis.distinct(),
-                certSha256 = bundleCertSha256,
+                certSha256 = restrictedCertInfo?.sha256.orEmpty(),
                 splitEntries = splitEntries,
-                signatureMismatch = bundleMismatch,
-                apkSignatureInfo = bundleCertInfo,
-                installedSignatureInfo = bundleInstalledCertInfo,
+                signatureMismatch = restrictedInstalledCertInfo
+                    ?.sha256
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { !it.equals(restrictedCertInfo?.sha256, ignoreCase = true) },
+                apkSignatureInfo = restrictedCertInfo,
+                installedSignatureInfo = restrictedInstalledCertInfo,
                 isBlocked = isBlocked,
                 isAndroidAutoSupported = false,
                 isWearOsSupported = false,
