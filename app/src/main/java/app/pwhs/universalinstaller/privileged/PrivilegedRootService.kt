@@ -138,6 +138,18 @@ class PrivilegedRootService : RootService() {
             out.putInt("targetSdk", appInfo.targetSdkVersion)
             out.putLong("sizeBytes", File(path).length())
             out.putString("certSha256", certSha256Of(archive))
+            // 受限目录里本 uid 打不开这个文件，但这里（UID 0）能：把证书原始 DER、签名方案和
+            // 支持架构一起带回去，UI 才有 sha1/md5、方案徽章和 ABI 可显示。
+            val rawCert = firstSignerBytes(archive)
+            if (rawCert != null) {
+                out.putByteArray("certRaw", rawCert)
+                val schemes = runCatching {
+                    apkMetadata().detectSigningSchemes(File(path), hasJarSignature(File(path)))
+                }.getOrDefault(emptyList())
+                if (schemes.isNotEmpty()) out.putStringArray("signingSchemes", schemes.toTypedArray())
+            }
+            val abis = runCatching { abisOf(File(path)) }.getOrDefault(emptyList())
+            if (abis.isNotEmpty()) out.putStringArray("abis", abis.toTypedArray())
             out.putString("appLabel", runCatching { appInfo.loadLabel(pm).toString() }.getOrNull())
             out.putInt(
                 "compileSdk",
@@ -232,16 +244,54 @@ class PrivilegedRootService : RootService() {
             PackageManager.GET_SIGNATURES
         }
 
-    private fun certSha256Of(archive: android.content.pm.PackageInfo): String {
+    private fun firstSignerBytes(archive: android.content.pm.PackageInfo): ByteArray? {
         val signers = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             archive.signingInfo?.apkContentsSigners
         } else {
             @Suppress("DEPRECATION") archive.signatures
         }
-        val raw = signers?.firstOrNull()?.toByteArray() ?: return ""
+        return signers?.firstOrNull()?.toByteArray()
+    }
+
+    private fun certSha256Of(archive: android.content.pm.PackageInfo): String {
+        val raw = firstSignerBytes(archive) ?: return ""
         val digest = MessageDigest.getInstance("SHA-256").digest(raw)
         return digest.joinToString("") { "%02x".format(it) }
     }
+
+    private fun apkMetadata(): app.pwhs.universalinstaller.presentation.manage.inspector.ApkBinaryMetadataReader =
+        app.pwhs.universalinstaller.presentation.manage.inspector.ApkBinaryMetadataReader
+
+    /** v1（JAR）签名方案：中央目录里有 META-INF 下的 .RSA / .DSA / .EC。 */
+    private fun hasJarSignature(file: File): Boolean = runCatching {
+        java.util.zip.ZipFile(file).use { zip ->
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val name = entries.nextElement().name.uppercase()
+                if (name.startsWith("META-INF/") &&
+                    (name.endsWith(".RSA") || name.endsWith(".DSA") || name.endsWith(".EC"))
+                ) {
+                    return@use true
+                }
+            }
+            false
+        }
+    }.getOrDefault(false)
+
+    /** 支持架构：`lib/<abi>/` 条目名，root 进程直接读中央目录即可。 */
+    private fun abisOf(file: File): List<String> = runCatching {
+        java.util.zip.ZipFile(file).use { zip ->
+            val found = linkedSetOf<String>()
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val name = entries.nextElement().name
+                if (!name.startsWith("lib/")) continue
+                val slash = name.indexOf('/', 4)
+                if (slash > 4) found.add(name.substring(4, slash))
+            }
+            found.sorted()
+        }
+    }.getOrDefault(emptyList())
 
     private fun drawableToBitmap(drawable: Drawable, sizePx: Int): Bitmap {
         val edge = sizePx.coerceIn(1, 512)

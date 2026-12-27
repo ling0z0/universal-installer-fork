@@ -13,6 +13,8 @@ import android.os.Build
 import android.util.LruCache
 import app.pwhs.universalinstaller.privileged.PrivilegedServiceClient
 import app.pwhs.universalinstaller.util.RestrictedApkReader
+import app.pwhs.universalinstaller.util.SignatureCertInfo
+import app.pwhs.universalinstaller.util.SignatureCheck
 import com.topjohnwu.superuser.Shell
 import timber.log.Timber
 import java.io.File
@@ -42,6 +44,8 @@ internal object RootApkMetadata {
         val minSdk: Int = 0,
         val targetSdk: Int = 0,
         val certSha256: String = "",
+        /** 完整证书（sha1/md5/主体/有效期/签名方案），拿不到时回落到 [certSha256]。 */
+        val certInfo: SignatureCertInfo? = null,
         val abis: List<String> = emptyList(),
         val isAndroidAutoSupported: Boolean = false,
         val isWearOsSupported: Boolean = false,
@@ -58,9 +62,12 @@ internal object RootApkMetadata {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
+    /** 结构变了（多了 certInfo/abis）就换前缀，避免同进程内继续命中旧的空字段条目。 */
+    private fun infoKey(path: String): String = "v2:$path"
+
     fun infoFor(context: Context, path: String): Info? {
         synchronized(infoCache) {
-            val hit = infoCache.get(path)
+            val hit = infoCache.get(infoKey(path))
             // Skip stale entries that never got a cert so a fixed extractor can retry.
             if (hit != null && hit.certSha256.isNotBlank()) return hit
         }
@@ -86,7 +93,7 @@ internal object RootApkMetadata {
 
     private fun parseAndCache(context: Context, path: String): Pair<Info, Bitmap?>? {
         synchronized(infoCache) {
-            val cachedInfo = infoCache.get(path)
+            val cachedInfo = infoCache.get(infoKey(path))
             val cachedIcon = synchronized(iconCache) { iconCache.get(path) }
             if (cachedInfo != null) return cachedInfo to cachedIcon
         }
@@ -97,7 +104,7 @@ internal object RootApkMetadata {
             // 2) Root service 不可用：走 accessor（root 通道）在内存里解析 manifest + 签名，不落盘。
             ?: parseViaAccessor(context, path)
             ?: return null
-        synchronized(infoCache) { infoCache.put(path, pair.first) }
+        synchronized(infoCache) { infoCache.put(infoKey(path), pair.first) }
         pair.second?.let { bmp -> synchronized(iconCache) { iconCache.put(path, bmp) } }
         return pair
     }
@@ -118,6 +125,10 @@ internal object RootApkMetadata {
         val icon = bundle.getByteArray("iconPng")?.let { bytes ->
             runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
         }
+        // UID 0 回的原始证书 + 签名方案：一份 DER 就能算出 sha1/md5/主体/有效期，不用再读文件。
+        val schemes = bundle.getStringArray("signingSchemes")?.toList().orEmpty()
+        val certInfo = bundle.getByteArray("certRaw")
+            ?.let { runCatching { SignatureCheck.extractCertInfoFromBytes(it, schemes) }.getOrNull() }
         val info = Info(
             packageName = pkgName,
             versionCode = bundle.getLong("versionCode", 0L),
@@ -125,8 +136,9 @@ internal object RootApkMetadata {
             permissions = bundle.getStringArray("permissions")?.toList().orEmpty(),
             minSdk = bundle.getInt("minSdk", 0),
             targetSdk = bundle.getInt("targetSdk", 0),
-            certSha256 = bundle.getString("certSha256").orEmpty(),
-            abis = emptyList(),
+            certSha256 = certInfo?.sha256 ?: bundle.getString("certSha256").orEmpty(),
+            certInfo = certInfo,
+            abis = bundle.getStringArray("abis")?.toList().orEmpty(),
             isAndroidAutoSupported = false,
             isWearOsSupported = features.contains("android.hardware.type.watch"),
             sizeBytes = bundle.getLong("sizeBytes", -1L),
@@ -142,6 +154,7 @@ internal object RootApkMetadata {
     private fun parseViaAccessor(context: Context, path: String): Pair<Info, Bitmap?>? {
         val uri = Uri.fromFile(File(path))
         val meta = RestrictedApkReader.meta(context, uri) ?: return null
+        val certInfo = RestrictedApkReader.certs(context, uri).firstOrNull()
         val info = Info(
             packageName = meta.packageName,
             versionCode = meta.versionCode,
@@ -149,8 +162,9 @@ internal object RootApkMetadata {
             permissions = meta.permissions,
             minSdk = meta.minSdk,
             targetSdk = meta.targetSdk,
-            certSha256 = RestrictedApkReader.certSha256(context, uri),
-            abis = emptyList(),
+            certSha256 = certInfo?.sha256 ?: RestrictedApkReader.certSha256(context, uri),
+            certInfo = certInfo,
+            abis = RestrictedApkReader.abis(context, uri),
             isAndroidAutoSupported = false,
             isWearOsSupported = false,
             sizeBytes = runCatching { File(path).length() }.getOrDefault(-1L),

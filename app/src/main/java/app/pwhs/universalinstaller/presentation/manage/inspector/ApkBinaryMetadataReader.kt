@@ -188,6 +188,69 @@ internal object ApkBinaryMetadataReader {
         return schemes.toList()
     }
 
+    /** 同 [detectSigningSchemes]，但签名块记录已经解析好了（受限目录走内存窗口时用）。 */
+    internal fun detectSigningSchemesFromPairs(
+        pairs: List<Pair<Int, ByteArray>>,
+        hasV1JarSignature: Boolean,
+    ): List<String> {
+        val schemes = linkedSetOf<String>()
+        if (hasV1JarSignature) schemes.add("v1")
+        for ((id, _) in pairs) {
+            when (id) {
+                APK_SIG_V2_ID -> schemes.add("v2")
+                APK_SIG_V3_ID -> schemes.add("v3")
+                APK_SIG_V31_ID -> schemes.add("v3.1")
+            }
+        }
+        return schemes.toList()
+    }
+
+    /**
+     * 从"文件尾部窗口"里读出中央目录的条目名表。
+     *
+     * 只吃内存窗口，不碰磁盘：META-INF 下的 .RSA（v1 签名方案）和 `lib/<abi>/`（支持架构）都只
+     * 在条目名里，而受限目录下拿不到可读文件、只有 [app.pwhs.core.util.ApkContentAccessor] 的
+     * 尾部窗口。窗口没覆盖整个中央目录时返回 null，调用方换更大的窗口重试。
+     */
+    internal fun centralDirectoryNames(
+        window: ByteArray,
+        startOffset: Long,
+        totalSize: Long,
+    ): List<String>? {
+        if (window.size < 22 || totalSize <= 0L) return null
+        val buf = ByteBuffer.wrap(window).order(ByteOrder.LITTLE_ENDIAN)
+        var cdOffset = -1L
+        var cdSize = 0L
+        for (i in window.size - 22 downTo 0) {
+            if (buf.getInt(i) != EOCD_SIG) continue
+            val size = buf.getInt(i + 12).toLong() and 0xFFFFFFFFL
+            val offset = buf.getInt(i + 16).toLong() and 0xFFFFFFFFL
+            val commentLen = buf.getShort(i + 20).toInt() and 0xFFFF
+            if (i + 22 + commentLen > window.size) continue
+            if (offset <= 0L || size <= 0L || offset + size > totalSize) continue
+            cdOffset = offset
+            cdSize = size
+            break
+        }
+        if (cdOffset < 0L || cdOffset < startOffset) return null
+        val start = (cdOffset - startOffset).toInt()
+        if (start < 0 || start.toLong() + cdSize > window.size.toLong()) return null
+
+        val end = start + cdSize.toInt()
+        val names = ArrayList<String>()
+        var pos = start
+        while (pos + 46 <= end) {
+            if (buf.getInt(pos) != CD_HEADER_SIG) break
+            val nameLen = buf.getShort(pos + 28).toInt() and 0xFFFF
+            val extraLen = buf.getShort(pos + 30).toInt() and 0xFFFF
+            val entryCommentLen = buf.getShort(pos + 32).toInt() and 0xFFFF
+            if (pos + 46 + nameLen > end) break
+            names.add(String(window, pos + 46, nameLen, Charsets.UTF_8))
+            pos += 46 + nameLen + extraLen + entryCommentLen
+        }
+        return names.ifEmpty { null }
+    }
+
     /**
      * Extracts raw X.509 DER certificate bytes from APK Signature Scheme v3.1 / v3 / v2 blocks
      * (highest priority present) without relying on `PackageManager.getPackageArchiveInfo()`.

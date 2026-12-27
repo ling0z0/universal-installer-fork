@@ -456,7 +456,12 @@ object SignatureCheck {
  */
 internal object RestrictedApkReader {
 
-    private val TAIL_WINDOWS = intArrayOf(4 * 1024 * 1024, 16 * 1024 * 1024)
+    private val TAIL_WINDOWS = intArrayOf(
+        64 * 1024,
+        512 * 1024,
+        4 * 1024 * 1024,
+        16 * 1024 * 1024,
+    )
 
     data class Meta(
         val packageName: String = "",
@@ -550,22 +555,59 @@ internal object RestrictedApkReader {
         )
     }
 
-    /** v2/v3 签名块里的证书；v1 的 META-INF 证书需要可读文件，受限路径下拿不到。 */
+    /**
+     * v2 / v3 / v3.1 签名块里的证书；v1 的 `META-INF` 证书本身需要可读文件，但它的**存在性**可以
+     * 从中央目录的条目名看出来，所以这里连签名方案一起补全（以前写死 `listOf("v2")`，方案徽章
+     * 永远只显示 v2）。
+     */
     fun certs(context: Context, uri: Uri): List<SignatureCertInfo> {
         val accessor = contentAccessor() ?: return emptyList()
         for (windowSize in TAIL_WINDOWS) {
             val window = runCatching { accessor.readTail(context, uri, windowSize) }.getOrNull() ?: break
             val pairs = runCatching {
-                app.pwhs.universalinstaller.presentation.manage.inspector.ApkBinaryMetadataReader
-                    .signingBlockPairsFromWindow(window.bytes, window.startOffset, window.totalSize)
+                apkMetadata().signingBlockPairsFromWindow(window.bytes, window.startOffset, window.totalSize)
             }.getOrNull() ?: continue
-            val raw = app.pwhs.universalinstaller.presentation.manage.inspector.ApkBinaryMetadataReader
-                .extractSigningBlockCertsFromPairs(pairs)
-            val mapped = raw.mapNotNull { SignatureCheck.extractCertInfoFromBytes(it, listOf("v2")) }
+            if (pairs.isEmpty()) continue
+            val names = runCatching {
+                apkMetadata().centralDirectoryNames(window.bytes, window.startOffset, window.totalSize)
+            }.getOrNull().orEmpty()
+            val hasV1 = names.any { isJarSignatureEntry(it) }
+            val schemes = apkMetadata().detectSigningSchemesFromPairs(pairs, hasV1)
+            val raw = apkMetadata().extractSigningBlockCertsFromPairs(pairs)
+            val mapped = raw.mapNotNull { SignatureCheck.extractCertInfoFromBytes(it, schemes) }
             if (mapped.isNotEmpty()) return mapped
         }
         return emptyList()
     }
+
+    /** 支持架构：只看中央目录里的 `lib/<abi>/` 条目名，不需要可读文件。 */
+    fun abis(context: Context, uri: Uri): List<String> {
+        val accessor = contentAccessor() ?: return emptyList()
+        for (windowSize in TAIL_WINDOWS) {
+            val window = runCatching { accessor.readTail(context, uri, windowSize) }.getOrNull() ?: break
+            val names = runCatching {
+                apkMetadata().centralDirectoryNames(window.bytes, window.startOffset, window.totalSize)
+            }.getOrNull() ?: continue
+            val found = names.asSequence()
+                .filter { it.startsWith("lib/") }
+                .map { it.removePrefix("lib/").substringBefore('/') }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .sorted()
+                .toList()
+            if (found.isNotEmpty()) return found
+        }
+        return emptyList()
+    }
+
+    private fun isJarSignatureEntry(name: String): Boolean {
+        val upper = name.uppercase()
+        if (!upper.startsWith("META-INF/")) return false
+        return upper.endsWith(".RSA") || upper.endsWith(".DSA") || upper.endsWith(".EC")
+    }
+
+    private fun apkMetadata(): app.pwhs.universalinstaller.presentation.manage.inspector.ApkBinaryMetadataReader =
+        app.pwhs.universalinstaller.presentation.manage.inspector.ApkBinaryMetadataReader
 
     fun certSha256(context: Context, uri: Uri): String =
         certs(context, uri).firstOrNull { it.sha256.isNotBlank() }?.sha256.orEmpty()

@@ -84,7 +84,7 @@ internal fun FoundRow(
                             .data(ApkFileIconData(file.path))
                             .build(),
                         contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp)),
                         error = {
                             Icon(
                                 imageVector = Icons.Rounded.Android,
@@ -109,7 +109,7 @@ internal fun FoundRow(
                         Image(
                             bitmap = rootIcon!!.asImageBitmap(),
                             contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp)),
                         )
                     } else {
                         Icon(

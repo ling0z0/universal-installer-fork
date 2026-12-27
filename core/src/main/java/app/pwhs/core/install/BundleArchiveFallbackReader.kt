@@ -56,15 +56,22 @@ object BundleArchiveFallbackReader {
         "nodpi" to 2,
     )
 
-    /** 名字里带这些的明显不是桌面图标，给负分（仍然可选中，只是排在后面）。 */
-    private val ICON_NAME_BLOCK = listOf(
-        "notification", "ic_stat", "small_icon", "splash", "banner", "background",
-        "monochrome", "shadow", "_round", "round_", "circle", "adaptive", "foreground",
-        "screenshot", "splashscreen",
+    /**
+     * 这些名字的东西从来不是桌面图标：自适应图标的前景/背景层、单色层、通知小图标、启动图、
+     * 横幅、引导页、阴影层。它们直接**不参与**候选比较（以前只扣 120 分，挡不住密度权重）。
+     */
+    private val ICON_NAME_EXCLUDE = listOf(
+        "notification", "ic_stat", "small_icon", "splash", "splashscreen", "banner",
+        "background", "monochrome", "foreground", "shadow", "circle", "adaptive",
+        "screenshot",
     )
 
-    /** xxxhdpi + launcher 名的得分，够好就不再往下扫。 */
-    private const val BEST_ICON_SCORE = 6100
+    /** 名字层级，权重远高于密度：0 = 桌面图标名，1 = 圆版，2 = 其它 `ic_*`。 */
+    private const val TIER_STEP = 10_000
+    private const val DENSITY_STEP = 200
+
+    /** tier0 + xxxhdpi 的得分，够好就不再往下扫。 */
+    private const val BEST_ICON_SCORE = 3 * TIER_STEP + 6 * DENSITY_STEP
 
     private val ICON_FILE_NAMES = setOf("icon.png", "icon.webp", "icon.jpg", "icon.jpeg")
 
@@ -145,10 +152,24 @@ object BundleArchiveFallbackReader {
                 val names = zip.entries().asSequence()
                     .filterNot { it.isDirectory }
                     .map { it.name }
+                    .filter { it.lowercase(Locale.US).endsWith(".apk") }
                     .toList()
-                val baseName = pickBaseEntry(names) ?: return@use null
+                // 识别侧（`ZipPackageInspector.inspect`）认得 XAPK `manifest.json` 里 id=base 的
+                // 权威映射，本地兜底才按文件名挑；两条都排除 config split。
+                val baseName = runCatching { ZipPackageInspector.inspect(file).baseApkEntry() }
+                    .getOrNull() ?: pickBaseEntry(names) ?: return@use null
                 val baseEntry = zip.getEntry(baseName) ?: return@use null
-                zip.getInputStream(baseEntry).use { scanIconFromApkStream(it, maxSizePx) }
+                val bitmap = zip.getInputStream(baseEntry).use { scanIconFromApkStream(it, maxSizePx) }
+                if (bitmap != null) {
+                    Timber.d(
+                        "Bundle icon: entry=%s %dx%d source=%s",
+                        baseName,
+                        bitmap.width,
+                        bitmap.height,
+                        file.name,
+                    )
+                }
+                bitmap
             }
         }.onFailure {
             Timber.d(it, "Failed to read base.apk icon from %s", file.name)
@@ -168,7 +189,14 @@ object BundleArchiveFallbackReader {
                 val preferred = entries.firstOrNull {
                     !it.name.contains('/') && it.name.lowercase(Locale.US) in ICON_FILE_NAMES
                 } ?: entries.firstOrNull {
-                    it.name.substringAfterLast('/').lowercase(Locale.US) in ICON_FILE_NAMES
+                    // 只认浅路径：深层的 `assets/icon.png`、`res/drawable/icon.png` 往往是 SDK
+                    // 自带的占位图，选进来就是"图标读错"。
+                    val lower = it.name.lowercase(Locale.US)
+                    it.name.count { c -> c == '/' } <= 1 &&
+                        !lower.startsWith("res/") &&
+                        !lower.startsWith("assets/") &&
+                        !lower.startsWith("lib/") &&
+                        lower.substringAfterLast('/') in ICON_FILE_NAMES
                 } ?: return@use null
                 val bytes = zip.getInputStream(preferred).use { it.readBytes() }
                 decodeSampledBitmap(bytes, maxSizePx)
@@ -270,10 +298,17 @@ object BundleArchiveFallbackReader {
             cd.cdOffset,
             cd.cdSize.toInt(),
         ) ?: return@runCatching null
-        val candidates = parseNestedCentralDirectory(cdBytes, cd.entryCount)
+        val allEntries = parseNestedCentralDirectory(cdBytes, cd.entryCount)
+        val sawAdaptive = allEntries.any { isAdaptiveXmlEntry(it.name) }
+        val candidates = allEntries
             .mapNotNull { entry -> scoreIconEntry(entry.name)?.let { score -> entry to score } }
             .sortedByDescending { it.second }
             .take(MAX_ICON_CANDIDATES)
+        // 与流式扫描同一条规矩：包里有自适应图标 XML 时，只有 tier0 的桌面图标名才能代表它。
+        if (sawAdaptive && candidates.isNotEmpty() && 3 - candidates.first().second / TIER_STEP >= 1) {
+            Timber.d("Offset icon read skipped: adaptive xml present in %s", baseName)
+            return@runCatching null
+        }
         for ((entry, _) in candidates) {
             val bytes = readNestedEntry(accessor, context, container, baseName, entry) ?: continue
             if (!looksLikeImage(bytes)) continue
@@ -318,17 +353,21 @@ object BundleArchiveFallbackReader {
     private fun scanIconFromApkStream(stream: InputStream, maxSizePx: Int): Bitmap? {
         val zip = ZipInputStream(stream.buffered())
         var bestScore = Int.MIN_VALUE
+        var bestTier = Int.MAX_VALUE
         var bestBytes: ByteArray? = null
+        var sawAdaptiveXml = false
         var count = 0
         var entry = zip.nextEntry
         while (entry != null && count < MAX_ICON_SCAN_ENTRIES) {
             count++
             if (!entry.isDirectory) {
+                if (isAdaptiveXmlEntry(entry.name)) sawAdaptiveXml = true
                 val score = scoreIconEntry(entry.name)
                 if (score != null && score > bestScore) {
                     val bytes = runCatching { zip.readBytes() }.getOrNull()
                     if (bytes != null && looksLikeImage(bytes)) {
                         bestScore = score
+                        bestTier = 3 - score / TIER_STEP
                         bestBytes = bytes
                     }
                 }
@@ -338,41 +377,60 @@ object BundleArchiveFallbackReader {
             zip.closeEntry()
             entry = zip.nextEntry
         }
-        return bestBytes?.let { decodeSampledBitmap(it, maxSizePx) }
+        val bytes = bestBytes ?: return null
+        // 自适应图标的桌面样子由 Resources 合成（XML 引用的前景/背景层），单张栅格不是它。
+        // 只要拿到的是圆版或其它 `ic_*`（tier ≥ 1）就别冒充，交给 loadIcon 去合成。
+        if (sawAdaptiveXml && bestTier >= 1) {
+            Timber.d("Icon scan skipped: adaptive xml present, best tier=%d", bestTier)
+            return null
+        }
+        return decodeSampledBitmap(bytes, maxSizePx)
     }
 
     /**
-     * 候选打分：密度权重最高，其次看文件名像不像 launcher，最后对明显不是应用图标的
-     * 名字（通知、圆形、启动图、adaptive 的前景/背景层等）扣分。
+     * 候选打分：**名字层级**决定量级，密度只在同一层内排序。
+     *
+     * 以前是 `density * 1000 + 名字权重(≤100)`，密度权重是名字的 60 倍 —— 包内任何一张
+     * `res/drawable-xxxhdpi` 下的普通 PNG（背景图、引导页、水印）都能压过 mdpi 的真图标，这就是
+     * "图标读到了但读错"的直接原因。现在 `res/` 下不认识的名字、层图、`assets/` 图一律返回
+     * null，不再参与比较。
+     *
      * 返回 null 表示这个条目压根不参与比较。
      */
     private fun scoreIconEntry(name: String): Int? {
+        val tier = iconTierOf(name) ?: return null
         val lower = name.lowercase(Locale.US)
-        if (!lower.startsWith("res/") && !lower.startsWith("assets/")) return null
+        val density = DENSITY_WEIGHT.firstOrNull { lower.contains("-" + it.first) }?.second ?: 0
+        return (3 - tier) * TIER_STEP + density * DENSITY_STEP
+    }
+
+    /** 自适应图标的声明文件：`res/` 下 `mipmap-anydpi` 系列目录里、名字以 `ic_launcher` 开头的 xml。 */
+    private fun isAdaptiveXmlEntry(name: String): Boolean {
+        val lower = name.lowercase(Locale.US)
+        return lower.contains("mipmap-anydpi") &&
+            lower.endsWith(".xml") &&
+            lower.substringAfterLast('/').startsWith("ic_launcher")
+    }
+
+    /** 0 = `ic_launcher` / `app_icon` / `icon`；1 = 圆版；2 = 其它 `ic_*`；null = 不是图标。 */
+    private fun iconTierOf(name: String): Int? {
+        val lower = name.lowercase(Locale.US)
+        if (!lower.startsWith("res/")) return null
         if (lower.endsWith(".9.png") || lower.endsWith(".xml")) return null
         val isImage = lower.endsWith(".png") || lower.endsWith(".webp") ||
             lower.endsWith(".jpg") || lower.endsWith(".jpeg")
         if (!isImage) return null
-
-        val leaf = lower.substringAfterLast('/')
-        val density = DENSITY_WEIGHT.firstOrNull { lower.contains("-" + it.first) }?.second ?: 0
-        val base = when {
-            leaf.contains("ic_launcher") || leaf.contains("app_icon") || leaf.contains("appicon") -> 100
-            leaf.startsWith("ic_") || leaf.startsWith("icon") -> 60
-            lower.startsWith("assets/") -> 40
-            else -> 20
+        if (ICON_NAME_EXCLUDE.any { lower.contains(it) }) return null
+        val stem = lower.substringAfterLast('/').substringBeforeLast('.')
+        return when {
+            stem == "ic_launcher" || stem == "app_icon" || stem == "icon" -> 0
+            stem == "ic_launcher_round" || stem == "ic_launcher-round" -> 1
+            stem.startsWith("ic_") || stem.startsWith("icon") || stem.startsWith("appicon") -> 2
+            else -> null
         }
-        val penalty = if (ICON_NAME_BLOCK.any { lower.contains(it) }) -120 else 0
-        return density * 1000 + base + penalty
     }
 
-    private fun pickBaseEntry(names: List<String>): String? {
-        if (names.isEmpty()) return null
-        names.firstOrNull { it.substringAfterLast('/').equals("base.apk", ignoreCase = true) }
-            ?.let { return it }
-        names.firstOrNull { it.contains("base", ignoreCase = true) }?.let { return it }
-        return names.firstOrNull()
-    }
+    private fun pickBaseEntry(names: List<String>): String? = BaseEntryPicker.pick(names)
 
     private fun openContainerStream(
         context: Context,

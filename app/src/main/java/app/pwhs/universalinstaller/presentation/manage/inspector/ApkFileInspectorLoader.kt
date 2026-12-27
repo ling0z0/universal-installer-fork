@@ -348,6 +348,7 @@ internal object ApkFileInspectorLoader {
         val icon = bundle.getByteArray("iconPng")?.let { bytes ->
             runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
         }
+        val restrictedAbis = RestrictedApkReader.abis(context, uri)
         val certificates = certificatesFromAccessor(context, uri).ifEmpty {
             val sha256 = bundle.getString("certSha256").orEmpty()
             if (sha256.isBlank()) {
@@ -389,8 +390,10 @@ internal object ApkFileInspectorLoader {
                 isSystemApp = false,
                 isDebuggable = bundle.getBoolean("isDebuggable", false),
                 enabled = true,
-                abis = emptyList(),
-                is32BitOnly = false,
+                abis = restrictedAbis,
+                is32BitOnly = restrictedAbis.isNotEmpty() &&
+                    restrictedAbis.none { it in BIT_64_ABIS } &&
+                    restrictedAbis.any { it in BIT_32_ABIS },
                 sourceDir = path,
                 dataDir = "",
                 totalApkBytes = bundle.getLong("sizeBytes", -1L),
@@ -438,6 +441,7 @@ internal object ApkFileInspectorLoader {
             )
         }.getOrDefault(emptyList())
         val sizeBytes = runCatching { File(path).length() }.getOrDefault(0L)
+        val restrictedAbis = RestrictedApkReader.abis(context, uri)
         return AppInspectorUiState(
             isLoading = false,
             loadProgress = 1f,
@@ -454,8 +458,10 @@ internal object ApkFileInspectorLoader {
                 isSystemApp = false,
                 isDebuggable = meta.isDebuggable,
                 enabled = true,
-                abis = emptyList(),
-                is32BitOnly = false,
+                abis = restrictedAbis,
+                is32BitOnly = restrictedAbis.isNotEmpty() &&
+                    restrictedAbis.none { it in BIT_64_ABIS } &&
+                    restrictedAbis.any { it in BIT_32_ABIS },
                 sourceDir = path,
                 dataDir = "",
                 totalApkBytes = sizeBytes,

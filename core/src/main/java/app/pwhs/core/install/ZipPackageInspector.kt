@@ -58,12 +58,9 @@ data class ZipInspectionResult(
     fun baseApkEntry(): String? {
         if (apkEntries.isEmpty()) return null
         splitApkIds.entries.firstOrNull { it.value.equals("base", ignoreCase = true) }?.let { return it.key }
-        apkEntries.firstOrNull { it.substringAfterLast('/').equals("base.apk", ignoreCase = true) }
-            ?.let { return it }
-        apkEntries.firstOrNull { it.contains("base", ignoreCase = true) }?.let { return it }
-        // A single nested APK is the package itself; with several unnamed entries the caller falls
-        // back to size comparison, so just take the first here.
-        return apkEntries.firstOrNull()
+        // Delegated so that `config.*` splits (dpi / abi / language) never masquerade as the base —
+        // on `.apks` the old "name contains base" rule picked `splits/base-af.apk`.
+        return BaseEntryPicker.pick(apkEntries)
     }
 }
 
@@ -158,7 +155,7 @@ object ZipPackageInspector {
         private var hasTocPb = false
         private var manifest: ParsedManifest? = null
 
-        /** [readBytes] is only invoked for `manifest.json`, never for payload entries. */
+        /** [readBytes] is only invoked for the bundle metadata files, never for payload entries. */
         fun onEntry(name: String, isDirectory: Boolean, readBytes: () -> ByteArray) {
             if (name.equals("AndroidManifest.xml", ignoreCase = true)) hasRootManifest = true
             if (!isDirectory && name.endsWith(".apk", ignoreCase = true)) apkEntries.add(name)
@@ -167,6 +164,13 @@ object ZipPackageInspector {
                 runCatching {
                     manifest = parseXapkManifest(String(readBytes(), Charsets.UTF_8))
                 }.onFailure { Timber.w(it, "Failed to read manifest.json in bundle") }
+            }
+            // `.apkm` ships APKMirror's `info.json` instead of the XAPK `manifest.json`, so without
+            // this its package name and version only become known after parsing the base APK.
+            if (name.equals("info.json", ignoreCase = true) && manifest == null) {
+                runCatching {
+                    manifest = parseApkmInfoJson(String(readBytes(), Charsets.UTF_8))
+                }.onFailure { Timber.w(it, "Failed to read info.json in bundle") }
             }
             if (name.equals("toc.pb", ignoreCase = true)) hasTocPb = true
         }
@@ -260,6 +264,34 @@ private fun parseXapkManifest(json: String): ParsedManifest? {
             permissions = permissions,
             minSdk = obj.optString("min_sdk_version").toIntOrNull(),
             targetSdk = obj.optString("target_sdk_version").toIntOrNull(),
+        )
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/**
+ * `.apkm` metadata: APKMirror's `info.json` uses its own field names (`pname`, `versioncode`,
+ * `min_api`, …) and carries no split table, so only the package-level fields are read here.
+ */
+private fun parseApkmInfoJson(json: String): ParsedManifest? {
+    return try {
+        val obj = JSONObject(json)
+        val pkg = obj.optString("pname").takeIf { it.isNotBlank() }
+            ?: obj.optString("package_name").takeIf { it.isNotBlank() }
+            ?: return null
+        ParsedManifest(
+            packageName = pkg,
+            versionName = obj.optString("release_version").takeIf { it.isNotBlank() }
+                ?: obj.optString("version_name").takeIf { it.isNotBlank() },
+            versionCode = obj.optString("versioncode").toLongOrNull()
+                ?: obj.optString("version_code").toLongOrNull(),
+            splitApkIds = emptyMap(),
+            permissions = emptyList(),
+            minSdk = obj.optString("min_api").toIntOrNull()
+                ?: obj.optString("min_sdk_version").toIntOrNull(),
+            targetSdk = obj.optString("target_api").toIntOrNull()
+                ?: obj.optString("target_sdk_version").toIntOrNull(),
         )
     } catch (_: Exception) {
         null

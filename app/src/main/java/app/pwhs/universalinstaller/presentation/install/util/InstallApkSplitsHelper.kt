@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import androidx.core.graphics.drawable.toBitmap
 import app.pwhs.core.install.ApkManifestFallbackParser
 import app.pwhs.core.install.FallbackManifestInfo
 import app.pwhs.core.install.ZipInspectionResult
@@ -25,9 +26,11 @@ import app.pwhs.universalinstaller.util.SplitEntryUris
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ru.solrudev.ackpine.splits.Apk
+import ru.solrudev.ackpine.splits.ApkSplits.validate
 import ru.solrudev.ackpine.splits.CloseableSequence
 import ru.solrudev.ackpine.splits.SplitPackage
 import ru.solrudev.ackpine.splits.SplitPackage.Companion.toSplitPackage
+import ru.solrudev.ackpine.splits.ZippedApkSplits
 import ru.solrudev.ackpine.splits.get
 import timber.log.Timber
 import java.io.File
@@ -38,8 +41,16 @@ import java.util.zip.ZipInputStream
 
 object InstallApkSplitsHelper {
 
-    /** 尾部窗口候选：签名块 + 中央目录通常几 MB 以内，先小后大，避免一次吃满内存。 */
-    private val CERT_TAIL_WINDOWS = intArrayOf(4 * 1024 * 1024, 16 * 1024 * 1024)
+    /**
+     * 尾部窗口候选：`APK Signing Block` 通常只有几 KB（Dhizuku 的 base 是 4088 B），
+     * 所以从小到大试，命中即停，避免每条 split 白读 4 MB。
+     */
+    private val CERT_TAIL_WINDOWS = intArrayOf(
+        64 * 1024,
+        512 * 1024,
+        4 * 1024 * 1024,
+        16 * 1024 * 1024,
+    )
 
     /**
      * 零拷贝读字节统一走 [ApkContentAccessor]（DI 单例；拿不到时退回默认构造，只影响 root 通路）。
@@ -119,6 +130,24 @@ object InstallApkSplitsHelper {
         }
     }
 
+    /**
+     * 受限目录的签名比对：拿不到归档 `PackageInfo`，就用证书 sha256 直接和本机已装版本比。
+     * 未安装、或任一侧取不到时返回 `null`（视作"未发现问题"，绝不误报不一致）。
+     */
+    private fun restrictedSignatureComparison(
+        context: Context,
+        packageName: String,
+        incoming: app.pwhs.universalinstaller.util.SignatureCertInfo?,
+    ): Pair<Boolean?, app.pwhs.universalinstaller.util.SignatureCertInfo?> {
+        if (packageName.isBlank() || incoming == null || incoming.sha256.isBlank()) return null to null
+        val installed = runCatching {
+            SignatureCheck.extractInstalledCertInfo(context, packageName)
+        }.getOrNull() ?: return null to null
+        if (installed.sha256.isBlank()) return null to installed
+        val mismatch = !incoming.sha256.equals(installed.sha256, ignoreCase = true)
+        return mismatch to installed
+    }
+
     suspend fun extractApkInfoAndCacheUris(
         context: Context,
         originalUri: Uri,
@@ -191,6 +220,11 @@ object InstallApkSplitsHelper {
         var baseApkUri: Uri? = null
         val supportedAbis = mutableListOf<String>()
         val splitEntries = mutableListOf<SplitEntry>()
+        // 受限目录兜底（流式分支之外）也要带证书字段，所以声明在函数级；流式分支解析完再赋值。
+        var bundleCertSha256 = ""
+        var bundleCertInfo: app.pwhs.universalinstaller.util.SignatureCertInfo? = null
+        var bundleMismatch: Boolean? = null
+        var bundleInstalledCertInfo: app.pwhs.universalinstaller.util.SignatureCertInfo? = null
 
         // .xapk / .apkm / zip-of-APKs with a readable container: name the entries instead of
         // extracting them. Every consumer (ackpine, `pm install-write` stdin, Shizuku) opens the
@@ -210,6 +244,19 @@ object InstallApkSplitsHelper {
             }
             applySmartPick(splitEntries, context)
             onPendingUrisResolved(splitEntries.filter { it.selected }.map { it.uri })
+            // 一次抽取，三处共用：图标第三层、签名 v1 兜底、缺失的元数据。只有真的需要
+            // PackageManager 时才会落这一份临时 base，用完（在 return 之前）就删。
+            var parsedBase: ParsedBundleBase? = null
+            var parsedBaseTried = false
+            suspend fun parsedBundleBase(): ParsedBundleBase? {
+                if (parsedBaseTried) return parsedBase
+                parsedBaseTried = true
+                val baseEntry = streamedSplits.firstOrNull { it.type == SplitType.Base }
+                    ?.let { SplitEntryUris.entryNameOf(it.uri) } ?: return null
+                return withContext(Dispatchers.IO) {
+                    parseBundleBase(context, originalUri, baseEntry)
+                }.also { parsedBase = it }
+            }
             val manifestPkg = zipInspection?.manifestPackageName.orEmpty()
             if (ackpinePackageName.isEmpty()) ackpinePackageName = manifestPkg
             if (ackpineVersionName.isEmpty()) ackpineVersionName = zipInspection?.manifestVersionName.orEmpty()
@@ -221,7 +268,12 @@ object InstallApkSplitsHelper {
             // package name or version and the confirmation row looks empty. Read the base entry's
             // own AndroidManifest once — a few KB, straight out of the ZIP, nothing unpacked.
             if (ackpinePackageName.isBlank() || ackpineVersionCode == 0L || bundleMinSdk == 0) {
-                val baseEntry = zipInspection?.let { baseEntryName(context, originalUri, it) }
+                // The base the strategy above actually picked: it is the only entry whose manifest
+                // describes the variant this device will install (`splits/base-master_3.apk` for a
+                // multi-variant `.apks`, not the oldest `base-master.apk`).
+                val baseEntry = streamedSplits.firstOrNull { it.type == SplitType.Base }
+                    ?.let { SplitEntryUris.entryNameOf(it.uri) }
+                    ?: zipInspection?.let { baseEntryName(context, originalUri, it) }
                 val baseMeta = baseEntry?.let { entry ->
                     withContext(Dispatchers.IO) { readBaseEntryManifest(context, originalUri, entry) }
                 }
@@ -236,44 +288,76 @@ object InstallApkSplitsHelper {
                     if (bundlePermissions.isEmpty()) bundlePermissions = baseMeta.permissions
                 }
             }
+            // 自带的 AXML 解析器都读不出包名（高 targetSdk 的包在旧 ROM 上常见）时，才让
+            // PackageManager 说一次 —— 复用同一份抽取，不多拷一次。
+            if (ackpinePackageName.isBlank()) {
+                parsedBundleBase()?.packageInfo?.let { info ->
+                    ackpinePackageName = info.packageName.orEmpty()
+                    if (ackpineVersionName.isBlank()) ackpineVersionName = info.versionName.orEmpty()
+                    if (ackpineVersionCode == 0L) {
+                        ackpineVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            info.longVersionCode
+                        } else {
+                            @Suppress("DEPRECATION")
+                            info.versionCode.toLong()
+                        }
+                    }
+                    if (bundleMinSdk == 0) bundleMinSdk = info.applicationInfo?.minSdkVersion ?: 0
+                    if (bundleTargetSdk == 0) bundleTargetSdk = info.applicationInfo?.targetSdkVersion ?: 0
+                    if (bundlePermissions.isEmpty()) {
+                        bundlePermissions = info.requestedPermissions?.toList().orEmpty()
+                    }
+                }
+            }
             val bundleIcon = runCatching {
                 InstallApkFallbackHelper.loadBundleIconDrawable(context, originalUri)
-            }.getOrNull()
+            }.getOrNull() ?: parsedBundleBase()?.iconDrawable(context).also { icon ->
+                // 第三级：容器里只有 adaptive / vector 图标时，扫 `res/mipmap-*` 永远扫不到位图，
+                // 只能让 PackageManager 渲染 —— 上游 2.3.3 走的正是这一层。
+                if (icon != null) Timber.d("Bundle icon from extracted base: %s", fileName)
+            }
             Timber.d(
                 "Streamed split bundle %s: %d entries, no unpack",
                 fileName,
                 streamedSplits.size,
             )
-            // 签名证书：从 base 条目的尾部窗口里解析 APK Signing Block，随机读，解包与缓存都不需要。
-            // 只有"本机已装同包名"时才比，因为那是唯一用到证书的地方。
-            var bundleCertSha256 = ""
-            var bundleCertInfo: app.pwhs.universalinstaller.util.SignatureCertInfo? = null
-            var bundleMismatch: Boolean? = null
-            var bundleInstalledCertInfo: app.pwhs.universalinstaller.util.SignatureCertInfo? = null
-            val certPackageName = zipInspection?.manifestPackageName.orEmpty()
+            // 签名证书：一律从 base 条目读，不再要求"本机已安装"。之前那道门让 `.apks` / `.apkm`
+            // 永远显示空 —— 它们的包名只存在于 base 里，`manifestPackageName` 恒为空白。
             val baseSplitEntry = streamedSplits.firstOrNull { it.type == SplitType.Base }
-            if (baseSplitEntry != null && certPackageName.isNotBlank() &&
-                SignatureCheck.isInstalled(context, certPackageName)
-            ) {
-                try {
-                    val (sha256, info) = withContext(Dispatchers.IO) {
-                        readBundledBaseSignature(context, originalUri, baseSplitEntry)
+            if (baseSplitEntry != null) {
+                // ① APK Signing Block（v2 / v3 / v3.1）：读 base 条目的尾部窗口，零落盘。
+                val fromBlock = withContext(Dispatchers.IO) {
+                    runCatching { readBundledBaseSignature(context, originalUri, baseSplitEntry) }
+                        .onFailure { Timber.w(it, "Signing block read failed for %s", fileName) }
+                        .getOrNull()
+                }
+                if (fromBlock != null && fromBlock.first.isNotBlank()) {
+                    bundleCertSha256 = fromBlock.first
+                    bundleCertInfo = fromBlock.second
+                } else {
+                    // ② v1（JAR）签名只藏在 `META-INF` 里的 `*.RSA` 中，没有 Signing Block 可扫，
+                    // 只能让 PackageManager 验 —— 复用同一份抽取，不再多拷一次。
+                    parsedBundleBase()?.packageInfo?.let { info ->
+                        bundleCertSha256 = SignatureCheck.extractCertSha256(info)
+                        bundleCertInfo = SignatureCheck.extractCertInfo(info)
                     }
-                    if (sha256.isNotBlank()) {
-                        bundleCertSha256 = sha256
-                        bundleCertInfo = info
-                        val installed = SignatureCheck.extractInstalledCertInfo(context, certPackageName)
-                        bundleInstalledCertInfo = installed
-                        bundleMismatch = installed?.sha256?.takeIf { it.isNotBlank() }
-                            ?.let { !it.equals(sha256, ignoreCase = true) }
+                    if (bundleCertSha256.isNotBlank()) {
+                        Timber.d("Bundle signature from the extracted base (v1): %s", fileName)
                     }
-                } catch (ce: kotlinx.coroutines.CancellationException) {
-                    throw ce
-                } catch (t: Throwable) {
-                    Timber.w(t, "Signing block read failed for %s", fileName)
+                }
+                val certPackageName = ackpinePackageName.ifBlank {
+                    parsedBundleBase()?.packageInfo?.packageName.orEmpty()
+                }
+                if (bundleCertSha256.isNotBlank() && certPackageName.isNotBlank() &&
+                    SignatureCheck.isInstalled(context, certPackageName)
+                ) {
+                    val installed = SignatureCheck.extractInstalledCertInfo(context, certPackageName)
+                    bundleInstalledCertInfo = installed
+                    bundleMismatch = installed?.sha256?.takeIf { it.isNotBlank() }
+                        ?.let { !it.equals(bundleCertSha256, ignoreCase = true) }
                 }
             }
-            return ApkInfo(
+            val result = ApkInfo(
                 appName = fileName.substringBeforeLast('.'),
                 packageName = ackpinePackageName,
                 versionName = ackpineVersionName,
@@ -296,6 +380,8 @@ object InstallApkSplitsHelper {
                 isWearOsSupported = false,
                 trackers = emptyList(),
             )
+            parsedBase?.release()
+            return result
         }
 
         // Unreadable container (another app's Android/data): the only case that still stages a
@@ -513,6 +599,13 @@ object InstallApkSplitsHelper {
             }
             val (info, icon) = meta
             if (info != null) {
+                // 归档的 PackageInfo 拿不到（文件本 uid 不可读），签名比对直接拿证书 sha256 和
+                // 本机已装版本比 —— 已装包的信息与目录权限无关。
+                val (mismatch, installedCert) = restrictedSignatureComparison(
+                    context = context,
+                    packageName = info.packageName,
+                    incoming = info.certInfo,
+                )
                 return ApkInfo(
                     appName = fileName.substringBeforeLast('.'),
                     packageName = info.packageName,
@@ -526,9 +619,11 @@ object InstallApkSplitsHelper {
                     splitCount = splitEntries.size.coerceAtLeast(1),
                     fileFormat = fileFormat,
                     supportedAbis = info.abis.ifEmpty { supportedAbis.distinct() },
-                    certSha256 = info.certSha256,
+                    certSha256 = info.certInfo?.sha256 ?: info.certSha256,
                     splitEntries = splitEntries,
-                    signatureMismatch = null,
+                    signatureMismatch = mismatch,
+                    apkSignatureInfo = info.certInfo,
+                    installedSignatureInfo = installedCert,
                     isBlocked = isBlocked,
                     isAndroidAutoSupported = info.isAndroidAutoSupported,
                     isWearOsSupported = info.isWearOsSupported,
@@ -933,23 +1028,139 @@ object InstallApkSplitsHelper {
         return (info?.sha256 ?: "") to info
     }
 
+    /**
+     * The bundle's base APK as a real file, plus one `getPackageArchiveInfo` result.
+     *
+     * Extracting it is the expensive step (megabytes written into `cacheDir`), so the caller shares
+     * a single instance between the icon fallback, the v1 signature fallback and missing metadata,
+     * and [release] deletes it as soon as it is done with it.
+     */
+    private class ParsedBundleBase(
+        val file: File,
+        val packageInfo: android.content.pm.PackageInfo?,
+    ) {
+        fun release() {
+            runCatching { file.delete() }
+        }
+
+        /**
+         * `loadIcon` renders adaptive icons, which scanning `res/mipmap-*` can never produce.
+         * The APK behind it is deleted right after this call, so the icon is baked into a bitmap:
+         * an [android.graphics.drawable.AdaptiveIconDrawable] would try to re-open the vanished file
+         * on every draw.
+         */
+        fun iconDrawable(context: Context): android.graphics.drawable.Drawable? {
+            val appInfo = packageInfo?.applicationInfo ?: return null
+            val drawable = runCatching { appInfo.loadIcon(context.packageManager) }.getOrNull() ?: return null
+            return runCatching {
+                android.graphics.drawable.BitmapDrawable(
+                    context.resources,
+                    drawable.toBitmap(192, 192),
+                )
+            }.getOrDefault(drawable)
+        }
+    }
+
+    /**
+     * Extracts [entryName] out of the container into `cacheDir` and parses that copy with
+     * PackageManager. `sourceDir` / `publicSourceDir` must point at the copy, otherwise `loadIcon`
+     * finds no resources and the call silently returns the default icon.
+     */
+    private fun parseBundleBase(context: Context, container: Uri, entryName: String): ParsedBundleBase? {
+        val source = stageBundleSource(context, container) ?: return null
+        try {
+            val temp = File(context.cacheDir, "temp_base_${System.currentTimeMillis()}.apk")
+            val copied = runCatching {
+                ZipFile(source.file).use { zip ->
+                    val entry = zip.getEntry(entryName)
+                        ?: zip.entries().asSequence()
+                            .firstOrNull { it.name.equals(entryName, ignoreCase = true) }
+                        ?: return@use false
+                    zip.getInputStream(entry).use { input ->
+                        temp.outputStream().use { output -> input.copyTo(output, bufferSize = 64 * 1024) }
+                    }
+                    true
+                }
+            }.getOrDefault(false)
+            if (!copied) {
+                runCatching { temp.delete() }
+                Timber.w("Cannot extract base entry %s from %s", entryName, container)
+                return null
+            }
+            val pm = context.packageManager
+            val flags = (PackageManager.GET_PERMISSIONS or
+                PackageManager.GET_SERVICES or
+                PackageManager.GET_META_DATA or
+                PackageManager.GET_CONFIGURATIONS or
+                SignatureCheck.archiveFlag).toLong()
+            val info = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageArchiveInfo(temp.absolutePath, PackageManager.PackageInfoFlags.of(flags))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageArchiveInfo(temp.absolutePath, flags.toInt())
+                }
+            }.onFailure { Timber.w(it, "PackageManager cannot parse the extracted base of %s", container) }
+                .getOrNull()
+            val appInfo = info?.applicationInfo
+            if (info == null || appInfo == null) {
+                runCatching { temp.delete() }
+                return null
+            }
+            appInfo.sourceDir = temp.absolutePath
+            appInfo.publicSourceDir = temp.absolutePath
+            return ParsedBundleBase(temp, info)
+        } finally {
+            // A container staged out of a restricted directory is ours to remove right away.
+            if (source.staged) AppCacheManager.cleanupTempFile(source.file)
+        }
+    }
+
+    /**
+     * Splits of a readable container, four tiers, each one only reached when the previous one
+     * cannot answer at all:
+     *
+     * ① `toc.pb` — only for the multi-variant case (bundletool ships one copy of every split per
+     * `minSdkVersion` variant: `base-af.apk` / `base-af_2.apk` / `base-af_3.apk`), where ackpine's
+     * `validate()` must throw `ConflictingSplitNameException` and the variant has to be picked.
+     * ② ackpine — the original strategy: it parses each entry's manifest itself, so its split type,
+     * name and abi (`Base` / `Libs` / `Localization` / `ScreenDensity` / `Feature`) are authoritative.
+     * ③ `toc.pb` again, for an `.apks` ackpine cannot open.
+     * ④ entry file names, last resort.
+     *
+     * Either way the returned entries carry [SplitEntryUris] — the payloads stay inside the ZIP and
+     * the installer streams them out, so what ackpine produces here is only used for *recognition*.
+     */
     private fun bundleSplitEntries(
         context: Context,
         container: Uri,
         inspection: ZipInspectionResult,
     ): List<SplitEntry> {
         if (inspection.apkEntries.isEmpty()) return emptyList()
-        val sizes = zipEntrySizes(context, container)
-        // `.apks`: `toc.pb` is authoritative — it lists which variant this device needs and which
-        // entry is the base, so every split name appears exactly once.
+        if (inspection.hasTocPb && hasRepeatedSplitNames(inspection.apkEntries)) {
+            tocSplitEntries(context, container)?.takeIf { it.isNotEmpty() }?.let {
+                Timber.d("Bundle %s: strategy=toc (multi-variant), entries=%d", container, it.size)
+                return it
+            }
+        }
+        ackpineSplitEntries(context, container, inspection)?.let {
+            Timber.d("Bundle %s: strategy=ackpine, entries=%d", container, it.size)
+            return it
+        }
         if (inspection.hasTocPb) {
-            val fromToc = tocSplitEntries(context, container)
-            if (fromToc != null && fromToc.isNotEmpty()) return fromToc
+            tocSplitEntries(context, container)?.takeIf { it.isNotEmpty() }?.let {
+                Timber.d("Bundle %s: strategy=toc (ackpine unavailable), entries=%d", container, it.size)
+                return it
+            }
         }
+        Timber.d("Bundle %s: strategy=filename, candidates=%d", container, inspection.apkEntries.size)
+        val sizes = zipEntrySizes(context, container)
         val baseName = inspection.baseApkEntry()?.substringAfterLast('/')
-        val ordered = inspection.apkEntries.sortedBy { name ->
-            if (baseName != null && name.substringAfterLast('/').equals(baseName, ignoreCase = true)) 0 else 1
-        }
+        val ordered = inspection.apkEntries
+            .filter { isSplitEntryPath(it) }
+            .sortedBy { name ->
+                if (baseName != null && name.substringAfterLast('/').equals(baseName, ignoreCase = true)) 0 else 1
+            }
         return ordered.map { name ->
             val entryFile = name.substringAfterLast('/')
             val isBase = baseName != null && entryFile.equals(baseName, ignoreCase = true)
@@ -964,9 +1175,109 @@ object InstallApkSplitsHelper {
         }
     }
 
+    /**
+     * The original strategy, used for recognition only: hand the container to ackpine, let its own
+     * `validate()` decide whether the package structure holds, and keep what it recognised.
+     *
+     * Returns null when ackpine cannot answer at all — no readable path for the container, the
+     * archive does not open, or (the bundletool `.apks` case) two splits share a name.
+     */
+    private fun ackpineSplitEntries(
+        context: Context,
+        container: Uri,
+        inspection: ZipInspectionResult,
+    ): List<SplitEntry>? {
+        val file = InstallScanHelper.resolveDirectFile(context, container) ?: return null
+        if (!file.canRead()) return null
+        val entries = try {
+            val sequence = ZippedApkSplits.getApksForUri(Uri.fromFile(file), context).validate()
+            try {
+                sequence.mapNotNull { apk ->
+                    // ackpine's own last word: an entry it could not parse never reaches us, and
+                    // that is exactly the filter the caller asked for (ackpine is the authority).
+                    val entryName = ackpineEntryName(apk.uri, apk.name, inspection) ?: return@mapNotNull null
+                    if (!isSplitEntryPath(entryName)) return@mapNotNull null
+                    val (type, label) = classifyAckpineApk(apk)
+                    SplitEntry(
+                        name = label,
+                        type = type,
+                        uri = SplitEntryUris.forEntry(context, container, entryName, apk.size),
+                        sizeBytes = apk.size,
+                    )
+                }.sortedBy { if (it.type == SplitType.Base) 0 else 1 }
+                    .toList()
+            } finally {
+                sequence.close()
+            }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Timber.d(t, "ackpine cannot resolve %s — using the fallback strategy", container)
+            return null
+        }
+        if (entries.isEmpty() || entries.none { it.type == SplitType.Base }) return null
+        return entries
+    }
+
+    /**
+     * ackpine hands out `content://<authority>/v2?source=…&entry=<entryName>` for ZIP entries, so
+     * the entry name is right there. Older/odd URIs fall back to matching the entry file name.
+     */
+    private fun ackpineEntryName(uri: Uri, apkName: String, inspection: ZipInspectionResult): String? {
+        runCatching { uri.getQueryParameter("entry") }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { return it }
+        return inspection.apkEntries.firstOrNull { name ->
+            name.substringAfterLast('/').substringBeforeLast('.').equals(apkName, ignoreCase = true)
+        }
+    }
+
+    /**
+     * ackpine's `Apk` subclasses, translated to the local [SplitType] vocabulary.
+     *
+     * Density uses `dpi.density` on purpose: `Dpi` is an enum, so interpolating it yields
+     * `XXHDPIdpi`, which [applySmartPick] cannot parse and therefore mis-picks.
+     */
+    private fun classifyAckpineApk(apk: Apk): Pair<SplitType, String> = when (apk) {
+        is Apk.Base -> SplitType.Base to "Base APK"
+        is Apk.Libs -> SplitType.Libs to apk.abi.name.lowercase(Locale.US).replace('_', '-')
+        is Apk.Localization -> SplitType.Locale to apk.locale.toLanguageTag()
+        is Apk.ScreenDensity -> SplitType.ScreenDensity to "${apk.dpi.density}dpi"
+        is Apk.Feature -> SplitType.Feature to apk.name
+        is Apk.Other -> {
+            val (type, label) = classifySplitId(apk.name)
+            type to label.ifBlank { apk.name.ifBlank { "unknown" } }
+        }
+    }
+
+    /**
+     * `base-af.apk` / `base-af_2.apk` / `base-af_3.apk` share a stem — that is exactly the shape
+     * ackpine's `validate()` rejects, so it is also the cheap test for "multi-variant `.apks`".
+     */
+    private fun hasRepeatedSplitNames(entries: List<String>): Boolean {
+        if (entries.size < 2) return false
+        val seen = HashSet<String>(entries.size)
+        return entries.any { name ->
+            val stem = name.substringAfterLast('/').substringBeforeLast('.')
+                .replace(VARIANT_SUFFIX, "")
+            !seen.add(stem.lowercase(Locale.US))
+        }
+    }
+
+    /** `standalones/` and `instant/` are not part of a split install; nothing else is excluded. */
+    private fun isSplitEntryPath(entryName: String): Boolean {
+        val lower = entryName.lowercase(Locale.US)
+        if (!lower.endsWith(".apk")) return false
+        val dir = lower.substringBeforeLast('/', "")
+        return !dir.startsWith("standalones") && !dir.startsWith("instant")
+    }
+
     // ---- `.apks` (bundletool) --------------------------------------------------------------
 
     private const val TOC_FILE_NAME = "toc.pb"
+
+    /** bundletool suffixes the copies of a split in the other variants with `_2`, `_3`, … */
+    private val VARIANT_SUFFIX = Regex("_\\d+$")
 
     private const val WIRE_VARINT = 0
     private const val WIRE_FIXED64 = 1
@@ -1016,7 +1327,9 @@ object InstallApkSplitsHelper {
         val apks = tocSelectedApks(context, container) ?: return null
         if (apks.isEmpty()) return null
         val sizes = zipEntrySizes(context, container)
-        val ordered = apks.sortedBy { if (it.isBase) 0 else 1 }
+        val ordered = apks
+            .filter { isSplitEntryPath(it.path) }
+            .sortedBy { if (it.isBase) 0 else 1 }
         val entries = ordered.map { apk ->
             val size = sizes[apk.path] ?: 0L
             val uri = SplitEntryUris.forEntry(context, container, apk.path, size)
