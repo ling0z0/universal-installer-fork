@@ -110,6 +110,30 @@ interface ApkContentAccessor {
             }
         }.getOrNull()
     }
+
+    /**
+     * 读 ZIP 容器里某个条目内部的一段字节，[offsetInEntry] 相对该条目数据区起点。
+     *
+     * 只有"容器里的条目本身是 STORED、且实现能做随机读"时才有意义（.xapk/.apkm 里的
+     * base.apk 就是这种），默认返回 null，调用方回退顺序读。zip 内部条目自己的压缩
+     * （DEFLATED 的 res 下 png）由调用方用 Inflater 处理，这里只负责取原始字节。
+     */
+    fun readEntryRange(
+        context: Context,
+        container: Uri,
+        entryName: String,
+        offsetInEntry: Long,
+        length: Int,
+    ): ByteArray? = null
+
+    companion object {
+        /**
+         * core 内部那些没有 accessor 参数的旧调用点（例如 bundle 图标解码）用它拿实现；
+         * app 侧注册 Koin 单例时顺手写进来。没有注册就为 null，逻辑自动退回顺序读。
+         */
+        @Volatile
+        var fallback: ApkContentAccessor? = null
+    }
 }
 
 /** [ApkContentAccessor.readTail] 的随机读通路：只读末尾 [maxBytes] 字节。 */
