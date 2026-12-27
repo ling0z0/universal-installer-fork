@@ -68,6 +68,7 @@ internal object RootApkMetadata {
         return runCatching { parseAndCache(context, path)?.first }
             .onFailure { Timber.w(it, "Root PackageManager parse failed for %s", path) }
             .getOrNull()
+            ?.first
     }
 
     fun iconBitmap(context: Context, path: String): Bitmap? {
@@ -76,6 +77,7 @@ internal object RootApkMetadata {
         return runCatching { parseAndCache(context, path)?.second }
             .onFailure { Timber.w(it, "Root icon parse failed for %s", path) }
             .getOrNull()
+            ?.second
     }
 
     /** Drawable for install dialog UI (wraps cached bitmap when available). */
