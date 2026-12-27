@@ -84,7 +84,7 @@ val appModule = module {
                 }.onFailure { Timber.w(it, "LibsuApkContentAccessor: getRemote failed") }
                     .getOrNull()
             },
-        )
+        ).also { ApkContentAccessor.fallback = it }
     }
 
     single { PackageInstaller.getInstance(get()) }
