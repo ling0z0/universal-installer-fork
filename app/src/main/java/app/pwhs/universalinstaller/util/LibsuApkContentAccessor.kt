@@ -237,13 +237,7 @@ class LibsuApkContentAccessor(
                 return null
             }
 
-            val localHeader = ByteArray(LOCAL_HEADER_SIZE)
-            if (!readFullyAt(ch, record.localHeaderOffset, localHeader)) return null
-            val headerBuf = ByteBuffer.wrap(localHeader).order(ByteOrder.LITTLE_ENDIAN)
-            if (headerBuf.getInt(0) != LOCAL_HEADER_SIG) return null
-            val nameLen = headerBuf.getShort(26).toInt() and 0xFFFF
-            val extraLen = headerBuf.getShort(28).toInt() and 0xFFFF
-            val dataStart = record.localHeaderOffset + LOCAL_HEADER_SIZE + nameLen + extraLen
+            val dataStart = localDataStart(ch, record) ?: return null
             if (dataStart + record.compressedSize > containerSize) return null
 
             val size = minOf(maxBytes.toLong(), record.compressedSize).toInt()
@@ -258,6 +252,52 @@ class LibsuApkContentAccessor(
             )
             return ApkTailWindow(bytes, record.compressedSize)
         }
+    }
+
+    /**
+     * 读容器里某个 STORED 条目内部的一段原始字节。
+     *
+     * 给 bundle 图标这类"只想拿 base.apk 里几张图"的场景用：先按本地文件头算出数据区起点，
+     * 再直接 seek 过去读，几 MB 的容器不用整包顺序扫。非 STORED / ZIP64 一律返回 null。
+     */
+    override fun readEntryRange(
+        context: Context,
+        container: Uri,
+        entryName: String,
+        offsetInEntry: Long,
+        length: Int,
+    ): ByteArray? {
+        if (length <= 0 || offsetInEntry < 0L || entryName.isBlank()) return null
+        return runCatching {
+            val channel = openChannel(context, container) ?: return@runCatching null
+            channel.use { ch ->
+                val containerSize = runCatching { ch.size() }.getOrDefault(0L)
+                if (containerSize < 22L) return@use null
+                val eocd = findEocdFromChannel(ch, containerSize) ?: return@use null
+                if (eocd.cdOffset <= 0L || eocd.cdSize <= 0L || eocd.cdSize > MAX_CENTRAL_DIRECTORY) {
+                    return@use null
+                }
+                val record = findCentralDirectoryRecord(ch, eocd, entryName) ?: return@use null
+                if (record.method != 0 || record.compressedSize <= 0L) return@use null
+                if (offsetInEntry + length > record.compressedSize) return@use null
+                val dataStart = localDataStart(ch, record) ?: return@use null
+                val out = ByteArray(length)
+                if (readFullyAt(ch, dataStart + offsetInEntry, out)) out else null
+            }
+        }.onFailure {
+            Timber.w(it, "Accessor.readEntryRange failed uri=$container entry=$entryName")
+        }.getOrNull()
+    }
+
+    /** 从中央目录记录跳到条目数据区起点（本地文件头 30 字节 + 文件名 + extra）。 */
+    private fun localDataStart(channel: FileChannel, record: CentralDirectoryRecord): Long? {
+        val localHeader = ByteArray(LOCAL_HEADER_SIZE)
+        if (!readFullyAt(channel, record.localHeaderOffset, localHeader)) return null
+        val headerBuf = ByteBuffer.wrap(localHeader).order(ByteOrder.LITTLE_ENDIAN)
+        if (headerBuf.getInt(0) != LOCAL_HEADER_SIG) return null
+        val nameLen = headerBuf.getShort(26).toInt() and 0xFFFF
+        val extraLen = headerBuf.getShort(28).toInt() and 0xFFFF
+        return record.localHeaderOffset + LOCAL_HEADER_SIZE + nameLen + extraLen
     }
 
     private class CentralDirectoryInfo(val cdOffset: Long, val cdSize: Long, val entryCount: Int)
