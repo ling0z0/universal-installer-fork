@@ -1628,7 +1628,7 @@ object InstallApkSplitsHelper {
     }
 
     /**
-     * v1（JAR）签名证书，零落盘：读 base 条目里 `META-INF/*.RSA|DSA|EC` 的 PKCS#7，
+     * v1（JAR）签名证书，零落盘：读 base 条目里 META-INF 下的 .RSA / .DSA / .EC 的 PKCS#7，
      * 交给 [CertificateFactory] 解出第一张 X.509，再走 [SignatureCheck.extractCertInfoFromBytes]。
      * 只有容器里没有 APK Signing Block（v2/v3/v3.1）的包才需要这一层。
      */
@@ -1651,7 +1651,7 @@ object InstallApkSplitsHelper {
         return SignatureCheck.extractCertInfoFromBytes(cert.encoded, listOf("v1"))
     }
 
-    /** 顺读容器到 base 条目，再顺读 base 到第一条 `META-INF/*.RSA|DSA|EC`。 */
+    /** 顺读容器到 base 条目，再顺读 base 到第一条 META-INF 签名块（.RSA / .DSA / .EC）。 */
     private fun readNestedV1Block(input: InputStream, entryName: String): ByteArray? {
         val containerZip = ZipInputStream(input.buffered())
         var entry = containerZip.nextEntry
