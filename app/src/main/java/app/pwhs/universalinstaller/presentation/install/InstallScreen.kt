@@ -187,14 +187,6 @@ fun InstallScreen(
     val watchName by viewModel.watchName.collectAsState()
     val isLookingUpWatch by viewModel.isLookingUpWatch.collectAsState()
     val watchApkScanState by viewModel.watchApkScanState.collectAsState()
-    var isWatchDialogMinimized by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(uiState.watchSendState) {
-        if (uiState.watchSendState is WatchSendState.Idle ||
-            uiState.watchSendState is WatchSendState.ConfirmNotWatchApp
-        ) {
-            isWatchDialogMinimized = false
-        }
-    }
     // Re-checked on every resume so putting the watch on after opening the app still registers.
     if (WearApkSender.isAvailable) {
         LifecycleResumeEffect(Unit) {
@@ -235,7 +227,6 @@ fun InstallScreen(
 
     val installError by viewModel.installError.collectAsState()
     val activeDownloads by viewModel.activeDownloads.collectAsState()
-    val batchDetailInitialSection by viewModel.batchDetailInitialSection.collectAsState()
 
     InstallUi(
         modifier = modifier,
@@ -244,8 +235,6 @@ fun InstallScreen(
         history = history,
         installError = installError,
         showDownloadTab = showDownloadTab,
-        vtDisabled = vtDisabled,
-        batchDetailInitialSection = batchDetailInitialSection,
         onFilePicked = { uri, splitPackage, fileName ->
             viewModel.parseApkInfo(context, uri, splitPackage, fileName)
         },
@@ -357,19 +346,7 @@ fun InstallScreen(
             context.startActivity(android.content.Intent(context, app.pwhs.universalinstaller.presentation.sync.SyncActivity::class.java))
         },
         onSetMergeSplits = viewModel::setMergeSplits,
-        onOpenBatchDetail = { uri ->
-            viewModel.openBatchDetail(
-                uri,
-                app.pwhs.universalinstaller.presentation.install.components.ApkDetailSection.INFO,
-            )
-        },
-        onOpenBatchSecurityDetail = { uri ->
-            viewModel.openBatchDetail(
-                uri,
-                app.pwhs.universalinstaller.presentation.install.components.ApkDetailSection.SECURITY,
-            )
-        },
-        onScanBatchEntry = { uri -> viewModel.scanBatchEntry(context, uri) },
+        onOpenBatchDetail = viewModel::openBatchDetail,
         onCloseBatchDetail = viewModel::closeBatchDetail,
         onSaveBatchDetail = viewModel::saveBatchDetail,
         onProfileSelected = { profile ->
@@ -387,8 +364,6 @@ fun InstallScreen(
         watchName = watchName,
         isLookingUpWatch = isLookingUpWatch,
         watchApkScanState = watchApkScanState,
-        onCancelWatchSend = viewModel::cancelWatchSend,
-        onExpandWatchSendDialog = { isWatchDialogMinimized = false },
     )
 
     val storageWarning by viewModel.storageWarningInfo.collectAsState()
@@ -405,8 +380,6 @@ fun InstallScreen(
         onDismiss = viewModel::dismissWatchSend,
         onCancel = viewModel::cancelWatchSend,
         onConfirmSend = viewModel::confirmSendToWatch,
-        isMinimized = isWatchDialogMinimized,
-        onMinimize = { isWatchDialogMinimized = true },
     )
 
     apkMirrorTarget?.let { target ->
@@ -477,11 +450,6 @@ private fun InstallUi(
     onSelectUserId: (Int?) -> Unit = {},
     onSelectAbiOverride: (String?) -> Unit = {},
     onOpenBatchDetail: (Uri) -> Unit = {},
-    onOpenBatchSecurityDetail: (Uri) -> Unit = onOpenBatchDetail,
-    onScanBatchEntry: (Uri) -> Unit = {},
-    vtDisabled: Boolean = false,
-    batchDetailInitialSection: app.pwhs.universalinstaller.presentation.install.components.ApkDetailSection =
-        app.pwhs.universalinstaller.presentation.install.components.ApkDetailSection.INFO,
     onCloseBatchDetail: () -> Unit = {},
     onSaveBatchDetail: (Uri, List<Uri>) -> Unit = { _, _ -> },
     onSendToWatch: (Uri?, String?) -> Unit = { _, _ -> },
@@ -491,8 +459,6 @@ private fun InstallUi(
     watchName: String? = null,
     isLookingUpWatch: Boolean = false,
     watchApkScanState: ScanState = ScanState.Idle,
-    onCancelWatchSend: () -> Unit = {},
-    onExpandWatchSendDialog: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val resource = LocalResources.current
@@ -694,12 +660,6 @@ private fun InstallUi(
             onStartDeviceScan()
         }
 
-    val watchGrantPermissionLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            // Re-check on return for WatchSendSheet only — do NOT trigger FoundApksSheet.
-            onScanApksForWatch(true)
-        }
-
     // The launcher callback only fires when the user comes back from system Settings via the
     // Back button. PermissionMonitor's REORDER_TO_FRONT / notification paths bypass the
     // launcher entirely, so without this resume-effect the sheet would stay stuck in
@@ -714,15 +674,6 @@ private fun InstallUi(
         onPauseOrDispose {}
     }
 
-    val isAwaitingWatchStoragePermission =
-        showWatchSheet && watchApkScanState is ScanState.PermissionNeeded
-    LifecycleResumeEffect(isAwaitingWatchStoragePermission) {
-        if (isAwaitingWatchStoragePermission && ApkScanner.hasAllFilesAccess(context)) {
-            onScanApksForWatch(true)
-        }
-        onPauseOrDispose {}
-    }
-
     if (showWatchSheet) {
         WatchSendSheet(
             watchName = watchName,
@@ -733,7 +684,7 @@ private fun InstallUi(
             onRescan = { onScanApksForWatch(true) },
             onGrantPermission = {
                 runCatching {
-                    watchGrantPermissionLauncher.launch(ApkScanner.buildGrantIntent(context))
+                    grantPermissionLauncher.launch(ApkScanner.buildGrantIntent(context))
                 }.onFailure {
                     Toast.makeText(
                         context,
@@ -752,12 +703,6 @@ private fun InstallUi(
             },
             onPickFile = { watchApkPickerLauncher.launch("*/*") },
             onDismiss = { showWatchSheet = false },
-            watchSendState = uiState.watchSendState,
-            onCancelSend = onCancelWatchSend,
-            onOpenTransferDialog = {
-                showWatchSheet = false
-                onExpandWatchSendDialog()
-            },
         )
     }
 
@@ -841,7 +786,6 @@ private fun InstallUi(
         mergeSplits = uiState.mergeSplits,
         profiles = uiState.installerProfiles,
         selectedProfileId = uiState.selectedProfileId,
-        vtDisabled = vtDisabled,
         onProfileSelected = onProfileSelected,
         onDismiss = onBatchDismiss,
         onToggleEntry = onBatchToggleEntry,
@@ -850,8 +794,6 @@ private fun InstallUi(
         onConfirm = onBatchConfirm,
         onSkipParse = onSkipBatchParse,
         onDetail = onOpenBatchDetail,
-        onScanEntry = onScanBatchEntry,
-        onOpenSecurityDetail = onOpenBatchSecurityDetail,
     )
     
     if (uiState.batchDetailUri != null && uiState.batchState is BatchInstallState.Ready) {
@@ -860,13 +802,6 @@ private fun InstallUi(
             detailUri = uiState.batchDetailUri,
             onDismiss = onCloseBatchDetail,
             onSave = onSaveBatchDetail,
-            initialSection = batchDetailInitialSection,
-            onScanEntry = onScanBatchEntry,
-            onUpgradeProClick = if (isBillingAvailable) {
-                { showUpgradeProSheet = true }
-            } else {
-                null
-            },
             profiles = uiState.installerProfiles,
             appProfileMapping = uiState.appProfileMapping,
             allUsers = uiState.allUsers,
@@ -949,8 +884,6 @@ private fun InstallUi(
                         isSyncRunning = isSyncRunning,
                         showPro = isBillingAvailable || isProUser,
                         showWatch = WearApkSender.isAvailable,
-                        isWatchSending = uiState.watchSendState is WatchSendState.Sending ||
-                            uiState.watchSendState is WatchSendState.CheckingWatch,
                         onOpenPro = { showUpgradeProSheet = true },
                         onOpenWatch = {
                             showWatchSheet = true

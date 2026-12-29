@@ -7,33 +7,22 @@ import android.net.Uri
 import app.pwhs.core.util.ApkContentAccessor
 import app.pwhs.core.util.StorageUtil
 import app.pwhs.universalinstaller.presentation.install.BatchInstallState
-import app.pwhs.universalinstaller.presentation.install.components.ApkDetailSection
 import app.pwhs.universalinstaller.presentation.install.controller.BaseInstallController
 import app.pwhs.universalinstaller.util.extension.getDisplayName
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
 class InstallBatchDelegate(
     private val application: Application,
     private val scope: CoroutineScope,
-    private val securityScannerOrchestrator: SecurityScannerOrchestrator,
-    private val virusTotalNotifier: VirusTotalNotifier,
     private val backendFactory: app.pwhs.universalinstaller.presentation.install.controller.InstallerBackendFactory? = null,
     private val resolveController: suspend (String?) -> BaseInstallController,
     private val onStorageInsufficient: (Long) -> Unit = {},
@@ -44,9 +33,6 @@ class InstallBatchDelegate(
 
     private val _batchDetailUri = MutableStateFlow<Uri?>(null)
     val batchDetailUri: StateFlow<Uri?> = _batchDetailUri.asStateFlow()
-
-    private val _batchDetailInitialSection = MutableStateFlow(ApkDetailSection.INFO)
-    val batchDetailInitialSection: StateFlow<ApkDetailSection> = _batchDetailInitialSection.asStateFlow()
 
     private var batchParseJob: Job? = null
 
@@ -238,13 +224,11 @@ class InstallBatchDelegate(
 
     fun closeBatchDetail() {
         _batchDetailUri.value = null
-        _batchDetailInitialSection.value = ApkDetailSection.INFO
     }
 
     fun saveBatchDetail(uri: Uri, newSplitUris: List<Uri>) {
         _batchState.value = BatchInstallHelper.saveBatchDetail(_batchState.value, uri, newSplitUris)
         _batchDetailUri.value = null
-        _batchDetailInitialSection.value = ApkDetailSection.INFO
     }
 
     fun confirmBatchInstall(selectedProfileId: String?) {
@@ -255,7 +239,7 @@ class InstallBatchDelegate(
         _batchState.value = BatchInstallState.Idle
         if (picked.isEmpty()) return
 
-        if (!StorageUtil.hasSufficientStorage(context = application)) {
+        if (!StorageUtil.hasSufficientStorage()) {
             onStorageInsufficient(0L)
             return
         }
@@ -286,7 +270,7 @@ class InstallBatchDelegate(
         invalidateParseJob()
         _batchState.value = BatchInstallState.Idle
 
-        if (!StorageUtil.hasSufficientStorage(context = application)) {
+        if (!StorageUtil.hasSufficientStorage()) {
             onStorageInsufficient(0L)
             return
         }

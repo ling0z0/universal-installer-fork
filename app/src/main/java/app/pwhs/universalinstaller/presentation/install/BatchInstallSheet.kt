@@ -2,12 +2,14 @@ package app.pwhs.universalinstaller.presentation.install
 
 import android.net.Uri
 import android.text.format.Formatter
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,11 +22,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Dangerous
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.automirrored.rounded.MergeType
@@ -52,20 +55,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.domain.model.InstallerProfile
-import app.pwhs.universalinstaller.domain.model.VtStatus
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,7 +76,6 @@ internal fun BatchInstallSheet(
     mergeSplits: Boolean,
     profiles: List<InstallerProfile> = emptyList(),
     selectedProfileId: String? = null,
-    vtDisabled: Boolean = false,
     onProfileSelected: (InstallerProfile?) -> Unit = {},
     onDismiss: () -> Unit,
     onToggleEntry: (Uri) -> Unit,
@@ -83,8 +84,6 @@ internal fun BatchInstallSheet(
     onConfirm: () -> Unit,
     onSkipParse: () -> Unit,
     onDetail: (Uri) -> Unit = {},
-    onScanEntry: (Uri) -> Unit = {},
-    onOpenSecurityDetail: (Uri) -> Unit = onDetail,
 ) {
     if (state is BatchInstallState.Idle) return
     val isProtected = state is BatchInstallState.Parsing || state is BatchInstallState.Ready
@@ -110,7 +109,6 @@ internal fun BatchInstallSheet(
                 mergeSplits = mergeSplits,
                 profiles = profiles,
                 selectedProfileId = selectedProfileId,
-                vtDisabled = vtDisabled,
                 onProfileSelected = onProfileSelected,
                 onDismiss = onDismiss,
                 onToggleEntry = onToggleEntry,
@@ -118,8 +116,6 @@ internal fun BatchInstallSheet(
                 onToggleMerge = onToggleMerge,
                 onConfirm = onConfirm,
                 onDetail = onDetail,
-                onScanEntry = onScanEntry,
-                onOpenSecurityDetail = onOpenSecurityDetail,
             )
             BatchInstallState.Idle -> Unit
         }
@@ -175,14 +171,12 @@ private fun ParsingBody(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReadyBody(
     state: BatchInstallState.Ready,
     mergeSplits: Boolean,
     profiles: List<InstallerProfile>,
     selectedProfileId: String?,
-    vtDisabled: Boolean,
     onProfileSelected: (InstallerProfile?) -> Unit,
     onDismiss: () -> Unit,
     onToggleEntry: (Uri) -> Unit,
@@ -190,8 +184,6 @@ private fun ReadyBody(
     onToggleMerge: (Boolean) -> Unit,
     onConfirm: () -> Unit,
     onDetail: (android.net.Uri) -> Unit,
-    onScanEntry: (Uri) -> Unit,
-    onOpenSecurityDetail: (Uri) -> Unit,
 ) {
     val context = LocalContext.current
     val selectable = state.entries.count { it.parseError == null }
@@ -200,10 +192,6 @@ private fun ReadyBody(
         .filter { it.selected && it.parseError == null }
         .sumOf { it.apkInfo.fileSizeBytes.coerceAtLeast(0L) }
     val failedCount = state.entries.count { it.parseError != null }
-    val firstMaliciousIndex = state.entries.indexOfFirst { it.apkInfo.vtResult?.status == VtStatus.MALICIOUS }
-    val maliciousCount = state.entries.count { it.apkInfo.vtResult?.status == VtStatus.MALICIOUS }
-    val listState = rememberLazyListState()
-    val coroutineScope = rememberCoroutineScope()
     val toggleState = when {
         selectable == 0 -> ToggleableState.Off
         selectedCount == 0 -> ToggleableState.Off
@@ -252,11 +240,9 @@ private fun ReadyBody(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(12.dp))
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
+            Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Tri-state checkbox reflects the real selection (off / partial / on) rather than
                 // previewing the action label — which was reading as "reversed" to users.
@@ -278,21 +264,13 @@ private fun ReadyBody(
                         text = "$selectedCount / $selectable",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        softWrap = false,
                     )
                 }
 
                 // Merge toggle
                 AssistChip(
                     onClick = { onToggleMerge(!mergeSplits) },
-                    label = {
-                        Text(
-                            text = stringResource(R.string.batch_install_merge_splits),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    },
+                    label = { Text(stringResource(R.string.batch_install_merge_splits)) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.MergeType,
@@ -320,7 +298,6 @@ private fun ReadyBody(
                                     text = active?.name
                                         ?: stringResource(R.string.batch_install_profile_chip),
                                     maxLines = 1,
-                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             },
@@ -358,47 +335,14 @@ private fun ReadyBody(
                     }
                 }
 
-                if (maliciousCount > 0) {
-                    AssistChip(
-                        onClick = {
-                            if (firstMaliciousIndex >= 0) {
-                                coroutineScope.launch {
-                                    listState.animateScrollToItem(firstMaliciousIndex)
-                                }
-                            }
-                        },
-                        label = {
-                            Text(
-                                text = stringResource(R.string.apk_info_vt_chip_flagged, maliciousCount),
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Dangerous,
-                                contentDescription = null,
-                                modifier = Modifier.size(AssistChipDefaults.IconSize),
-                            )
-                        },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            labelColor = MaterialTheme.colorScheme.onErrorContainer,
-                            leadingIconContentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        ),
-                    )
-                }
-
                 if (failedCount > 0) {
                     AssistChip(
                         onClick = {},
                         enabled = false,
                         label = {
                             Text(
-                                text = stringResource(R.string.batch_install_failed_chip, failedCount),
+                                stringResource(R.string.batch_install_failed_chip, failedCount),
                                 color = MaterialTheme.colorScheme.error,
-                                maxLines = 1,
-                                softWrap = false,
                             )
                         },
                         leadingIcon = {
@@ -417,7 +361,6 @@ private fun ReadyBody(
 
         // Scrollable entry list — capped so the sheet stays usable on small screens.
         LazyColumn(
-            state = listState,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false)
@@ -428,11 +371,8 @@ private fun ReadyBody(
             items(state.entries, key = { it.uri.toString() }) { entry ->
                 EntryRow(
                     entry = entry,
-                    vtDisabled = vtDisabled,
                     onToggle = { onToggleEntry(entry.uri) },
-                    onDetail = { onDetail(entry.uri) },
-                    onScan = { onScanEntry(entry.uri) },
-                    onOpenSecurityDetail = { onOpenSecurityDetail(entry.uri) },
+                    onDetail = { onDetail(entry.uri) }
                 )
             }
         }
@@ -482,6 +422,141 @@ private fun ReadyBody(
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryRow(
+    entry: BatchApkEntry,
+    onToggle: () -> Unit,
+    onDetail: () -> Unit,
+) {
+    val context = LocalContext.current
+    val failed = entry.parseError != null
+    val warning = entry.conflictLabel != null
+    val rowColor = when {
+        failed -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
+        warning -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
+        entry.selected -> MaterialTheme.colorScheme.surfaceContainerHigh
+        else -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = !failed) { onToggle() },
+        color = rowColor,
+        shape = RoundedCornerShape(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Leading check / error
+            Box(
+                modifier = Modifier.size(36.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (failed) {
+                    Icon(
+                        imageVector = Icons.Rounded.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (entry.selected) Icons.Rounded.CheckBox
+                                       else Icons.Rounded.CheckBoxOutlineBlank,
+                        contentDescription = null,
+                        tint = if (entry.selected) MaterialTheme.colorScheme.primary
+                               else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+
+            // App icon
+            val icon = entry.apkInfo.icon
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(MaterialTheme.shapes.medium),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (icon != null) {
+                    Image(
+                        bitmap = icon.toBitmap(96, 96).asImageBitmap(),
+                        contentDescription = null,
+                        modifier = Modifier.size(44.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Android,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+
+            // Text block
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = entry.apkInfo.appName.ifBlank {
+                        entry.fileName.substringBeforeLast('.')
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = when {
+                        failed -> entry.parseError
+                        warning -> "${entry.conflictLabel} · ${entry.apkInfo.packageName}"
+                        else -> entry.apkInfo.packageName
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when {
+                        failed -> MaterialTheme.colorScheme.error
+                        warning -> MaterialTheme.colorScheme.tertiary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                AnimatedVisibility(visible = !failed, enter = fadeIn(), exit = fadeOut()) {
+                    val detail = buildList {
+                        if (entry.apkInfo.versionName.isNotBlank())
+                            add("v${entry.apkInfo.versionName}")
+                        if (entry.apkInfo.fileSizeBytes > 0)
+                            add(Formatter.formatShortFileSize(context, entry.apkInfo.fileSizeBytes))
+                        if (entry.apkInfo.splitCount > 1)
+                            add("${entry.apkInfo.splitCount} splits")
+                    }.joinToString(" · ")
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (!failed) {
+                Spacer(Modifier.width(8.dp))
+                androidx.compose.material3.IconButton(onClick = onDetail) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "Settings",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

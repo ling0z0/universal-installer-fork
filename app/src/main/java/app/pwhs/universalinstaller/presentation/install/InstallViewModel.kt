@@ -130,8 +130,6 @@ class InstallViewModel(
     private val batchDelegate = InstallBatchDelegate(
         application = application,
         scope = appScope,
-        securityScannerOrchestrator = securityScannerOrchestrator,
-        virusTotalNotifier = virusTotalNotifier,
         backendFactory = backendFactory,
         resolveController = { activeController(it) },
         onStorageInsufficient = { showStorageWarning(it) },
@@ -375,11 +373,7 @@ class InstallViewModel(
     fun toggleBatchSelection(uri: Uri) = batchDelegate.toggleBatchSelection(uri)
     fun setBatchAllSelected(selected: Boolean) = batchDelegate.setBatchAllSelected(selected)
     fun dismissBatchInstall() = batchDelegate.dismissBatchInstall()
-    fun openBatchDetail(
-        uri: Uri,
-        initialSection: app.pwhs.universalinstaller.presentation.install.components.ApkDetailSection =
-            app.pwhs.universalinstaller.presentation.install.components.ApkDetailSection.INFO,
-    ) = batchDelegate.openBatchDetail(uri, initialSection)
+    fun openBatchDetail(uri: Uri) = batchDelegate.openBatchDetail(uri)
     fun closeBatchDetail() = batchDelegate.closeBatchDetail()
     fun saveBatchDetail(uri: Uri, newSplitUris: List<Uri>) = batchDelegate.saveBatchDetail(uri, newSplitUris)
     
