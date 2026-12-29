@@ -11,6 +11,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.LruCache
+import app.pwhs.core.install.BundleArchiveFallbackReader
 import app.pwhs.universalinstaller.privileged.PrivilegedServiceClient
 import app.pwhs.universalinstaller.util.RestrictedApkReader
 import app.pwhs.universalinstaller.util.SignatureCertInfo
@@ -18,6 +19,7 @@ import app.pwhs.universalinstaller.util.SignatureCheck
 import com.topjohnwu.superuser.Shell
 import timber.log.Timber
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -57,6 +59,12 @@ internal object RootApkMetadata {
     /** Square edge the root process rasterises icons to before PNG compression. */
     private const val ICON_EDGE_PX = 144
 
+    /** 列表里的容器图标：与安装对话框同一档（192），base 里的位图按需降采样到这一边。 */
+    private const val BUNDLE_ICON_EDGE_PX = 192
+
+    /** 容器扩展名：图标要走「进容器找 base」这条路，而不是当单包解析。 */
+    private val BUNDLE_EXTENSIONS = setOf("apks", "xapk", "apkm")
+
     private val infoCache = object : LruCache<String, Info>(MAX_PARSED) {}
     private val iconCache = object : LruCache<String, Bitmap>(2 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
@@ -80,6 +88,22 @@ internal object RootApkMetadata {
     fun iconBitmap(context: Context, path: String): Bitmap? {
         synchronized(iconCache) { iconCache.get(path) }?.let { return it }
         if (!RootApkScanner.isRootAvailable()) return null
+        // 受限目录里的 split 包（.xapk / .apks / .apkm）：base.apk 在容器内部，走 accessor 的
+        // root 通道就地读嵌套中央目录 + 那一两张候选位图。容器不落盘，也不用先解包，
+        // 所以列表里能直接出真图标。
+        if (File(path).extension.lowercase(Locale.US) in BUNDLE_EXTENSIONS) {
+            val bundleIcon = runCatching {
+                BundleArchiveFallbackReader.decodeBundleIcon(
+                    context,
+                    Uri.fromFile(File(path)),
+                    BUNDLE_ICON_EDGE_PX,
+                )
+            }.onFailure { Timber.w(it, "Restricted bundle icon failed for %s", path) }.getOrNull()
+            if (bundleIcon != null) {
+                synchronized(iconCache) { iconCache.put(path, bundleIcon) }
+            }
+            return bundleIcon
+        }
         return runCatching { parseAndCache(context, path)?.second }
             .onFailure { Timber.w(it, "Root icon parse failed for %s", path) }
             .getOrNull()
