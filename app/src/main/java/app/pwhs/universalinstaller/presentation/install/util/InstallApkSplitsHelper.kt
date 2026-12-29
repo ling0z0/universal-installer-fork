@@ -347,7 +347,9 @@ object InstallApkSplitsHelper {
                     // （④，最后一次物化，用完即删）。
                     val v1 = withContext(Dispatchers.IO) {
                         val entryName = SplitEntryUris.entryNameOf(baseSplitEntry.uri)
-                        runCatching { readBundledBaseV1Cert(context, originalUri, entryName) }
+                        runCatching {
+                            entryName?.let { readBundledBaseV1Cert(context, originalUri, it) }
+                        }
                             .onFailure { Timber.w(it, "v1 in-place read failed for %s", fileName) }
                             .getOrNull()
                     }
