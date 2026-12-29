@@ -2,6 +2,7 @@ package app.pwhs.core.install
 
 import android.content.Context
 import android.net.Uri
+import app.pwhs.core.util.ApkContentAccessor
 import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
@@ -105,12 +106,16 @@ object ZipPackageInspector {
             }
         }
 
-        val stream = try {
+        val fromResolver = try {
             context.contentResolver.openInputStream(uri)
         } catch (e: Exception) {
             Timber.w(e, "Cannot open stream for %s", uri)
             null
         }
+        // 受限目录（Android/data、/data/app 等）本 uid 打不开：优先走 root 特权流顺序巡检，
+        // 只读流、不复制容器；拿不到特权流时才按“读不了”处理，由调用方决定是否回退到 staging。
+        val stream = fromResolver
+            ?: runCatching { ApkContentAccessor.fallback?.openStream(context, uri) }.getOrNull()
         if (stream == null) {
             // Distinguish "cannot read it" from "read it, not a package": a container behind a
             // restricted path this uid cannot open must never be reported as invalid.
