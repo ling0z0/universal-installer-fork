@@ -50,6 +50,13 @@ object ApkManifestFallbackParser {
         "com.google.android.gms.car.notification.SmallIcon",
     )
 
+    /**
+     * Parses an `AndroidManifest.xml` payload that was already pulled out of an APK / split entry.
+     * Used when the APK itself is nested inside a bundle and only that one entry may be read.
+     */
+    fun parseFromManifestBytes(bytes: ByteArray): FallbackManifestInfo? =
+        runCatching { parseBinaryXml(bytes) }.getOrNull()
+
     fun parseFromApk(apkFile: File): FallbackManifestInfo? {
         if (!apkFile.exists() || !apkFile.isFile || !apkFile.canRead()) return null
         return runCatching {

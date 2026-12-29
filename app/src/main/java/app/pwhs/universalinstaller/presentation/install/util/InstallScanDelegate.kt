@@ -3,6 +3,7 @@ package app.pwhs.universalinstaller.presentation.install.util
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import app.pwhs.core.data.local.dataStore
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.data.local.DownloadHistoryDao
@@ -35,6 +36,7 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import app.pwhs.core.util.ApkContentAccessor
 
 class InstallScanDelegate(
     private val application: Application,
@@ -268,31 +270,68 @@ class InstallScanDelegate(
     fun deleteFoundFiles(context: Context, files: List<FoundPackageFile>) {
         if (files.isEmpty()) return
         scope.launch {
-            InstallScanHelper.deleteFoundFiles(files)
+            val report = InstallScanHelper.deleteFoundFiles(files)
+            // Without this the sheet rescans, the row reappears, and "nothing happened" is
+            // indistinguishable from "deleted and re-indexed".
+            if (report.failed.isNotEmpty()) {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.find_auto_delete_failed, report.failed.take(3).joinToString("、")),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
             startDeviceScan(context)
         }
     }
 
     fun pickFromScan(context: Context, found: FoundPackageFile) {
         scope.launch {
-            val prepared = withContext(Dispatchers.IO) {
-                val file = File(found.path)
-                if (!file.exists()) return@withContext null
-                val uri = InstallScanHelper.resolveUriForFile(context, file)
-                val splitProvider = InstallApkSplitsHelper.buildSplitProvider(context, uri, found.extension)
-                uri to splitProvider
-            } ?: return@launch
-            onApkParsed(context, prepared.first, prepared.second, found.name, found.isAndroidAutoSupported)
+            val uri = withContext(Dispatchers.IO) {
+                InstallScanHelper.resolveInstallUri(context, found)
+            }
+            if (uri == null) {
+                notifyRestrictedNeedsRoot(context)
+                return@launch
+            }
+            openParsedPackage(context, found, uri)
         }
     }
 
     fun pickManyFromScan(context: Context, found: List<FoundPackageFile>) {
-        val uris = InstallScanHelper.collectUrisFromScan(context, found)
-        if (uris.size >= 2) {
-            onBatchSelected(context, uris)
-        } else if (uris.size == 1) {
-            found.firstOrNull { File(it.path).exists() }?.let { pickFromScan(context, it) }
+        scope.launch {
+            val usable = withContext(Dispatchers.IO) {
+                found.mapNotNull { entry ->
+                    InstallScanHelper.resolveInstallUri(context, entry)?.let { entry to it }
+                }
+            }
+            if (usable.size != found.size) notifyRestrictedNeedsRoot(context)
+            when {
+                usable.size >= 2 -> onBatchSelected(context, usable.map { it.second })
+                usable.size == 1 -> openParsedPackage(
+                    context,
+                    usable.first().first,
+                    usable.first().second,
+                )
+            }
         }
+    }
+
+    private fun openParsedPackage(context: Context, found: FoundPackageFile, uri: Uri) {
+        scope.launch {
+            val prepared = withContext(Dispatchers.IO) {
+                val splitProvider = InstallApkSplitsHelper.buildSplitProvider(context, uri, found.extension)
+                uri to splitProvider
+            }
+            onApkParsed(context, prepared.first, prepared.second, found.name, found.isAndroidAutoSupported)
+        }
+    }
+
+    private fun notifyRestrictedNeedsRoot(context: Context) {
+        Toast.makeText(
+            context,
+            context.getString(R.string.restricted_needs_root),
+            Toast.LENGTH_LONG,
+        ).show()
     }
 
     private fun handleDownloadedFile(context: Context, file: File, displayName: String, extension: String) {

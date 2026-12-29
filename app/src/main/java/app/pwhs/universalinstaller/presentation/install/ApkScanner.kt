@@ -19,7 +19,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import com.topjohnwu.superuser.Shell
 import timber.log.Timber
 import java.io.File
 
@@ -131,7 +130,7 @@ object ApkScanner {
 
         val pm = context.packageManager
         newest.map { file ->
-            if (file.extension == "apk") enrichWithPackageInfo(pm, file) else file
+            if (file.extension == "apk") enrichWithPackageInfo(context, pm, file) else file
         }
     }
 
@@ -208,7 +207,7 @@ object ApkScanner {
             rawList.map { file ->
                 async(enrichDispatcher) {
                     currentCoroutineContext().ensureActive()
-                    val enriched = if (file.extension == "apk") enrichWithPackageInfo(pm, file) else file
+                    val enriched = if (file.extension == "apk") enrichWithPackageInfo(context, pm, file) else file
                     val done = completedCount.incrementAndGet()
                     val enrichProgress = 0.40f + 0.60f * (done.toFloat() / rawList.size)
                     onProgress(
@@ -337,9 +336,15 @@ object ApkScanner {
     }
 
     private fun enrichWithPackageInfo(
+        context: Context,
         pm: PackageManager,
         file: FoundPackageFile,
     ): FoundPackageFile {
+        // Restricted paths: parsed by the UID 0 process (see RootApkMetadata).
+        if (!File(file.path).canRead()) {
+            return enrichRestrictedPathWithRoot(context, pm, file)
+        }
+
         val archive = runCatching {
             val flags = PackageManager.GET_CONFIGURATIONS or PackageManager.GET_SERVICES
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -355,25 +360,8 @@ object ApkScanner {
         } else {
             @Suppress("DEPRECATION") archive.versionCode.toLong()
         }
-        val installedCode = runCatching {
-            val installed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageInfo(pkgName, PackageManager.PackageInfoFlags.of(0L))
-            } else {
-                @Suppress("DEPRECATION") pm.getPackageInfo(pkgName, 0)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                installed.longVersionCode
-            } else {
-                @Suppress("DEPRECATION") installed.versionCode.toLong()
-            }
-        }.getOrNull()
-
-        val state = when {
-            installedCode == null -> InstallState.NotInstalled
-            archiveCode == installedCode -> InstallState.SameVersion
-            archiveCode > installedCode -> InstallState.Newer
-            else -> InstallState.Older
-        }
+        val installedCode = installedVersionCode(pm, pkgName)
+        val state = installStateFor(archiveCode, installedCode)
 
         val hasCarService = archive.services?.any { service ->
             service.name.contains("MediaBrowserService", ignoreCase = true) ||
@@ -404,6 +392,44 @@ object ApkScanner {
             isAndroidAutoSupported = isAa,
             isWearOsSupported = archive.reqFeatures?.any { it.name == WatchAppCheck.WATCH_FEATURE } == true,
         )
+    }
+
+    /** Package/version via root read + PackageManager ([RootApkMetadata]). */
+    private fun enrichRestrictedPathWithRoot(
+        context: Context,
+        pm: PackageManager,
+        file: FoundPackageFile,
+    ): FoundPackageFile {
+        val info = RootApkMetadata.infoFor(context, file.path) ?: return file
+        return file.copy(
+            packageName = info.packageName,
+            versionCode = info.versionCode,
+            versionName = info.versionName,
+            installState = installStateFor(info.versionCode, installedVersionCode(pm, info.packageName)),
+            // Same chips as the readable path, now that the parser can supply them without a copy.
+            isAndroidAutoSupported = info.isAndroidAutoSupported,
+            isWearOsSupported = info.isWearOsSupported,
+        )
+    }
+
+    private fun installedVersionCode(pm: PackageManager, pkgName: String): Long? = runCatching {
+        val installed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(pkgName, PackageManager.PackageInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION") pm.getPackageInfo(pkgName, 0)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            installed.longVersionCode
+        } else {
+            @Suppress("DEPRECATION") installed.versionCode.toLong()
+        }
+    }.getOrNull()
+
+    private fun installStateFor(archiveCode: Long, installedCode: Long?): InstallState = when {
+        installedCode == null -> InstallState.NotInstalled
+        archiveCode == installedCode -> InstallState.SameVersion
+        archiveCode > installedCode -> InstallState.Newer
+        else -> InstallState.Older
     }
 
     private suspend fun scanRecursive(

@@ -15,6 +15,8 @@
     <string name="permission_usage_title">Usage access</string>
     <string name="permission_usage_desc">Optional — lets the Uninstall screen sort apps by last used and show individual app usage times.</string>
     <string name="back_cd">Back</string>
+    <string name="find_auto_delete_failed">查找自动删除失败</string>
+    <string name="restricted_needs_root">此操作需要 Root 权限</string>
     <string name="done_cd">Done</string>
     <string name="edit">Edit</string>
     <string name="file_size_gb">%1$.1f GB</string>

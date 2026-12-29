@@ -7,6 +7,7 @@ import androidx.core.content.FileProvider
 import app.pwhs.universalinstaller.BuildConfig
 import app.pwhs.universalinstaller.presentation.install.ApkScanner
 import app.pwhs.universalinstaller.presentation.install.FoundPackageFile
+import app.pwhs.universalinstaller.presentation.install.RestrictedRootFiles
 import app.pwhs.universalinstaller.presentation.install.ScanState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +40,27 @@ object InstallScanHelper {
     }
 
     /**
+     * Install-ready URI for a scanned entry, or null when it needs a privileged backend that is not
+     * available right now.
+     *
+     * Readable paths keep the previous FileProvider behaviour. Restricted paths
+     * (`Android/data/<pkg>`, `Android/obb/<pkg>`, `/data/data/<pkg>/cache`) are never openable by this
+     * uid — `MANAGE_EXTERNAL_STORAGE` does not cover other apps' `Android/data` — so the raw
+     * `file://` path is returned: the root backend's `RootTargetedInstaller.writeSplit()` sees a
+     * `directPath`, `rootCanRead()` passes, and `pm install-write <path>` reads it as uid 0. No copy
+     * is made here or anywhere downstream (metadata is read by
+     * [app.pwhs.universalinstaller.presentation.install.RootApkParser] straight from the file).
+     *
+     * Callers must surface a null instead of returning silently.
+     */
+    fun resolveInstallUri(context: Context, found: FoundPackageFile): Uri? {
+        val file = File(found.path)
+        if (file.canRead()) return resolveUriForFile(context, file)
+        if (!found.path.startsWith("/")) return null
+        if (!RestrictedRootFiles.hasRoot()) return null
+        return Uri.fromFile(file)
+    }
+    /**
      * Resolves a local `file://` URI or one of this app's own FileProvider URIs directly back
      * to a readable [File] so callers can avoid copying large APKs (100-500 MB) into `cacheDir`.
      */
@@ -70,22 +92,29 @@ object InstallScanHelper {
         return target.takeIf { it.exists() && it.isFile && it.canRead() }
     }
 
-    fun collectUrisFromScan(context: Context, found: List<FoundPackageFile>): List<Uri> {
-        return found.mapNotNull { entry ->
-            val f = File(entry.path)
-            if (!f.exists()) return@mapNotNull null
-            resolveUriForFile(context, f)
-        }
-    }
+    fun collectUrisFromScan(context: Context, found: List<FoundPackageFile>): List<Uri> =
+        found.mapNotNull { resolveInstallUri(context, it) }
 
-    suspend fun deleteFoundFiles(files: List<FoundPackageFile>) = withContext(Dispatchers.IO) {
-        files.forEach { entry ->
-            runCatching { File(entry.path).delete() }
-            if (!entry.originalPath.isNullOrBlank() && entry.originalPath != entry.path) {
-                runCatching {
-                    com.topjohnwu.superuser.Shell.cmd("rm -f \"${entry.originalPath}\"").exec()
+    /** Outcome of a batch delete; [failed] holds display names, never silent success. */
+    data class DeleteReport(val deleted: Int, val failed: List<String>)
+
+    suspend fun deleteFoundFiles(files: List<FoundPackageFile>): DeleteReport =
+        withContext(Dispatchers.IO) {
+            val privileged = mutableListOf<String>()
+            files.forEach { entry ->
+                val path = entry.originalPath?.takeIf { it.isNotBlank() } ?: entry.path
+                // File.exists()/delete() are only trustworthy for paths this uid can already open.
+                // Under Android/data a file that merely looks absent is unreadable, not deleted, so
+                // never report success for it — let uid 0 do the removal and verify afterwards.
+                if (RestrictedRootFiles.needsPrivilegedAccess(path)) {
+                    privileged += path
+                } else {
+                    val plain = runCatching { File(path).delete() }.getOrDefault(false)
+                    if (!plain) privileged += path
                 }
             }
+            val gone = RestrictedRootFiles.deleteAll(privileged).toSet()
+            val failed = privileged.filterNot { it in gone }
+            DeleteReport(files.size - failed.size, failed.map { it.substringAfterLast('/') })
         }
-    }
 }

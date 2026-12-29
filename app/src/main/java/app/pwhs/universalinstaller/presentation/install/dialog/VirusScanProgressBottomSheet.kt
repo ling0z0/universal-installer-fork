@@ -65,6 +65,7 @@ fun VirusScanProgressBottomSheet(
     pendingInstall: Boolean,
     onDismiss: () -> Unit,
     onProceedInstall: () -> Unit,
+    onSkipScanAndInstall: () -> Unit = onProceedInstall,
     onViewDetails: () -> Unit,
     onRetryScan: () -> Unit,
 ) {
@@ -288,7 +289,7 @@ fun VirusScanProgressBottomSheet(
                             Text(stringResource(R.string.dialog_cancel_btn))
                         }
                         OutlinedButton(
-                            onClick = onProceedInstall,
+                            onClick = onSkipScanAndInstall,
                             modifier = Modifier.weight(1.4f),
                         ) {
                             Text(

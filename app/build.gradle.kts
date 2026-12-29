@@ -83,7 +83,7 @@ android {
             .replace("\"", "\\\"")
 
     defaultConfig {
-        applicationId = "app.pwhs.universalinstaller"
+        applicationId = "app.universalinstaller"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 61
@@ -93,6 +93,20 @@ android {
         buildConfigField("String", "APKMIRROR_API_PASS", "\"${secretProp("APKMIRROR_API_PASS")}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // 固定产出 universal APK：一次性包含所有受支持的 ABI，不再按 -PabiFilter 切换。
+        // 即使 CI 仍传 -PabiFilter=all，也会被这里的 abiFilters 覆盖，结果始终是同一个全架构包。
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+        }
+    }
+
+    // 不再按 ABI 拆分 APK：关闭 splits，只产出一个包含全部 ABI 的 universal 包。
+    // 若以后想恢复“单架构 + universal”双产物，把 isEnable 改回 true 并保留 include/isUniversalApk。
+    splits {
+        abi {
+            isEnable = false
+        }
     }
 
     // Load signing config from key.properties (CI/CD)
@@ -269,6 +283,7 @@ dependencies {
     implementation(libs.bundles.ackpine.libsu)
     implementation(libs.libsu.core)
     implementation(libs.libsu.service)
+    implementation(libs.libsu.nio)
 
     // App Updater module — opensource flavor only. Keeps Google Play build free of self-updating code.
     "opensourceImplementation"(project(":updater"))

@@ -1,5 +1,6 @@
 package app.pwhs.universalinstaller.di
 
+import android.app.Application
 import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import app.pwhs.universalinstaller.BuildConfig
@@ -35,6 +36,7 @@ import app.pwhs.universalinstaller.presentation.manage.ManageViewModel
 import app.pwhs.universalinstaller.presentation.manage.logs.UninstallLogsViewModel
 import app.pwhs.universalinstaller.presentation.setting.backup.BackupViewModel
 import app.pwhs.universalinstaller.presentation.setting.security.SecurityViewModel
+import com.topjohnwu.superuser.nio.FileSystemManager
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -53,6 +55,9 @@ import org.koin.dsl.module
 import ru.solrudev.ackpine.installer.PackageInstaller
 import ru.solrudev.ackpine.uninstaller.PackageUninstaller
 import timber.log.Timber
+import app.pwhs.core.util.ApkContentAccessor
+import app.pwhs.universalinstaller.privileged.PrivilegedServiceClient
+import app.pwhs.universalinstaller.util.LibsuApkContentAccessor
 
 val appModule = module {
     // Process-scoped coroutine scope for work that must outlive any single activity/VM —
@@ -61,6 +66,27 @@ val appModule = module {
     single<CoroutineScope>(qualifier = org.koin.core.qualifier.named("appScope")) {
         CoroutineScope(SupervisorJob() + Dispatchers.Default)
     }
+
+    // Root file accessor backed by libsu nio. The provider is evaluated lazily per call,
+    // so a PrivilegedServiceClient reconnect (root process restart) yields a fresh
+    // FileSystemManager without rebuilding this singleton.
+    single<ApkContentAccessor> {
+        val appContext = androidContext()
+        LibsuApkContentAccessor(
+            fileSystemManagerProvider = {
+                runCatching {
+                    val application = appContext.applicationContext as Application
+                    PrivilegedServiceClient.obtain(application)?.let { service ->
+                        service.fileSystemService?.let { binder ->
+                            FileSystemManager.getRemote(binder)
+                        }
+                    }
+                }.onFailure { Timber.w(it, "LibsuApkContentAccessor: getRemote failed") }
+                    .getOrNull()
+            },
+        ).also { ApkContentAccessor.fallback = it }
+    }
+
     single { PackageInstaller.getInstance(get()) }
     single { PackageUninstaller.getInstance(get()) }
     factory { (handle: SavedStateHandle) -> SessionDataRepositoryImpl(handle) }
@@ -97,9 +123,6 @@ val appModule = module {
                             Timber.tag("KtorHttp").d(message)
                         }
                     }
-                    // HEADERS logs method/URL/status/headers without dumping request bodies —
-                    // keeps multipart APK uploads out of logcat. Bump to LogLevel.BODY when
-                    // you need to inspect JSON payloads (VT responses etc.).
                     level = LogLevel.HEADERS
                     sanitizeHeader { header ->
                         header.equals("Authorization", ignoreCase = true) ||
@@ -118,11 +141,15 @@ val appModule = module {
         )
     }
     single { VirusTotalService(get()) }
-    single { VirusDetecScanner(get<VirusDetecService>()) }
-    single { VirusTotalScanner(get<VirusTotalService>()) }
-    single { OfflineStaticScanner() }
+
+    // scanner 自己持有 accessor：VirusTotal 的流式上传、DexTracker 的扫描都从这里取字节，
+    // 只给 ViewModel 注入而漏掉 scanner，受限目录的 APK 依旧会被降级成 contentResolver 复制。
+    single { VirusDetecScanner(get<VirusDetecService>(), get()) }
+    single { VirusTotalScanner(get<VirusTotalService>(), contentAccessor = get()) }
+    single { OfflineStaticScanner(contentAccessor = get()) }
     single { MockSecurityScanner() }
     single<SecurityPreferencesDataSource> { DefaultSecurityPreferencesDataSource() }
+
     single {
         SecurityScannerOrchestrator(
             scanners = mapOf(
@@ -132,6 +159,7 @@ val appModule = module {
                 ScannerProviderId.MOCK to get<MockSecurityScanner>(),
             ),
             preferencesDataSource = get(),
+            contentAccessor = get(),
         )
     }
     single { VirusTotalNotifier(get()) }
@@ -166,6 +194,7 @@ val appModule = module {
             get(), get(), get(), get(), get(), get(),
             get(qualifier = org.koin.core.qualifier.named("appScope")),
             get(),
+            get<ApkContentAccessor>(),
         )
     }
     viewModelOf(::VirusTotalSettingViewModel)
@@ -180,5 +209,3 @@ val appModule = module {
     viewModelOf(::BackupViewModel)
     viewModelOf(::SecurityViewModel)
 }
-
-

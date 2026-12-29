@@ -1,5 +1,6 @@
 package app.pwhs.core.domain.scanner.impl
 
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import app.pwhs.core.data.local.SharedPrefsKeys
@@ -22,6 +23,8 @@ import app.pwhs.core.network.VirusDetecApiException
 import app.pwhs.core.network.VirusDetecService
 import app.pwhs.core.network.VirusTotalKeyManager
 import app.pwhs.core.network.VirusTotalQuotaStore
+import app.pwhs.core.util.ApkContentAccessor
+import app.pwhs.core.util.ApkUploadSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -36,6 +39,7 @@ import java.util.zip.ZipInputStream
 
 class VirusDetecScanner(
     private val service: VirusDetecService = VirusDetecService(),
+    private val contentAccessor: ApkContentAccessor? = null,
 ) : ApkSecurityScanner {
 
     override val providerId: ScannerProviderId = ScannerProviderId.VIRUSDETEC
@@ -50,7 +54,8 @@ class VirusDetecScanner(
     )
 
     companion object {
-        const val MAX_FILE_SIZE_BYTES = 650L * 1024 * 1024 // 650 MB
+        const val MAX_FILE_SIZE_BYTES = 650L * 1024 * 1024
+        private const val APK_MIME = "application/vnd.android.package-archive"
     }
 
     override suspend fun isConfigured(context: Context): Boolean = true
@@ -164,6 +169,7 @@ class VirusDetecScanner(
             service.syncTokenProvider = { SyncTokenStore.getValidToken(context) }
         }
         VirusTotalQuotaStore.syncWithServer(service)
+
         // 1. File size verification (with Tier-2 base.apk extraction for oversized bundles)
         val rawFileSize = if (metadata.fileSizeBytes > 0) metadata.fileSizeBytes else queryFileSize(context, uri)
         var extractedBaseApk: File? = null
@@ -177,12 +183,9 @@ class VirusDetecScanner(
                 send(ScanStep.Hashing(0))
                 extractedBaseApk = extractBaseApkFromBundle(context, uri)
                 if (extractedBaseApk != null && extractedBaseApk.length() in 1L..capabilities.maxFileSizeBytes) {
-                    Timber.i(
-                        "VirusDetecScanner: oversized bundle (${rawFileSize / (1024 * 1024)} MB) -> scanning extracted base.apk (${extractedBaseApk.length() / (1024 * 1024)} MB)",
-                    )
                     effectiveUri = Uri.fromFile(extractedBaseApk)
                     effectiveFileSize = extractedBaseApk.length()
-                    sha256 = "" // Must compute SHA-256/MD5 of extracted base.apk, not the outer bundle
+                    sha256 = ""
                     md5 = ""
                 } else {
                     runCatching { extractedBaseApk?.delete() }
@@ -200,11 +203,13 @@ class VirusDetecScanner(
             md5 = metadata.md5
         }
 
-        // 2. Hash calculation
+        // 2. Hash —— 只走 accessor，它内部已覆盖 resolver / FileInputStream / root 全链路
         if (sha256.isBlank()) {
             send(ScanStep.Hashing(0))
             val computed = runCatching {
-                context.contentResolver.openInputStream(effectiveUri)?.use { service.computeHashes(it) }
+                val input = contentAccessor?.openStream(context, effectiveUri)
+                    ?: context.contentResolver.openInputStream(effectiveUri)
+                input?.use { service.computeHashes(it) }
             }.getOrNull()
 
             if (computed == null || computed.sha256.isBlank()) {
@@ -217,11 +222,13 @@ class VirusDetecScanner(
             send(ScanStep.Hashing(100))
         } else if (md5.isBlank()) {
             md5 = runCatching {
-                context.contentResolver.openInputStream(effectiveUri)?.use { service.computeHashes(it).md5 }
+                val input = contentAccessor?.openStream(context, effectiveUri)
+                    ?: context.contentResolver.openInputStream(effectiveUri)
+                input?.use { service.computeHashes(it).md5 }
             }.getOrNull().orEmpty()
         }
 
-        // 3. Fast Cache Lookup
+        // 3. Cache lookup
         send(ScanStep.LookupCache(sha256))
         val lookupResult = lookupHash(
             context,
@@ -245,19 +252,107 @@ class VirusDetecScanner(
             }
         }
 
-        // 4. Upload Check
         if (!options.allowUpload) {
             runCatching { extractedBaseApk?.delete() }
             send(ScanStep.Failed(ScanError.NotFound(providerId, sha256)))
             return@channelFlow
         }
 
-        // 5. Binary Upload and SSE Processing
-        val directFile = extractedBaseApk ?: if (effectiveUri.scheme == android.content.ContentResolver.SCHEME_FILE) {
-            effectiveUri.path?.let(::File)?.takeIf { it.isFile && it.canRead() }
-        } else {
-            null
+        // 5. Upload —— channel → stream → tempFile
+        val accessor = contentAccessor
+        val uploadSource = ApkUploadSource.probe(accessor, context, effectiveUri, "VirusDetecScanner") {
+            metadata.fileSizeBytes.takeIf { it > 0L } ?: effectiveFileSize
         }
+
+        if (uploadSource != null && accessor != null) {
+            val uploadLength = uploadSource.length
+            // 零副本上传
+            try {
+                send(ScanStep.Uploading(progressPercent = 0, bytesUploaded = 0L, totalBytes = uploadLength))
+                val ticketRes = service.createUploadTicket(sha256, uploadLength, options.preferredLanguage)
+                if (ticketRes.isFailure) {
+                    val err = mapExceptionToScanError(ticketRes.exceptionOrNull())
+                    syncQuotaExhaustedIfRateLimited(context, err)
+                    send(ScanStep.Failed(err))
+                    return@channelFlow
+                }
+                val ticket = ticketRes.getOrThrow()
+
+                // 每次重试时重新打开来源：命中 channel 就重开 channel，否则重开流
+                val onProgress: (Int) -> Unit = { pct ->
+                    val sent = (uploadLength * pct / 100).coerceAtMost(uploadLength)
+                    trySend(ScanStep.Uploading(progressPercent = pct, bytesUploaded = sent, totalBytes = uploadLength))
+                }
+                val uploadRes = if (uploadSource.viaChannel) {
+                    service.uploadBinaryChannel(
+                        ticket.uploadUrl,
+                        uploadLength,
+                        APK_MIME,
+                        { accessor.openChannel(context, effectiveUri) },
+                        onProgress,
+                    )
+                } else {
+                    service.uploadBinaryStream(
+                        ticket.uploadUrl,
+                        uploadLength,
+                        APK_MIME,
+                        { accessor.openStream(context, effectiveUri) },
+                        onProgress,
+                    )
+                }
+                if (uploadRes.isFailure) {
+                    val err = mapExceptionToScanError(uploadRes.exceptionOrNull())
+                    syncQuotaExhaustedIfRateLimited(context, err)
+                    send(ScanStep.Failed(err))
+                    return@channelFlow
+                }
+
+                send(ScanStep.Queued(queuePosition = null, message = "Scan queued", analysisId = ticket.jobId))
+                val startRes = service.startScan(
+                    jobId = ticket.jobId,
+                    language = options.preferredLanguage,
+                    appName = metadata.appName,
+                )
+                if (startRes.isFailure) {
+                    val err = mapExceptionToScanError(startRes.exceptionOrNull())
+                    syncQuotaExhaustedIfRateLimited(context, err)
+                    send(ScanStep.Failed(err))
+                    return@channelFlow
+                }
+                recordBuiltInQuotaUsed(context, sha256)
+                service.watchScanStream(ticket.jobId, options.preferredLanguage).collect { update ->
+                    when (update.status) {
+                        "COMPLETED" -> {
+                            val finalResult = update.report?.toSecurityScanResult(providerId) ?: SecurityScanResult(
+                                providerId = ScannerProviderId.VIRUSDETEC,
+                                sha256 = sha256,
+                                verdict = app.pwhs.core.domain.scanner.ScannerVerdict.SAFE,
+                            )
+                            send(ScanStep.Completed(finalResult))
+                        }
+                        "FAILED" -> {
+                            val err = mapErrorCodeToScanError(update.errorCode, update.message)
+                            syncQuotaExhaustedIfRateLimited(context, err)
+                            send(ScanStep.Failed(err))
+                        }
+                        else -> {
+                            send(ScanStep.Analyzing(progressPercent = update.progressPercent, stageDescription = update.message))
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "VirusDetecScanner stream upload failed")
+                send(ScanStep.Failed(mapExceptionToScanError(e)))
+            }
+            return@channelFlow
+        }
+
+        // 兜底：tempFile 路径（accessor 不可用或拿不到流）
+        val directFile = extractedBaseApk ?: if (effectiveUri.scheme == ContentResolver.SCHEME_FILE) {
+            effectiveUri.path?.let(::File)?.takeIf { it.isFile && it.canRead() }
+        } else null
         val tempFile = directFile ?: createTempUploadFile(context, effectiveUri, fileName)
         val shouldDeleteTemp = extractedBaseApk != null || directFile == null
         if (tempFile == null || !tempFile.exists()) {
@@ -313,8 +408,6 @@ class VirusDetecScanner(
                 return@channelFlow
             }
 
-            // Record quota immediately once the server accepts startScan (not waiting for SSE COMPLETED)
-            // so cancellations or stream drops cannot cause local/server quota drift.
             recordBuiltInQuotaUsed(context, sha256)
 
             VirusDetecSseWatcher.awaitTerminalResult(
@@ -350,17 +443,8 @@ class VirusDetecScanner(
     private fun mapExceptionToScanError(t: Throwable?): ScanError {
         if (t is VirusDetecApiException) {
             return when (t.errorCode) {
-                "RATE_LIMITED", "ERR_RATE_LIMITED" -> ScanError.RateLimited(
-                    providerId,
-                    retryAfterSeconds = t.rateLimit?.reset,
-                    message = t.message,
-                )
-                "FILE_TOO_LARGE", "ERR_FILE_TOO_LARGE" -> ScanError.FileTooLarge(
-                    providerId,
-                    MAX_FILE_SIZE_BYTES,
-                    MAX_FILE_SIZE_BYTES,
-                    message = t.message,
-                )
+                "RATE_LIMITED", "ERR_RATE_LIMITED" -> ScanError.RateLimited(providerId, retryAfterSeconds = t.rateLimit?.reset, message = t.message)
+                "FILE_TOO_LARGE", "ERR_FILE_TOO_LARGE" -> ScanError.FileTooLarge(providerId, MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_BYTES, message = t.message)
                 "INVALID_API_KEY", "ERR_INVALID_API_KEY" -> ScanError.InvalidApiKey(providerId, t.message)
                 "TIMEOUT", "SCAN_TIMEOUT", "ERR_SCAN_TIMEOUT" -> ScanError.Timeout(providerId, 60_000L, t.message)
                 else -> when (t.httpCode) {

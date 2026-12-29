@@ -51,7 +51,6 @@ internal object RootApkScanner {
         val result = runCatching { Shell.cmd(cmd).exec() }.getOrNull() ?: return
         if (!result.isSuccess) return
 
-        val stageDir = File(context.cacheDir, "scanned_root")
         val ourPackage = context.packageName
 
         for (line in result.out) {
@@ -69,27 +68,13 @@ internal object RootApkScanner {
             val ext = origFile.extension.lowercase()
             if (ext !in supportedExtensions) continue
 
-            // If file is in a root-restricted directory not readable by our app process,
-            // stage it into our cache directory via root so we can parse package metadata, load icon, and install it.
-            val accessiblePath = if (!origFile.canRead()) {
-                val safeParent = origFile.parentFile?.name?.replace(Regex("[^a-zA-Z0-9._-]"), "_") ?: "app"
-                val safeName = "${safeParent}_${origFile.name}"
-                val staged = File(stageDir, safeName)
-                val stageCmd = "MY_UID=\$(stat -c \"%u:%g\" \"${context.applicationInfo.dataDir}\"); mkdir -p \"${stageDir.absolutePath}\"; cp \"$path\" \"${staged.absolutePath}\"; chown -R \"\$MY_UID\" \"${stageDir.absolutePath}\"; chmod 644 \"${staged.absolutePath}\""
-                val stageResult = runCatching { Shell.cmd(stageCmd).exec() }.getOrNull()
-                if (stageResult?.isSuccess == true && staged.exists() && staged.canRead()) {
-                    staged.absolutePath
-                } else {
-                    path
-                }
-            } else {
-                path
-            }
-
+            // Keep the real path. Do not root-cp into cache/scanned_root — install backends
+            // that hold root (or a privileged session) can read the original location and
+            // stream into the package installer without a second copy under this app's data dir.
             out[path] = FoundPackageFile(
-                path = accessiblePath,
+                path = path,
                 name = origFile.name,
-                sizeBytes = if (sizeBytes > 0L) sizeBytes else origFile.length(),
+                sizeBytes = if (sizeBytes > 0L) sizeBytes else runCatching { origFile.length() }.getOrDefault(0L),
                 modifiedMillis = modifiedMillis,
                 extension = ext,
                 originalPath = path,

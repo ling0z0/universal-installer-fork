@@ -1,6 +1,7 @@
 package app.pwhs.universalinstaller.presentation.install.components
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,11 +25,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,6 +44,9 @@ import app.pwhs.core.ui.ApkFileIconData
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.presentation.install.FoundPackageFile
 import app.pwhs.universalinstaller.presentation.install.InstallState
+import app.pwhs.universalinstaller.presentation.install.RootApkMetadata
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 import java.io.File
@@ -68,21 +78,49 @@ internal fun FoundRow(
                 modifier = Modifier.size(40.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                SubcomposeAsyncImage(
-                    model = coil3.request.ImageRequest.Builder(context)
-                        .data(ApkFileIconData(file.path))
-                        .build(),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp)),
-                    error = {
+                // Readable: Coil. Restricted: root unzip of icon entry into memory (no whole-APK temp file).
+                val pathReadable = remember(file.path) { File(file.path).canRead() }
+                if (pathReadable) {
+                    SubcomposeAsyncImage(
+                        model = coil3.request.ImageRequest.Builder(context)
+                            .data(ApkFileIconData(file.path))
+                            .build(),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp)),
+                        error = {
+                            Icon(
+                                imageVector = Icons.Rounded.Android,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        },
+                        success = { SubcomposeAsyncImageContent() }
+                    )
+                } else {
+                    // Never touch root from composition: the first parse for a path forks a shell and,
+                    // when the su prompt is pending, blocks until the user answers — on the frame
+                    // thread that is an ANR. Parse off the main thread and let the generic icon show
+                    // until the bitmap arrives.
+                    var rootIcon by remember(file.path) { mutableStateOf<Bitmap?>(null) }
+                    LaunchedEffect(file.path) {
+                        rootIcon = withContext(Dispatchers.IO) {
+                            RootApkMetadata.iconBitmap(context, file.path)
+                        }
+                    }
+                    if (rootIcon != null) {
+                        Image(
+                            bitmap = rootIcon!!.asImageBitmap(),
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp)),
+                        )
+                    } else {
                         Icon(
                             imageVector = Icons.Rounded.Android,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                         )
-                    },
-                    success = { SubcomposeAsyncImageContent() }
-                )
+                    }
+                }
             }
             Spacer(Modifier.size(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -95,8 +133,9 @@ internal fun FoundRow(
                 )
                 val sizeStr = Formatter.formatShortFileSize(context, file.sizeBytes)
                 val dateStr = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(file.modifiedMillis))
+                val versionBit = file.versionName?.takeIf { it.isNotBlank() }?.let { " · v$it" }.orEmpty()
                 Text(
-                    text = "${file.extension.uppercase()} · $sizeStr · $dateStr",
+                    text = "${file.extension.uppercase()} · $sizeStr · $dateStr$versionBit",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

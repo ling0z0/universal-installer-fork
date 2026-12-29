@@ -6,12 +6,20 @@ import org.json.JSONArray
 import timber.log.Timber
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
+import app.pwhs.core.util.ApkContentAccessor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 object DexTrackerScanner {
 
@@ -158,28 +166,67 @@ object DexTrackerScanner {
     /**
      * Scans an APK from a Uri (file or content) using application context rules.
      */
-    fun scanApk(context: android.content.Context, uri: Uri): List<TrackerInfo> {
+    fun scanApk(context: android.content.Context, uri: Uri, accessor: ApkContentAccessor? = null): List<TrackerInfo> =
+        scanApk(context, uri, accessor) {}
+
+    suspend fun scanApkCancellable(
+        context: android.content.Context,
+        uri: Uri,
+        accessor: ApkContentAccessor? = null,
+    ): List<TrackerInfo> = withContext(Dispatchers.IO) {
+        val job = currentCoroutineContext()[Job]
+        scanApk(context, uri, accessor) { job?.ensureActive() }
+    }
+
+    private fun scanApk(
+        context: android.content.Context,
+        uri: Uri,
+        accessor: ApkContentAccessor?,
+        ensureActive: () -> Unit,
+    ): List<TrackerInfo> {
         val (_, trie) = getOrLoadRules(context)
-        return try {
+
+        // 1. 原逻辑：file 直接 ZipFile / 其他走 resolver
+        try {
+            ensureActive()
             if (uri.scheme == "file") {
                 val path = uri.path
                 if (path != null) {
                     val file = File(path)
                     if (file.exists() && file.length() > 0) {
-                        return scanApk(file, trie)
+                        return scanApk(file, trie, ensureActive)
                     }
                 }
             }
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 BufferedInputStream(stream, 64 * 1024).use { bis ->
-                    scanApkStream(bis, trie)
+                    return scanApkStream(bis, trie, ensureActive)
                 }
-            } ?: emptyList()
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
-            Timber.w(t, "DexTrackerScanner: failed to scan uri %s", uri)
+            Timber.w(t, "DexTrackerScanner: primary scan failed for %s", uri)
+        }
+
+        // 2. accessor 零副本 fallback
+        ensureActive()
+        val accessorStream = accessor?.openStream(context, uri)
+        if (accessorStream == null) {
+            Timber.w("DexTrackerScanner: accessor unavailable for %s (injected=%s)", uri, accessor != null)
+            return emptyList()
+        }
+        return try {
+            BufferedInputStream(accessorStream, 64 * 1024).use { bis ->
+                scanApkStream(bis, trie, ensureActive)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Timber.w(t, "DexTrackerScanner: accessor scan failed for %s", uri)
             emptyList()
         }
-    }
+}
 
     /**
      * Scans an APK file for trackers matching the loaded Exodus Privacy rules.
@@ -190,6 +237,14 @@ object DexTrackerScanner {
     }
 
     internal fun scanApk(apkFile: File, trie: TrackerTrie): List<TrackerInfo> {
+        return scanApk(apkFile, trie) {}
+    }
+
+    private fun scanApk(
+        apkFile: File,
+        trie: TrackerTrie,
+        ensureActive: () -> Unit,
+    ): List<TrackerInfo> {
         if (!apkFile.exists() || apkFile.length() <= 0) return emptyList()
         val detectedTrackers = LinkedHashMap<Int, TrackerInfo>()
 
@@ -197,15 +252,18 @@ object DexTrackerScanner {
             ZipFile(apkFile).use { zip ->
                 val entries = zip.entries()
                 while (entries.hasMoreElements()) {
+                    ensureActive()
                     val entry = entries.nextElement()
                     if (entry.name.startsWith("classes") && entry.name.endsWith(".dex")) {
                         zip.getInputStream(entry).use { dexStream ->
-                            val dexBytes = dexStream.readBytes()
-                            scanDexBytes(dexBytes, trie, detectedTrackers)
+                            val dexBytes = dexStream.readBytesCancellable(ensureActive)
+                            scanDexBytes(dexBytes, trie, detectedTrackers, ensureActive)
                         }
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             Timber.w(t, "DexTrackerScanner: failed to scan %s", apkFile.path)
         }
@@ -217,18 +275,29 @@ object DexTrackerScanner {
      * Scans an APK from a streaming InputStream using the TrackerTrie.
      */
     internal fun scanApkStream(stream: InputStream, trie: TrackerTrie): List<TrackerInfo> {
+        return scanApkStream(stream, trie) {}
+    }
+
+    private fun scanApkStream(
+        stream: InputStream,
+        trie: TrackerTrie,
+        ensureActive: () -> Unit,
+    ): List<TrackerInfo> {
         val detectedTrackers = LinkedHashMap<Int, TrackerInfo>()
         try {
             val zis = ZipInputStream(stream)
             var entry = zis.nextEntry
             while (entry != null) {
+                ensureActive()
                 if (entry.name.startsWith("classes") && entry.name.endsWith(".dex")) {
-                    val dexBytes = zis.readBytes()
-                    scanDexBytes(dexBytes, trie, detectedTrackers)
+                    val dexBytes = zis.readBytesCancellable(ensureActive)
+                    scanDexBytes(dexBytes, trie, detectedTrackers, ensureActive)
                 }
                 zis.closeEntry()
                 entry = zis.nextEntry
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             Timber.w(t, "DexTrackerScanner: failed to scan APK stream")
         }
@@ -244,6 +313,7 @@ object DexTrackerScanner {
         dexBytes: ByteArray,
         trie: TrackerTrie,
         detectedTrackers: MutableMap<Int, TrackerInfo>,
+        ensureActive: () -> Unit = {},
     ) {
         if (dexBytes.size < 112) return
         val buffer = ByteBuffer.wrap(dexBytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -270,6 +340,7 @@ object DexTrackerScanner {
 
         // Extract class descriptors
         for (i in 0 until classDefsSize) {
+            if ((i and 0xFF) == 0) ensureActive()
             val classDefOffset = classDefsOff + (i * 32)
             if (classDefOffset + 4 > dexBytes.size) break
             val classIdx = buffer.getInt(classDefOffset)
@@ -297,9 +368,22 @@ object DexTrackerScanner {
                             )
                         }
                     }
+
                 }
             }
         }
+    }
+
+    private fun InputStream.readBytesCancellable(ensureActive: () -> Unit): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            ensureActive()
+            val count = read(buffer)
+            if (count < 0) break
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
     }
 
     private fun readDexClassString(dexBytes: ByteArray, offset: Int): String? {

@@ -1,5 +1,6 @@
 package app.pwhs.universalinstaller.presentation.install.components
 
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.os.Build
@@ -61,6 +62,7 @@ import app.pwhs.core.install.BundleArchiveFallbackReader
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.presentation.install.ApkScanner
 import app.pwhs.universalinstaller.presentation.install.FoundPackageFile
+import app.pwhs.universalinstaller.presentation.install.RootApkMetadata
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -113,7 +115,7 @@ fun RecentApksSection(
                     val pm = context.packageManager
                     val cacheDir = context.cacheDir
                     val cachedByFile = cached.associateBy { it.file }
-                    files.map { file -> cachedByFile[file] ?: loadApkVisual(pm, cacheDir, file) }
+                    files.map { file -> cachedByFile[file] ?: loadApkVisual(context, pm, cacheDir, file) }
                 }
             }
         } else {
@@ -265,15 +267,39 @@ fun RecentApksSection(
 }
 
 private fun loadApkVisual(
+    context: Context,
     pm: PackageManager,
     cacheDir: File,
     file: FoundPackageFile,
 ): RecentApkUiItem {
     val fallbackLabel = file.name.substringBeforeLast('.')
+    // 受限目录（别的应用的 Android/data、/data/data）里的包这个 uid 打不开，
+    // PackageManager.getPackageArchiveInfo 和 ZipFile 都会失败 → 以前这里只能出占位图标。
+    // 改由 root 进程原地解析，不复制文件、不落缓存。
+    if (!File(file.path).canRead()) return readRestrictedApkVisual(context, file, fallbackLabel)
     if (file.extension == "apk") {
         return readSingleApkVisual(pm, file, file.path, fallbackLabel)
     }
     return readBundleVisual(pm, cacheDir, file, fallbackLabel)
+}
+
+/**
+ * 受限路径的图标/包名。只有单个 APK 能这样读：
+ * 归档包（xapk/apkm/apks）要先把 base.apk 解出来才能问 PackageManager，
+ * 那条路必然产生拷贝，这里宁可退回占位图标也不复制用户的包。
+ */
+private fun readRestrictedApkVisual(
+    context: Context,
+    file: FoundPackageFile,
+    fallbackLabel: String,
+): RecentApkUiItem {
+    if (file.extension != "apk") {
+        return RecentApkUiItem(file = file, label = fallbackLabel, icon = null)
+    }
+    val icon = RootApkMetadata.iconBitmap(context, file.path)?.asImageBitmap()
+    // RootApkMetadata 只回包名/版本，没有应用名（应用名要解析 resources.arsc，需要真实路径），
+    // 因此标签仍用文件名，和以前 PackageManager 失败时的表现一致，只是图标变成真的。
+    return RecentApkUiItem(file = file, label = fallbackLabel, icon = icon)
 }
 
 private fun readSingleApkVisual(

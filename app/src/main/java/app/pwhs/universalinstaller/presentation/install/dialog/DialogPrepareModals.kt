@@ -23,6 +23,7 @@ fun DialogPrepareModals(
     scanSheetPendingInstall: Boolean = false,
     onDismissScanProgressSheet: () -> Unit = {},
     onProceedInstallFromScan: () -> Unit = {},
+    onSkipScanAndInstall: () -> Unit = onProceedInstallFromScan,
     onRetryScan: () -> Unit = {},
     billingManager: BillingManager = koinInject(),
 ) {
@@ -50,6 +51,7 @@ fun DialogPrepareModals(
             pendingInstall = scanSheetPendingInstall,
             onDismiss = onDismissScanProgressSheet,
             onProceedInstall = onProceedInstallFromScan,
+            onSkipScanAndInstall = onSkipScanAndInstall,
             onViewDetails = { showVtDetailFromScanSheet = true },
             onRetryScan = onRetryScan,
         )

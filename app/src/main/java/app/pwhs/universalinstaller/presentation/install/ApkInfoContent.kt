@@ -82,6 +82,7 @@ import kotlinx.coroutines.withContext
 internal fun ApkInfoContent(
     apkInfo: ApkInfo,
     onInstall: () -> Unit,
+    onSkipScanAndInstall: (() -> Unit)? = null,
     onCancel: () -> Unit,
     onCheckVirusTotal: () -> Unit = {},
     attachedObbFiles: List<AttachedObb> = emptyList(),
@@ -486,6 +487,7 @@ internal fun ApkInfoContent(
             showVtKeyDialog = showVtKeyDialog,
             onDismissVtKeyDialog = { showVtKeyDialog = false },
             onInstall = onInstall,
+            onSkipScanAndInstall = onSkipScanAndInstall ?: onInstall,
             onCheckVirusTotal = onCheckVirusTotal,
             onToggleSplit = onToggleSplit,
             onUpgradeProClick = onUpgradeProClick,

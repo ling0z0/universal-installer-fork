@@ -35,6 +35,7 @@ internal fun ApkInfoModals(
     showVtKeyDialog: Boolean,
     onDismissVtKeyDialog: () -> Unit,
     onInstall: () -> Unit,
+    onSkipScanAndInstall: () -> Unit = onInstall,
     onCheckVirusTotal: () -> Unit,
     onToggleSplit: (Int) -> Unit = {},
     onUpgradeProClick: (() -> Unit)? = null,
@@ -111,6 +112,10 @@ internal fun ApkInfoModals(
             onProceedInstall = {
                 onDismissScanProgressSheet()
                 onInstall()
+            },
+            onSkipScanAndInstall = {
+                onDismissScanProgressSheet()
+                onSkipScanAndInstall()
             },
             onViewDetails = onShowVtDetailSheet,
             onRetryScan = onCheckVirusTotal,

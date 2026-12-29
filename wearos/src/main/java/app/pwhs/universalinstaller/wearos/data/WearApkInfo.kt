@@ -15,7 +15,7 @@ data class WearApkInfo(
     val targetSdk: Int = 0,
     val isBundle: Boolean,
     val sizeBytes: Long,
-    /** Absolute path to the cached package file in internal storage. */
+    /** Absolute package file path, in the app cache or public Downloads. */
     val cachedFilePath: String,
     /** Read once when the package lands, so the list never parses an archive while scrolling. */
     val declaresWatchFeature: Boolean = false,
@@ -23,4 +23,5 @@ data class WearApkInfo(
     val installedVersionCode: Long? = null,
     val permissions: List<String> = emptyList(),
     val receivedAt: Long = System.currentTimeMillis(),
+    val contentUri: String? = null,
 )

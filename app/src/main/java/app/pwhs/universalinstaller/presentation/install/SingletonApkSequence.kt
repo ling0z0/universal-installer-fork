@@ -29,8 +29,19 @@ class SingletonApkSequence(private val uri: Uri, context: Context) : CloseableSe
             // on disk has no `.apk` suffix, so the parse returns null and we surface a
             // misleading "file is corrupt" error. Fall back to copying the bytes into a
             // `.apk`-named cache file and reparse from there.
-            private val apk = Apk.fromUri(uri, applicationContext, cancellationSignal)
-                ?: parseViaCachedCopy()
+            //
+            // A restricted path (Android/data, /data/data caches) is different: this uid can never
+            // open it, so both fromUri and the fallback copy are guaranteed to fail. Returning null
+            // here avoids a doomed copy attempt and lets InstallApkSplitsHelper synthesise the Base
+            // entry from the raw path — the root backend installs it with no copy at all.
+            private val restricted = uri.scheme == "file" &&
+                uri.path?.let { !File(it).canRead() } == true
+
+            private val apk = if (restricted) {
+                null
+            } else {
+                Apk.fromUri(uri, applicationContext, cancellationSignal) ?: parseViaCachedCopy()
+            }
             private var isYielded = false
 
             override fun hasNext(): Boolean {

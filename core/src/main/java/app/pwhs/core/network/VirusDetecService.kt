@@ -5,6 +5,7 @@ import app.pwhs.core.domain.model.FalsePositiveResponse
 import app.pwhs.core.domain.model.FalsePositiveSampleUpload
 import app.pwhs.core.domain.model.LookupRequest
 import app.pwhs.core.domain.model.LookupResponse
+import app.pwhs.core.domain.model.ProStatusResponse
 import app.pwhs.core.domain.model.ScanReport
 import app.pwhs.core.domain.model.ScanStepUpdate
 import app.pwhs.core.domain.model.UploadTicketResponse
@@ -32,6 +33,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
+import java.nio.channels.FileChannel
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -49,7 +51,8 @@ open class VirusDetecService(
         const val FALLBACK_BASE_URL = "https://virusdetec.nguyenquangminh623.workers.dev"
         const val DEFAULT_CLIENT_API_KEY = "vd_client_live_u89b21f00a"
         const val NETWORK_ERROR_TAG = "__NETWORK_ERROR__"
-
+        const val APK_MIME = "application/vnd.android.package-archive"
+        
         val defaultClient: HttpClient by lazy {
             HttpClient(OkHttp) {
                 install(HttpTimeout) {
@@ -60,7 +63,7 @@ open class VirusDetecService(
             }
         }
     }
-
+    
     private val httpHelper: VirusDetecHttpHelper = VirusDetecHttpHelper(
         client = client,
         baseUrl = baseUrl,
@@ -71,7 +74,6 @@ open class VirusDetecService(
         syncTokenProvider = { syncTokenProvider?.invoke() },
         appFlavorProvider = { appFlavorProvider?.invoke() },
     )
-
     data class ApkHashes(
         val sha256: String,
         val md5: String,
@@ -101,14 +103,14 @@ open class VirusDetecService(
         }
         digest.digest().joinToString("") { "%02x".format(it) }
     }
-
+    
     suspend fun checkHealth(): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatching {
             val response: HttpResponse = client.get("$baseUrl/health")
             response.status.isSuccess()
         }
     }
-
+    
     open suspend fun getServerTime(): Result<ServerTimeResponse> = withContext(Dispatchers.IO) {
         runCatching {
             val response = httpHelper.executeWithFallback { url ->
@@ -125,7 +127,6 @@ open class VirusDetecService(
             )
         }
     }
-
     internal fun buildLookupPayload(request: LookupRequest): JSONObject = JSONObject().apply {
         put("sha256", request.sha256)
         val normalizedMd5 = request.md5.trim().lowercase()
@@ -158,15 +159,15 @@ open class VirusDetecService(
                     setBody(payload.toString())
                 }
             }
-
+            
             if (!response.status.isSuccess()) {
                 httpHelper.handleApiError(response)
             }
-
+            
             parseLookupResponse(JSONObject(response.bodyAsText()))
         }
     }
-
+    
     open suspend fun createUploadTicket(
         sha256: String,
         fileSize: Long,
@@ -177,18 +178,18 @@ open class VirusDetecService(
                 put("sha256", sha256)
                 put("file_size", fileSize)
             }
-
+            
             val response = httpHelper.executeWithFallback { url ->
                 client.post("$url/api/v1/scan/upload-ticket") {
                     httpHelper.attachCommonHeaders(this, language)
                     setBody(payload.toString())
                 }
             }
-
+            
             if (!response.status.isSuccess()) {
                 httpHelper.handleApiError(response)
             }
-
+            
             val json = JSONObject(response.bodyAsText())
             UploadTicketResponse(
                 jobId = json.optSafeString("job_id"),
@@ -199,7 +200,7 @@ open class VirusDetecService(
             )
         }
     }
-
+    
     open suspend fun uploadBinary(
         uploadUrl: String,
         file: File,
@@ -207,6 +208,39 @@ open class VirusDetecService(
     ): Result<Unit> = BinaryUploadClient.putFile(
         uploadUrl = uploadUrl,
         file = file,
+        onProgress = onProgress,
+    )
+    
+    /** 零副本流式上传。每次重试时 [open] 会被重新调用。 */
+    open suspend fun uploadBinaryStream(
+        uploadUrl: String,
+        length: Long,
+        contentType: String = APK_MIME,
+        open: () -> InputStream?,
+        onProgress: (Int) -> Unit = {},
+    ): Result<Unit> = BinaryUploadClient.putStream(
+        uploadUrl = uploadUrl,
+        length = length,
+        contentType = contentType,
+        openStream = open,
+        onProgress = onProgress,
+    )
+
+    /**
+     * 零副本 channel 式上传。channel 可随机读，上传侧能用真实偏移定位；
+     * 每次重试时 [openChannel] 会被重新调用。
+     */
+    open suspend fun uploadBinaryChannel(
+        uploadUrl: String,
+        length: Long,
+        contentType: String = APK_MIME,
+        openChannel: () -> FileChannel?,
+        onProgress: (Int) -> Unit = {},
+    ): Result<Unit> = BinaryUploadClient.putChannel(
+        uploadUrl = uploadUrl,
+        length = length,
+        contentType = contentType,
+        openChannel = openChannel,
         onProgress = onProgress,
     )
 
@@ -234,7 +268,7 @@ open class VirusDetecService(
             JSONObject(response.bodyAsText()).optSafeString("status")
         }
     }
-
+    
     open fun watchScanStream(
         jobId: String,
         language: String = Locale.getDefault().language.ifBlank { "vi" },
@@ -265,7 +299,7 @@ open class VirusDetecService(
             }
         }
     }.flowOn(Dispatchers.IO)
-
+    
     suspend fun submitFalsePositive(
         request: FalsePositiveRequest,
         language: String = Locale.getDefault().language.ifBlank { "vi" },
@@ -279,11 +313,10 @@ open class VirusDetecService(
                     setBody(payload.toString())
                 }
             }
-
+            
             if (!response.status.isSuccess()) {
                 httpHelper.handleApiError(response)
             }
-
             parseFalsePositiveResponse(JSONObject(response.bodyAsText()))
         }
     }
@@ -305,6 +338,30 @@ open class VirusDetecService(
         onConfirming = onConfirming,
     )
 
+    /**
+     * 零副本版本：受限目录（Android/data、/data/app）里的样本不落盘，直接从 [openStream]
+     * 提供的流（通常是 [app.pwhs.core.util.ApkContentAccessor] 的 root 通路）上传。
+     * 每次重试都会重新调用 [openStream]，拿到新流。
+     */
+    open suspend fun uploadFalsePositiveSampleStream(
+        sampleUpload: FalsePositiveSampleUpload,
+        reportId: String,
+        length: Long,
+        openStream: () -> InputStream?,
+        language: String = Locale.getDefault().language.ifBlank { "vi" },
+        onProgress: (Int) -> Unit = {},
+        onConfirming: () -> Unit = {},
+    ): Result<Unit> = uploadFalsePositiveSampleStreamWithHelper(
+        httpHelper = httpHelper,
+        sampleUpload = sampleUpload,
+        reportId = reportId,
+        length = length,
+        openStream = openStream,
+        language = language,
+        onProgress = onProgress,
+        onConfirming = onConfirming,
+    )
+
     open suspend fun getTrialStatus(
         language: String = Locale.getDefault().language.ifBlank { "vi" },
     ): Result<TrialStatusResponse> = withContext(Dispatchers.IO) {
@@ -321,6 +378,28 @@ open class VirusDetecService(
         }
     }
 
+    open suspend fun getProStatus(
+        language: String = Locale.getDefault().language.ifBlank { "vi" },
+    ): Result<ProStatusResponse> = withContext(Dispatchers.IO) {
+        runCatching {
+            val response = httpHelper.executeWithFallback { url ->
+                client.get("$url/api/v1/billing/pro/status") {
+                    httpHelper.attachCommonHeaders(this, language)
+                }
+            }
+            if (!response.status.isSuccess()) {
+                httpHelper.handleApiError(response)
+            }
+            val json = JSONObject(response.bodyAsText())
+            ProStatusResponse(
+                isPro = json.optBoolean("is_pro", false),
+                proType = json.optString("pro_type", "free"),
+                proSlotRequired = json.optBoolean("pro_slot_required", false),
+                boundEmail = json.optString("bound_email", ""),
+            )
+        }
+    }
+    
     open suspend fun claimTrial(
         claimType: String,
         durationHours: Int,
@@ -347,7 +426,7 @@ open class VirusDetecService(
             parseTrialStatusResponse(JSONObject(response.bodyAsText()))
         }
     }
-
+    
     open suspend fun verifyGooglePlayPurchase(
         purchaseToken: String,
         productId: String,
@@ -389,41 +468,10 @@ open class VirusDetecService(
             )
         }
     }
-
-    open suspend fun getProStatus(
-        language: String = Locale.getDefault().language.ifBlank { "vi" },
-    ): Result<app.pwhs.core.domain.model.ProStatusResponse> = withContext(Dispatchers.IO) {
-        runCatching {
-            val response = httpHelper.executeWithFallback { url ->
-                client.get("$url/api/v1/billing/pro/status") {
-                    httpHelper.attachCommonHeaders(this, language)
-                }
-            }
-            if (!response.status.isSuccess()) {
-                httpHelper.handleApiError(response)
-            }
-            val json = JSONObject(response.bodyAsText())
-            app.pwhs.core.domain.model.ProStatusResponse(
-                isPro = json.optBoolean("is_pro", false),
-                proType = json.optSafeString("pro_type").ifBlank { "free" },
-                proSlotRequired = json.optBoolean("pro_slot_required", false),
-                boundEmail = json.optSafeString("bound_email"),
-            )
-        }
-    }
-
-    internal fun parseSseLine(line: String): ScanStepUpdate? =
-        VirusDetecJsonParser.parseSseLine(line)
-
-    internal fun parseTrialStatusResponse(json: JSONObject): TrialStatusResponse =
-        VirusDetecJsonParser.parseTrialStatusResponse(json)
-
-    internal fun parseLookupResponse(json: JSONObject): LookupResponse =
-        VirusDetecJsonParser.parseLookupResponse(json)
-
-    internal fun parseScanStepUpdate(json: JSONObject): ScanStepUpdate =
-        VirusDetecJsonParser.parseScanStepUpdate(json)
-
-    internal fun parseScanReport(json: JSONObject): ScanReport =
-        VirusDetecJsonParser.parseScanReport(json)
+    
+    internal fun parseSseLine(line: String): ScanStepUpdate? = VirusDetecJsonParser.parseSseLine(line)
+    internal fun parseTrialStatusResponse(json: JSONObject): TrialStatusResponse = VirusDetecJsonParser.parseTrialStatusResponse(json)
+    internal fun parseLookupResponse(json: JSONObject): LookupResponse = VirusDetecJsonParser.parseLookupResponse(json)
+    internal fun parseScanStepUpdate(json: JSONObject): ScanStepUpdate = VirusDetecJsonParser.parseScanStepUpdate(json)
+    internal fun parseScanReport(json: JSONObject): ScanReport = VirusDetecJsonParser.parseScanReport(json)
 }

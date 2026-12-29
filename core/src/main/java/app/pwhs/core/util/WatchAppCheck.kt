@@ -22,6 +22,8 @@ object WatchAppCheck {
     fun declaresWatchFeature(context: Context, apkPath: String): Boolean {
         // A .xapk/.apks is a zip, not an APK — parsing it directly returns null, which used to
         // brand every split bundle a phone app.
+        // 受限目录里读不到就不为了这一个判定去复制整包；false 只表示「没判定出来」。
+        if (!File(apkPath).canRead()) return false
         val extracted = BaseApkExtractor.pathForParsing(context, apkPath, "watch_feature_check")
             ?: return false
         try {

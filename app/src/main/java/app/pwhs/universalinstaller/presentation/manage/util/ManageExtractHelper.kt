@@ -29,6 +29,10 @@ object ManageExtractHelper {
         outputDir: File?,
         onProgress: (Long, Long) -> Unit,
     ): ExtractState {
+        if (mode == ExtractMode.SendToTv) {
+            return ExtractState.SendToTvReady(appName = appName, packageName = packageName)
+        }
+
         val useConfiguredPath = mode == ExtractMode.Backup
         val result = performExtract(
             context = context,

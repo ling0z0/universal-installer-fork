@@ -1,7 +1,9 @@
 package app.pwhs.universalinstaller.presentation.manage.inspector
 
+import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.graphics.BitmapFactory
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -10,6 +12,10 @@ import androidx.core.graphics.drawable.toBitmap
 import app.pwhs.core.install.ApkManifestFallbackParser
 import app.pwhs.core.install.BundleArchiveFallbackReader
 import app.pwhs.universalinstaller.domain.trust.ApkTrustIntelStore
+import app.pwhs.universalinstaller.presentation.install.util.InstallApkSplitsHelper
+import app.pwhs.universalinstaller.presentation.install.util.InstallScanHelper
+import app.pwhs.universalinstaller.privileged.PrivilegedServiceClient
+import app.pwhs.universalinstaller.util.RestrictedApkReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
@@ -44,23 +50,48 @@ internal object ApkFileInspectorLoader {
         val sessionDir = File(cacheRoot, "s_${now}").apply { mkdirs() }
 
         val displayName = resolveDisplayName(context, uri).ifBlank { "app.apk" }
-        val inputFile = File(sessionDir, sanitizeFileName(displayName))
-        val copied = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(inputFile).use { output -> input.copyTo(output, 64 * 1024) }
-            } ?: return@runCatching false
-            inputFile.exists() && inputFile.length() > 0L
-        }.getOrDefault(false)
 
-        if (!copied) {
+        // 检查器是「按真实路径分析」的：PackageManager.getPackageArchiveInfo、ZipFile、JarFile
+        // 都只认文件系统路径，所以不可能像安装链路那样纯流式。能省掉的拷贝先省掉：
+        // 来源本身就有可读路径（file://、自家 FileProvider）时直接用原文件，不再整包复制。
+        val directFile = InstallScanHelper.resolveDirectFile(context, uri)
+        // 受限目录（别的应用的 Android/data、/data/data）：路径拿得到但本 uid 一个字节都读不了。
+        // 这里不整包复制进 cacheDir —— root 进程就地解析，退一步再用 accessor 流式读 manifest。
+        if (directFile != null && !directFile.canRead()) {
             runCatching { sessionDir.deleteRecursively() }
             return@withContext ExternalApkLoadResult(
-                uiState = AppInspectorUiState(isLoading = false, error = "Unable to read APK file."),
+                uiState = loadRestricted(context, uri, directFile.path),
                 tempDir = null,
             )
         }
+        val inputFile: File
+        if (directFile != null) {
+            inputFile = directFile
+        } else {
+            val copiedFile = File(sessionDir, sanitizeFileName(displayName))
+            val copied = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(copiedFile).use { output -> input.copyTo(output, 64 * 1024) }
+                } ?: return@runCatching false
+                copiedFile.exists() && copiedFile.length() > 0L
+            }.getOrDefault(false)
 
-        val splits = resolveSplitsFromFile(sessionDir, inputFile, displayName)
+            if (!copied) {
+                runCatching { sessionDir.deleteRecursively() }
+                val path = uri.takeIf { it.scheme == "file" }?.path
+                return@withContext ExternalApkLoadResult(
+                    uiState = if (path != null) {
+                        loadRestricted(context, uri, path)
+                    } else {
+                        AppInspectorUiState(isLoading = false, error = "Unable to read APK file.")
+                    },
+                    tempDir = null,
+                )
+            }
+            inputFile = copiedFile
+        }
+
+        val splits = resolveSplitsFromFile(context, sessionDir, inputFile, displayName)
         if (splits.isEmpty()) {
             runCatching { sessionDir.deleteRecursively() }
             return@withContext ExternalApkLoadResult(
@@ -287,6 +318,238 @@ internal object ApkFileInspectorLoader {
         )
     }
 
+    /**
+     * 受限目录（别的应用的 Android/data、/data/data）里本 uid 打不开的安装包：不复制、不落盘。
+     * 1) root 进程就地 `PackageParser`：包名/版本/权限/组件/图标/证书哈希；
+     * 2) 退一步用 [ApkContentAccessor] 流式读 `AndroidManifest.xml` + 尾部窗口读签名块。
+     */
+    private fun loadRestricted(context: Context, uri: Uri, path: String): AppInspectorUiState {
+        val bundle = runCatching {
+            (context.applicationContext as? Application)
+                ?.let { PrivilegedServiceClient.obtain(it)?.readArchiveMeta(path, 160) }
+        }.getOrNull()
+        val packageName = bundle?.getString("packageName")?.takeIf { it.isNotBlank() }
+        if (bundle != null && packageName != null) {
+            return stateFromRootBundle(context, uri, path, bundle, packageName)
+        }
+        return stateFromAccessor(context, uri, path)
+    }
+
+    private fun stateFromRootBundle(
+        context: Context,
+        uri: Uri,
+        path: String,
+        bundle: android.os.Bundle,
+        packageName: String,
+    ): AppInspectorUiState {
+        val appName = bundle.getString("appLabel")?.takeIf { it.isNotBlank() }
+            ?: packageName.substringAfterLast('.')
+        val sizeBytes = bundle.getLong("sizeBytes", -1L).coerceAtLeast(0L)
+        val icon = bundle.getByteArray("iconPng")?.let { bytes ->
+            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+        }
+        val restrictedAbis = RestrictedApkReader.abis(context, uri)
+        val certificates = certificatesFromAccessor(context, uri).ifEmpty {
+            val sha256 = bundle.getString("certSha256").orEmpty()
+            if (sha256.isBlank()) {
+                emptyList()
+            } else {
+                listOf(
+                    CertificateInfo(
+                        sha256 = sha256,
+                        sha1 = "",
+                        md5 = "",
+                        subject = packageName,
+                        issuer = "",
+                        serialNumber = "",
+                        sigAlgName = "",
+                        validFromMillis = 0L,
+                        validUntilMillis = 0L,
+                        isDebugCert = false,
+                        hasSigningLineage = false,
+                        isPlayStoreInstalled = false,
+                        communityVote = null,
+                    ),
+                )
+            }
+        }
+        return AppInspectorUiState(
+            isLoading = false,
+            loadProgress = 1f,
+            isExternalApk = true,
+            apkIconBitmap = icon,
+            overview = AppTechnicalOverview(
+                appName = appName,
+                packageName = packageName,
+                versionName = bundle.getString("versionName").orEmpty(),
+                versionCode = bundle.getLong("versionCode", 0L),
+                minSdk = bundle.getInt("minSdk", 0),
+                targetSdk = bundle.getInt("targetSdk", 0),
+                compileSdk = bundle.getInt("compileSdk", 0),
+                uid = 0,
+                isSystemApp = false,
+                isDebuggable = bundle.getBoolean("isDebuggable", false),
+                enabled = true,
+                abis = restrictedAbis,
+                is32BitOnly = restrictedAbis.isNotEmpty() &&
+                    restrictedAbis.none { it in BIT_64_ABIS } &&
+                    restrictedAbis.any { it in BIT_32_ABIS },
+                sourceDir = path,
+                dataDir = "",
+                totalApkBytes = bundle.getLong("sizeBytes", -1L),
+                firstInstallTime = 0L,
+                lastUpdateTime = 0L,
+                installerPackage = null,
+                initiatingPackage = null,
+                originatingPackage = null,
+            ),
+            splits = listOf(
+                SplitApkItem(
+                    name = File(path).name,
+                    path = path,
+                    sizeBytes = sizeBytes,
+                    category = SplitCategory.Base,
+                ),
+            ),
+            certificates = certificates,
+            components = componentsFromBundle(bundle, packageName),
+            manifestFlags = ManifestSecurityFlags(
+                isDebuggable = bundle.getBoolean("isDebuggable", false),
+                allowBackup = bundle.getBoolean("allowBackup", true),
+                usesCleartextTraffic = bundle.getBoolean("usesCleartext", false),
+                isTestOnly = bundle.getBoolean("isTestOnly", false),
+                hasNetworkSecurityConfig = false,
+                extractNativeLibs = bundle.getBoolean("extractNativeLibs", false),
+            ),
+            manifestXml = RestrictedApkReader.manifestXml(context, uri),
+            privilegedReady = true,
+        )
+    }
+
+    private fun stateFromAccessor(context: Context, uri: Uri, path: String): AppInspectorUiState {
+        val meta = RestrictedApkReader.meta(context, uri)
+            ?: return AppInspectorUiState(isLoading = false, error = "Unable to read APK file.")
+        val parsed = runCatching {
+            BinaryXmlDecoder.parseManifestMetadataFromXml(meta.manifestXml, meta.packageName)
+        }.getOrNull()
+        val components = runCatching {
+            BinaryXmlDecoder.parseComponentsFromXml(
+                context = context,
+                xmlText = meta.manifestXml,
+                packageName = meta.packageName,
+                bootReceivers = parsed?.bootReceivers.orEmpty(),
+            )
+        }.getOrDefault(emptyList())
+        val sizeBytes = runCatching { File(path).length() }.getOrDefault(0L)
+        val restrictedAbis = RestrictedApkReader.abis(context, uri)
+        return AppInspectorUiState(
+            isLoading = false,
+            loadProgress = 1f,
+            isExternalApk = true,
+            overview = AppTechnicalOverview(
+                appName = meta.appLabel.ifBlank { meta.packageName.substringAfterLast('.') },
+                packageName = meta.packageName,
+                versionName = meta.versionName,
+                versionCode = meta.versionCode,
+                minSdk = meta.minSdk,
+                targetSdk = meta.targetSdk,
+                compileSdk = meta.compileSdk,
+                uid = 0,
+                isSystemApp = false,
+                isDebuggable = meta.isDebuggable,
+                enabled = true,
+                abis = restrictedAbis,
+                is32BitOnly = restrictedAbis.isNotEmpty() &&
+                    restrictedAbis.none { it in BIT_64_ABIS } &&
+                    restrictedAbis.any { it in BIT_32_ABIS },
+                sourceDir = path,
+                dataDir = "",
+                totalApkBytes = sizeBytes,
+                firstInstallTime = 0L,
+                lastUpdateTime = 0L,
+                installerPackage = null,
+                initiatingPackage = null,
+                originatingPackage = null,
+            ),
+            splits = listOf(
+                SplitApkItem(
+                    name = File(path).name,
+                    path = path,
+                    sizeBytes = sizeBytes,
+                    category = SplitCategory.Base,
+                ),
+            ),
+            certificates = certificatesFromAccessor(context, uri),
+            components = components,
+            deepLinks = parsed?.deepLinks.orEmpty(),
+            manifestFlags = ManifestSecurityFlags(
+                isDebuggable = meta.isDebuggable,
+                allowBackup = meta.allowBackup,
+                usesCleartextTraffic = meta.usesCleartextTraffic,
+                isTestOnly = meta.isTestOnly,
+                hasNetworkSecurityConfig = meta.hasNetworkSecurityConfig,
+                extractNativeLibs = meta.extractNativeLibs,
+            ),
+            manifestXml = meta.manifestXml,
+            privilegedReady = false,
+        )
+    }
+
+    private fun componentsFromBundle(
+        bundle: android.os.Bundle,
+        packageName: String,
+    ): List<AppComponentItem> {
+        val types = bundle.getIntArray("componentTypes") ?: return emptyList()
+        val names = bundle.getStringArray("componentNames") ?: return emptyList()
+        val exported = bundle.getBooleanArray("componentExported")
+        val enabled = bundle.getBooleanArray("componentEnabled")
+        val permissions = bundle.getStringArray("componentPermissions")
+        val result = ArrayList<AppComponentItem>(names.size)
+        for (index in names.indices) {
+            val name = names[index].takeIf { it.isNotBlank() } ?: continue
+            val type = when (types.getOrNull(index)) {
+                1 -> ComponentType.Activity
+                2 -> ComponentType.Service
+                3 -> ComponentType.Receiver
+                4 -> ComponentType.Provider
+                else -> continue
+            }
+            val shortName = name.substringAfterLast('.')
+            result.add(
+                AppComponentItem(
+                    className = name,
+                    shortName = shortName,
+                    label = shortName,
+                    packageName = packageName,
+                    type = type,
+                    exported = exported?.getOrNull(index) ?: false,
+                    enabled = enabled?.getOrNull(index) ?: true,
+                    permission = permissions?.getOrNull(index)?.takeIf { it.isNotBlank() },
+                ),
+            )
+        }
+        return result
+    }
+
+    private fun certificatesFromAccessor(context: Context, uri: Uri): List<CertificateInfo> =
+        RestrictedApkReader.certs(context, uri).map { info ->
+            CertificateInfo(
+                sha256 = info.sha256,
+                sha1 = info.sha1,
+                md5 = info.md5,
+                subject = info.subject,
+                issuer = info.issuer,
+                serialNumber = info.serialNumber,
+                sigAlgName = info.algorithm,
+                validFromMillis = info.validFromMs,
+                validUntilMillis = info.validUntilMs,
+                isDebugCert = info.isDebugCertificate,
+                hasSigningLineage = info.signingSchemes.size > 1,
+                isPlayStoreInstalled = false,
+                communityVote = null,
+            )
+        }
+
     private fun extractSigningBlockCertInfos(apkFile: File): List<CertificateInfo> {
         val rawCerts = ApkBinaryMetadataReader.extractSigningBlockCerts(apkFile)
         if (rawCerts.isEmpty()) return emptyList()
@@ -323,7 +586,12 @@ internal object ApkFileInspectorLoader {
         )
     }
 
-    private fun resolveSplitsFromFile(sessionDir: File, inputFile: File, displayName: String): List<SplitApkItem> {
+    private fun resolveSplitsFromFile(
+        context: Context,
+        sessionDir: File,
+        inputFile: File,
+        displayName: String,
+    ): List<SplitApkItem> {
         val isSingleApk = runCatching {
             ZipFile(inputFile).use { it.getEntry("AndroidManifest.xml") != null }
         }.getOrDefault(false)
@@ -339,8 +607,16 @@ internal object ApkFileInspectorLoader {
             )
         }
 
+        // `.apks`: `toc.pb` says which variant this device needs and which entry is the base.
+        // Without it a bundletool container yields all 255 entries, and the base lands on the
+        // oldest `minSdk` copy; with it the inspector shows the same 85 splits the installer uses.
+        val tocEntries = runCatching {
+            InstallApkSplitsHelper.tocSelectedApks(context, Uri.fromFile(inputFile))
+        }.getOrNull()
+        val tocByPath = tocEntries?.associateBy { it.path }
+
         // Bundle archive (.apks / .xapk / .apkm / .zip): extract nested *.apk entries safely.
-        val extracted = mutableListOf<File>()
+        val extracted = mutableListOf<Pair<File, InstallApkSplitsHelper.TocApkEntry?>>()
         val canonicalRoot = sessionDir.canonicalPath + File.separator
         runCatching {
             ZipFile(inputFile).use { zip ->
@@ -348,32 +624,40 @@ internal object ApkFileInspectorLoader {
                 while (entries.hasMoreElements()) {
                     val entry = entries.nextElement()
                     if (entry.isDirectory || !entry.name.lowercase(Locale.US).endsWith(".apk")) continue
+                    if (tocByPath != null && entry.name !in tocByPath) continue
                     val safeName = sanitizeFileName(entry.name.substringAfterLast('/'))
                     val target = File(sessionDir, "split_${extracted.size}_$safeName")
                     if (!target.canonicalPath.startsWith(canonicalRoot)) continue
                     zip.getInputStream(entry).use { input ->
                         FileOutputStream(target).use { output -> input.copyTo(output, 64 * 1024) }
                     }
-                    extracted.add(target)
+                    extracted.add(target to tocByPath?.get(entry.name))
                 }
             }
         }
         if (extracted.isEmpty()) return emptyList()
 
-        // Identify base APK: explicit "base.apk", or manifest without split= attribute, or largest APK.
-        val baseFile = extracted.firstOrNull {
-            it.name.lowercase(Locale.US).endsWith("_base.apk")
-        } ?: extracted.firstOrNull { apk ->
-            val xml = BinaryXmlDecoder.extractFromApk(apk) ?: return@firstOrNull false
-            !BinaryXmlDecoder.parseManifestMetadataFromXml(xml, "").isSplitApk
-        } ?: extracted.maxByOrNull { it.length() }!!
+        // Identify base APK: `toc.pb`'s master split first, then explicit "base.apk",
+        // then a manifest without split= attribute, and finally the largest APK.
+        val baseFile = extracted
+            .firstOrNull { (_, toc) -> toc?.isBase == true }
+            ?.first
+            ?: extracted.firstOrNull { (file, _) ->
+                file.name.lowercase(Locale.US).endsWith("_base.apk")
+            }?.first
+            ?: extracted.firstOrNull { (file, _) ->
+                val xml = BinaryXmlDecoder.extractFromApk(file) ?: return@firstOrNull false
+                !BinaryXmlDecoder.parseManifestMetadataFromXml(xml, "").isSplitApk
+            }?.first
+            ?: extracted.maxByOrNull { (file, _) -> file.length() }!!.first
 
-        return extracted.map { file ->
+        return extracted.map { (file, toc) ->
             val cleanName = file.name.substringAfter('_').substringAfter('_').ifBlank { file.name }
-            val category = if (file.absolutePath == baseFile.absolutePath) {
-                SplitCategory.Base
-            } else {
-                AppInspectorLoader.classifySplit(cleanName)
+            val category = when {
+                file.absolutePath == baseFile.absolutePath -> SplitCategory.Base
+                toc?.splitName?.isNotBlank() == true ->
+                    AppInspectorLoader.classifySplit(toc.splitName)
+                else -> AppInspectorLoader.classifySplit(cleanName)
             }
             SplitApkItem(
                 name = cleanName,

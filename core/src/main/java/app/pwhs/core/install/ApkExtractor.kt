@@ -209,9 +209,9 @@ object ApkExtractor {
         onProgress: (Long, Long) -> Unit,
     ) {
         var copied = 0L
-        val os = context.contentResolver.openOutputStream(targetUri) 
+        val os = context.contentResolver.openOutputStream(targetUri)
             ?: throw IllegalStateException("Could not open output stream")
-            
+
         ZipOutputStream(os.buffered()).use { zip ->
             zip.setLevel(0)
             copied += addStoredEntry(zip, baseApk, "base.apk") { delta ->

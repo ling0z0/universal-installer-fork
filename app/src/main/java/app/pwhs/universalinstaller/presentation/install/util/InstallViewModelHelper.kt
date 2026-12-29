@@ -237,8 +237,21 @@ internal object InstallViewModelHelper {
         parseDelegate.stopParsing()
         val uri = parseDelegate.pendingOriginalUri ?: return
         val fileName = parseDelegate.pendingFileName ?: uri.lastPathSegment ?: "Unknown"
+        // Sticky for this file: a parse retry, a dialog restore or a notification relaunch must not
+        // silently restart the scan the user just skipped.
+        parseDelegate.markAnalysisSkipped(uri)
         dialogDelegate.startInstalling()
         viewModelScope.launch {
+            // Skipping the analysis still requires the package structure: an archive has to be
+            // expanded before it can be installed, otherwise the container itself reaches the
+            // session and fails with `INSTALL_PARSE_FAILED … split_0: AndroidManifest.xml`.
+            val uris = InstallApkSplitsHelper.resolveInstallUris(application, uri, fileName)
+            if (uris.isEmpty()) {
+                dialogDelegate.installFailed(
+                    application.getString(app.pwhs.universalinstaller.R.string.install_no_splits_error)
+                )
+                return@launch
+            }
             val deleteAfterInstall = InstallSessionManager.readDeleteApkPref(application)
             val newTarget = DialogTarget(
                 sessionId = UUID.randomUUID(),
@@ -252,7 +265,8 @@ internal object InstallViewModelHelper {
             InstallExecutionCoordinator.executeSkipSingle(
                 application = application,
                 scope = viewModelScope,
-                uri = uri,
+                uris = uris,
+                originalUri = uri,
                 fileName = fileName,
                 sessionId = newTarget.sessionId,
                 resolveActiveController = { controllers.activeController() },

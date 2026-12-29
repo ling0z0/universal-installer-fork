@@ -7,7 +7,7 @@ import app.pwhs.universalinstaller.base.BaseActivity
 
 /**
  * Mobile client screen for sending APKs to Android TV.
- * Supports optional [EXTRA_PENDING_PACKAGE_URI] to queue an extracted APK for automatic upload.
+ * Supports optional extras to queue an APK or installed package for automatic upload.
  */
 class SendToTvActivity : BaseActivity() {
 
@@ -19,9 +19,13 @@ class SendToTvActivity : BaseActivity() {
             @Suppress("DEPRECATION")
             intent?.getParcelableExtra(EXTRA_PENDING_PACKAGE_URI)
         }
+        val initialPackageName = intent?.getStringExtra(EXTRA_PENDING_PACKAGE_NAME)
+        val initialPackageLabel = intent?.getStringExtra(EXTRA_PENDING_PACKAGE_LABEL)
         setContentWithTheme {
             SendToTvScreen(
                 initialPackageUri = initialUri,
+                initialPackageName = initialPackageName,
+                initialPackageLabel = initialPackageLabel,
                 onBack = { finish() },
             )
         }
@@ -29,5 +33,7 @@ class SendToTvActivity : BaseActivity() {
 
     companion object {
         const val EXTRA_PENDING_PACKAGE_URI = "extra_pending_package_uri"
+        const val EXTRA_PENDING_PACKAGE_NAME = "extra_pending_package_name"
+        const val EXTRA_PENDING_PACKAGE_LABEL = "extra_pending_package_label"
     }
 }

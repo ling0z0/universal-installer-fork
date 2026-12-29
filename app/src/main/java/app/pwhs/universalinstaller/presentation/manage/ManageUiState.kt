@@ -60,6 +60,13 @@ enum class ExtractMode { Backup, Share, Server, Reinstall, SendToTv, QuickDrop }
 
 sealed interface ExtractState {
     data object Idle : ExtractState
+    data class ServerQueued(
+        val appName: String,
+    ) : ExtractState
+    data class SendToTvReady(
+        val appName: String,
+        val packageName: String,
+    ) : ExtractState
     data class Running(
         val packageName: String,
         val appName: String,

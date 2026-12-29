@@ -16,11 +16,13 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.RandomAccessFile
 
@@ -161,6 +163,47 @@ class Milestone1ProviderAdversarialTest {
         } finally {
             smallFile.delete()
         }
+    }
+
+    @Test
+    fun testVirusTotalService_streamUpload_sendsCompleteSplitPackageBytes() = runBlocking {
+        val splitPackage = "base.apk and split_config.arm64_v8a.apk".toByteArray()
+        var sentBody: ByteArray? = null
+        val customClient = HttpClient(OkHttp) {
+            engine {
+                addInterceptor { chain ->
+                    val request = chain.request()
+                    val buffer = Buffer()
+                    request.body!!.writeTo(buffer)
+                    sentBody = buffer.readByteArray()
+                    Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(
+                            """{"data":{"id":"stream_upload_id"}}"""
+                                .toResponseBody("application/json".toMediaTypeOrNull()),
+                        )
+                        .build()
+                }
+            }
+        }
+        val service = VirusTotalService(client = customClient)
+
+        val result = service.uploadFileStream(
+            apiKey = sampleKeyA,
+            length = splitPackage.size.toLong(),
+            fileName = "bundle.apks",
+            open = { ByteArrayInputStream(splitPackage) },
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals("stream_upload_id", result.getOrNull())
+        val multipartBytes = sentBody ?: throw AssertionError("Upload request body was not captured")
+        val multipart = String(multipartBytes, Charsets.ISO_8859_1)
+        assertTrue(multipart.contains("Content-Length: ${splitPackage.size}"))
+        assertTrue(multipart.contains(String(splitPackage)))
     }
 
     @Test
