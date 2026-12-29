@@ -687,7 +687,11 @@ class SplitEntryProvider : ContentProvider() {
             }
         }
 
-        val raw = runCatching { context.contentResolver.openInputStream(container) }.getOrNull() ?: return null
+        // 受限目录：本 uid 打不开容器，先走 root 特权流（RemoteFS）顺序扫到目标条目，容器不落盘；
+        // 特权流也拿不到时再退回 ContentResolver。
+        val raw = runCatching { ApkContentAccessor.fallback?.openStream(context, container) }.getOrNull()
+            ?: runCatching { context.contentResolver.openInputStream(container) }.getOrNull()
+            ?: return null
         val zip = ZipInputStream(raw.buffered())
         var current = zip.nextEntry
         while (current != null) {
