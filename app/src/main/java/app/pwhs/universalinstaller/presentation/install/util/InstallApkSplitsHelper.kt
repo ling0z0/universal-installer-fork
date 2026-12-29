@@ -21,6 +21,7 @@ import app.pwhs.universalinstaller.presentation.manage.inspector.ApkBinaryMetada
 import app.pwhs.universalinstaller.presentation.install.EmptySplitSequence
 import app.pwhs.universalinstaller.presentation.install.SingletonApkSequence
 import app.pwhs.core.util.ApkContentAccessor
+import app.pwhs.universalinstaller.util.SignatureCertInfo
 import app.pwhs.universalinstaller.util.SignatureCheck
 import app.pwhs.universalinstaller.util.SplitEntryUris
 import kotlinx.coroutines.Dispatchers
@@ -33,13 +34,19 @@ import ru.solrudev.ackpine.splits.SplitPackage.Companion.toSplitPackage
 import ru.solrudev.ackpine.splits.ZippedApkSplits
 import ru.solrudev.ackpine.splits.get
 import timber.log.Timber
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import java.util.Locale
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
 object InstallApkSplitsHelper {
+
+    /** 顺读容器/APK 时最多翻多少个条目，防止畸形包把线程拖死。 */
+    private const val MAX_STREAM_ENTRIES = 4096
 
     /**
      * 尾部窗口候选：`APK Signing Block` 通常只有几 KB（Dhizuku 的 base 是 4088 B），
@@ -335,11 +342,23 @@ object InstallApkSplitsHelper {
                     bundleCertSha256 = fromBlock.first
                     bundleCertInfo = fromBlock.second
                 } else {
-                    // ② v1（JAR）签名只藏在 `META-INF` 里的 `*.RSA` 中，没有 Signing Block 可扫，
-                    // 只能让 PackageManager 验 —— 复用同一份抽取，不再多拷一次。
-                    parsedBundleBase()?.packageInfo?.let { info ->
-                        bundleCertSha256 = SignatureCheck.extractCertSha256(info)
-                        bundleCertInfo = SignatureCheck.extractCertInfo(info)
+                    // ② v1（JAR）签名只藏在 `META-INF` 里的 `*.RSA` 中，没有 Signing Block 可扫。
+                    // ⑤ 先零落盘地从 base 里解 PKCS#7（顺读到就走）；解不出来才让 PackageManager 验
+                    // （④，最后一次物化，用完即删）。
+                    val v1 = withContext(Dispatchers.IO) {
+                        val entryName = SplitEntryUris.entryNameOf(baseSplitEntry.uri)
+                        runCatching { readBundledBaseV1Cert(context, originalUri, entryName) }
+                            .onFailure { Timber.w(it, "v1 in-place read failed for %s", fileName) }
+                            .getOrNull()
+                    }
+                    if (v1 != null) {
+                        bundleCertSha256 = v1.sha256
+                        bundleCertInfo = v1
+                    } else {
+                        parsedBundleBase()?.packageInfo?.let { info ->
+                            bundleCertSha256 = SignatureCheck.extractCertSha256(info)
+                            bundleCertInfo = SignatureCheck.extractCertInfo(info)
+                        }
                     }
                     if (bundleCertSha256.isNotBlank()) {
                         Timber.d("Bundle signature from the extracted base (v1): %s", fileName)
@@ -1067,9 +1086,68 @@ object InstallApkSplitsHelper {
      * finds no resources and the call silently returns the default icon.
      */
     private fun parseBundleBase(context: Context, container: Uri, entryName: String): ParsedBundleBase? {
+        val temp = extractBaseEntry(context, container, entryName) ?: return null
+        val pm = context.packageManager
+        val flags = (PackageManager.GET_PERMISSIONS or
+            PackageManager.GET_SERVICES or
+            PackageManager.GET_META_DATA or
+            PackageManager.GET_CONFIGURATIONS or
+            SignatureCheck.archiveFlag).toLong()
+        val info = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(temp.absolutePath, PackageManager.PackageInfoFlags.of(flags))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(temp.absolutePath, flags.toInt())
+            }
+        }.onFailure { Timber.w(it, "PackageManager cannot parse the extracted base of %s", container) }
+            .getOrNull()
+        val appInfo = info?.applicationInfo
+        if (info == null || appInfo == null) {
+            runCatching { temp.delete() }
+            return null
+        }
+        appInfo.sourceDir = temp.absolutePath
+        appInfo.publicSourceDir = temp.absolutePath
+        return ParsedBundleBase(temp, info)
+    }
+
+    /**
+     * base 条目直接抽成临时文件，容器本身不落盘。
+     *
+     * 受限目录（`Android/data/…`、`/data/app/…`）先走 root 特权流：边读边抽这一个条目，
+     * 读量按条目算，不复制整包；特权流也拿不到（无 root、RemoteFS 起不来）时才回退
+     * [stageBundleSource] 的整包 staging，从副本里再抽。两条路都只留下一个 base 临时文件。
+     */
+    private fun extractBaseEntry(context: Context, container: Uri, entryName: String): File? {
+        val temp = File(context.cacheDir, "temp_base_${System.currentTimeMillis()}.apk")
+        val stream = runCatching { ApkContentAccessor.fallback?.openStream(context, container) }.getOrNull()
+            ?: runCatching { context.contentResolver.openInputStream(container) }.getOrNull()
+        if (stream != null) {
+            val copied = runCatching {
+                stream.use { input ->
+                    val zip = ZipInputStream(input.buffered())
+                    var found = false
+                    var entry = zip.nextEntry
+                    while (entry != null) {
+                        if (!entry.isDirectory && entry.name == entryName) {
+                            temp.outputStream().use { output -> zip.copyTo(output, bufferSize = 64 * 1024) }
+                            found = true
+                            break
+                        }
+                        zip.closeEntry()
+                        entry = zip.nextEntry
+                    }
+                    runCatching { zip.close() }
+                    found
+                }
+            }.onFailure { Timber.w(it, "Cannot stream base entry %s from %s", entryName, container) }
+                .getOrDefault(false)
+            if (copied) return temp
+            runCatching { temp.delete() }
+        }
         val source = stageBundleSource(context, container) ?: return null
         try {
-            val temp = File(context.cacheDir, "temp_base_${System.currentTimeMillis()}.apk")
             val copied = runCatching {
                 ZipFile(source.file).use { zip ->
                     val entry = zip.getEntry(entryName)
@@ -1082,34 +1160,10 @@ object InstallApkSplitsHelper {
                     true
                 }
             }.getOrDefault(false)
-            if (!copied) {
-                runCatching { temp.delete() }
-                Timber.w("Cannot extract base entry %s from %s", entryName, container)
-                return null
-            }
-            val pm = context.packageManager
-            val flags = (PackageManager.GET_PERMISSIONS or
-                PackageManager.GET_SERVICES or
-                PackageManager.GET_META_DATA or
-                PackageManager.GET_CONFIGURATIONS or
-                SignatureCheck.archiveFlag).toLong()
-            val info = runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    pm.getPackageArchiveInfo(temp.absolutePath, PackageManager.PackageInfoFlags.of(flags))
-                } else {
-                    @Suppress("DEPRECATION")
-                    pm.getPackageArchiveInfo(temp.absolutePath, flags.toInt())
-                }
-            }.onFailure { Timber.w(it, "PackageManager cannot parse the extracted base of %s", container) }
-                .getOrNull()
-            val appInfo = info?.applicationInfo
-            if (info == null || appInfo == null) {
-                runCatching { temp.delete() }
-                return null
-            }
-            appInfo.sourceDir = temp.absolutePath
-            appInfo.publicSourceDir = temp.absolutePath
-            return ParsedBundleBase(temp, info)
+            if (copied) return temp
+            runCatching { temp.delete() }
+            Timber.w("Cannot extract base entry %s from %s", entryName, container)
+            return null
         } finally {
             // A container staged out of a restricted directory is ours to remove right away.
             if (source.staged) AppCacheManager.cleanupTempFile(source.file)
@@ -1553,16 +1607,111 @@ object InstallApkSplitsHelper {
         container: Uri,
         entryName: String,
     ): FallbackManifestInfo? {
-        val file = InstallScanHelper.resolveDirectFile(context, container) ?: return null
-        val bytes = runCatching {
-            ZipFile(file).use { zip ->
-                val entry = zip.entries().asSequence()
-                    .firstOrNull { it.name.equals(entryName, ignoreCase = true) }
-                    ?: return@use null
-                zip.getInputStream(entry).use { readManifestBytes(it) }
-            }
-        }.onFailure { Timber.w(it, "Failed to read base manifest of %s", container) }.getOrNull()
+        val file = InstallScanHelper.resolveDirectFile(context, container)
+        val bytes = if (file != null) {
+            runCatching {
+                ZipFile(file).use { zip ->
+                    val entry = zip.entries().asSequence()
+                        .firstOrNull { it.name.equals(entryName, ignoreCase = true) }
+                        ?: return@use null
+                    zip.getInputStream(entry).use { readManifestBytes(it) }
+                }
+            }.onFailure { Timber.w(it, "Failed to read base manifest of %s", container) }.getOrNull()
+        } else {
+            // ⑤ 受限目录（本 uid 打不开）不落盘：顺读容器流到 base 条目，只取它最前面的
+            // AndroidManifest.xml（几 KB，读到就走）。容器和 base 都不写进 cacheDir。
+            runCatching {
+                openContainerStream(context, container)?.use { readBaseManifestFromStream(it, entryName) }
+            }.onFailure { Timber.w(it, "Failed to stream base manifest of %s", container) }.getOrNull()
+        }
         return bytes?.let { ApkManifestFallbackParser.parseFromManifestBytes(it) }
+    }
+
+    /**
+     * v1（JAR）签名证书，零落盘：读 base 条目里 `META-INF/*.RSA|DSA|EC` 的 PKCS#7，
+     * 交给 [CertificateFactory] 解出第一张 X.509，再走 [SignatureCheck.extractCertInfoFromBytes]。
+     * 只有容器里没有 APK Signing Block（v2/v3/v3.1）的包才需要这一层。
+     */
+    private fun readBundledBaseV1Cert(
+        context: Context,
+        container: Uri,
+        entryName: String,
+    ): SignatureCertInfo? {
+        val pkcs7 = runCatching {
+            openContainerStream(context, container)?.use { input ->
+                readNestedV1Block(input, entryName)
+            }
+        }.onFailure { Timber.w(it, "Failed to read v1 block of %s", container) }.getOrNull()
+            ?: return null
+        val cert = runCatching {
+            val factory = CertificateFactory.getInstance("X.509")
+            factory.generateCertificates(ByteArrayInputStream(pkcs7)).firstOrNull() as? X509Certificate
+        }.onFailure { Timber.w(it, "Cannot parse v1 PKCS#7 of %s", container) }.getOrNull()
+            ?: return null
+        return SignatureCheck.extractCertInfoFromBytes(cert.encoded, listOf("v1"))
+    }
+
+    /** 顺读容器到 base 条目，再顺读 base 到第一条 `META-INF/*.RSA|DSA|EC`。 */
+    private fun readNestedV1Block(input: InputStream, entryName: String): ByteArray? {
+        val containerZip = ZipInputStream(input.buffered())
+        var entry = containerZip.nextEntry
+        var count = 0
+        while (entry != null && count < MAX_STREAM_ENTRIES) {
+            count++
+            if (!entry.isDirectory && entry.name.equals(entryName, ignoreCase = true)) {
+                return readV1BlockFromApkStream(containerZip)
+            }
+            containerZip.closeEntry()
+            entry = containerZip.nextEntry
+        }
+        return null
+    }
+
+    private fun readV1BlockFromApkStream(apkStream: InputStream): ByteArray? {
+        val zip = ZipInputStream(apkStream.buffered())
+        var entry = zip.nextEntry
+        var count = 0
+        while (entry != null && count < MAX_STREAM_ENTRIES) {
+            count++
+            val name = entry.name
+            if (!entry.isDirectory && isV1SignatureEntry(name)) {
+                return zip.readBytes()
+            }
+            zip.closeEntry()
+            entry = zip.nextEntry
+        }
+        return null
+    }
+
+    private fun isV1SignatureEntry(name: String): Boolean {
+        if (!name.startsWith("META-INF/", ignoreCase = true)) return false
+        val lower = name.lowercase(Locale.US)
+        return lower.endsWith(".rsa") || lower.endsWith(".dsa") || lower.endsWith(".ec")
+    }
+
+    /** 容器流：本地可读走 FileInputStream，受限目录走 root 特权流，SAF 走 resolver。零落盘。 */
+    private fun openContainerStream(context: Context, container: Uri): InputStream? {
+        val file = InstallScanHelper.resolveDirectFile(context, container)
+        if (file != null && file.canRead()) {
+            runCatching { file.inputStream() }.getOrNull()?.let { return it }
+        }
+        runCatching { ApkContentAccessor.fallback?.openStream(context, container) }.getOrNull()?.let { return it }
+        return runCatching { context.contentResolver.openInputStream(container) }.getOrNull()
+    }
+
+    private fun readBaseManifestFromStream(input: InputStream, entryName: String): ByteArray? {
+        val zip = ZipInputStream(input.buffered())
+        var entry = zip.nextEntry
+        var count = 0
+        while (entry != null && count < MAX_STREAM_ENTRIES) {
+            count++
+            if (!entry.isDirectory && entry.name.equals(entryName, ignoreCase = true)) {
+                return readManifestBytes(zip)
+            }
+            zip.closeEntry()
+            entry = zip.nextEntry
+        }
+        return null
     }
 
     /** Pulls `AndroidManifest.xml` out of a split APK stream — it sits at the very front. */
