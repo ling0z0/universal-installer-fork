@@ -53,14 +53,6 @@
     <string name="about_rate">App bewerten</string>
     <string name="receive_channel_name">Paket wird empfangen</string>
     <string name="manage_app_info">App-Info</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">APK wird vorbereitet…</string>
-    <string name="apkmirror_checking">Prüfe APKMirror…</string>
-    <string name="apkmirror_uploading">Upload %1$d%%…</string>
-    <string name="apkmirror_processing">Verarbeitung auf APKMirror…</string>
-    <string name="apkmirror_success">Hochgeladen! Vielen Dank für deinen Beitrag.</string>
-    <string name="apkmirror_already_exists">Bereits auf APKMirror.</string>
-    <string name="apkmirror_done">Fertig</string>
     <string name="detail_section_info">Paket-Info</string>
     <string name="detail_version_code">Build</string>
     <string name="detail_min_sdk">Min. SDK</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">URL herunterladen</string>
     <string name="wear_url_download_title">Link / Code</string>
     <string name="wear_url_download_hint">URL oder Code…</string>
-    <string name="apkmirror_field_fullname">Name (optional)</string>
-    <string name="apkmirror_field_email">E-Mail (optional)</string>
-    <string name="apkmirror_field_changes">Hinweise (optional)</string>
-    <string name="apkmirror_upload_btn">Hochladen</string>
     <string name="settings_shizuku_on">Stille Installation aktiv</string>
     <string name="settings_shizuku_ready">Tippen für stille Installation</string>
     <string name="settings_shizuku_permission">Tippen für Berechtigung</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">Installer-Quelle</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">AppShield-Scan</string>
     <string name="settings_security_scan_on">Automatisch beim Öffnen</string>

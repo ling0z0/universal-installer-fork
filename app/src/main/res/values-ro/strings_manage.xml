@@ -214,9 +214,6 @@
     <string name="manage_action_send_to_tv_sub">Transferă pe Android TV</string>
     <string name="manage_action_send_tv_failed">Pregătirea pentru TV a eșuat: %s</string>
     <string name="manage_send_tv_queued_title">Gata de trimitere după conectare</string>
-    <string name="manage_action_quickdrop">QuickDrop</string>
-    <string name="manage_action_quickdrop_sub">Partajează prin PIN / QR</string>
-    <string name="manage_action_quickdrop_failed">Pregătirea pentru QuickDrop a eșuat: %s</string>
     <string name="manage_action_inspector">Inspector APK</string>
     <string name="manage_action_inspector_sub">SDK, ABI, split-uri și cert.</string>
     <string name="manage_action_components">Componente</string>

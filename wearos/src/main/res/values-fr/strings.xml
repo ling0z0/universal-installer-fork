@@ -53,14 +53,6 @@
     <string name="about_rate">Noter l\'application</string>
     <string name="receive_channel_name">Réception d\'un paquet</string>
     <string name="manage_app_info">Infos de l\'app</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">Préparation de l\'APK…</string>
-    <string name="apkmirror_checking">Vérification sur APKMirror…</string>
-    <string name="apkmirror_uploading">Envoi %1$d%%…</string>
-    <string name="apkmirror_processing">Traitement sur APKMirror…</string>
-    <string name="apkmirror_success">Envoyé ! Merci pour votre contribution.</string>
-    <string name="apkmirror_already_exists">Déjà sur APKMirror.</string>
-    <string name="apkmirror_done">Terminé</string>
     <string name="detail_section_info">Infos du paquet</string>
     <string name="detail_version_code">Build</string>
     <string name="detail_min_sdk">SDK min</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">Télécharger URL</string>
     <string name="wear_url_download_title">Lien / Code</string>
     <string name="wear_url_download_hint">URL ou code…</string>
-    <string name="apkmirror_field_fullname">Nom (facultatif)</string>
-    <string name="apkmirror_field_email">E-mail (facultatif)</string>
-    <string name="apkmirror_field_changes">Notes (facultatif)</string>
-    <string name="apkmirror_upload_btn">Envoyer</string>
     <string name="settings_shizuku_on">Installation silencieuse active</string>
     <string name="settings_shizuku_ready">Appuyez pour activer l\'installation silencieuse</string>
     <string name="settings_shizuku_permission">Appuyez pour accorder l\'autorisation</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">Source d\'installation</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">Analyse AppShield</string>
     <string name="settings_security_scan_on">Auto à l\'ouverture</string>

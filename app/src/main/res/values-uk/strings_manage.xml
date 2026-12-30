@@ -214,9 +214,6 @@
     <string name="manage_action_send_to_tv_sub">Передати на Android TV</string>
     <string name="manage_action_send_tv_failed">Не вдалося підготувати для ТБ: %s</string>
     <string name="manage_send_tv_queued_title">Готово до надсилання після підключення</string>
-    <string name="manage_action_quickdrop">QuickDrop</string>
-    <string name="manage_action_quickdrop_sub">Поділитися через PIN / QR</string>
-    <string name="manage_action_quickdrop_failed">Не вдалося підготувати для QuickDrop: %s</string>
     <string name="manage_action_inspector">Інспектор APK</string>
     <string name="manage_action_inspector_sub">SDK, ABI, спліти та сертифікат</string>
     <string name="manage_action_components">Компоненти</string>

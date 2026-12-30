@@ -214,9 +214,6 @@
     <string name="manage_action_send_to_tv_sub">Android TV로 전송</string>
     <string name="manage_action_send_tv_failed">TV 전송 준비 실패: %s</string>
     <string name="manage_send_tv_queued_title">연결되면 전송할 준비 완료</string>
-    <string name="manage_action_quickdrop">QuickDrop</string>
-    <string name="manage_action_quickdrop_sub">PIN / QR로 공유</string>
-    <string name="manage_action_quickdrop_failed">QuickDrop 준비 실패: %s</string>
     <string name="manage_action_inspector">APK 인스펙터</string>
     <string name="manage_action_inspector_sub">SDK, ABI, 분할 및 인증서</string>
     <string name="manage_action_components">구성 요소</string>

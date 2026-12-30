@@ -53,14 +53,6 @@
     <string name="about_rate">Evaluează aplicația</string>
     <string name="receive_channel_name">Se primește un pachet</string>
     <string name="manage_app_info">Info aplicație</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">Se pregătește APK…</string>
-    <string name="apkmirror_checking">Se verifică APKMirror…</string>
-    <string name="apkmirror_uploading">Se încarcă %1$d%%…</string>
-    <string name="apkmirror_processing">Se procesează pe APKMirror…</string>
-    <string name="apkmirror_success">Încărcat! Mulțumim pentru contribuție.</string>
-    <string name="apkmirror_already_exists">Există deja pe APKMirror.</string>
-    <string name="apkmirror_done">Gata</string>
     <string name="detail_section_info">Info pachet</string>
     <string name="detail_version_code">Build</string>
     <string name="detail_min_sdk">SDK minim</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">Descarcă URL</string>
     <string name="wear_url_download_title">Link / Cod</string>
     <string name="wear_url_download_hint">URL sau cod…</string>
-    <string name="apkmirror_field_fullname">Nume (opțional)</string>
-    <string name="apkmirror_field_email">E-mail (opțional)</string>
-    <string name="apkmirror_field_changes">Note (opțional)</string>
-    <string name="apkmirror_upload_btn">Încarcă</string>
     <string name="settings_shizuku_on">Instalare silențioasă activă</string>
     <string name="settings_shizuku_ready">Atinge pentru instalare silențioasă</string>
     <string name="settings_shizuku_permission">Atinge pentru a acorda permisiunea</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">Sursa instalatorului</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">Scanare AppShield</string>
     <string name="settings_security_scan_on">Auto la deschidere</string>

@@ -1,20 +1,4 @@
 <resources>
-    <string name="tv_quick_drop_card_title">Quick Drop (6ψήφιος κωδικός)</string>
-    <string name="tv_quick_drop_card_subtitle">Εισαγάγετε ένα 6ψήφιο PIN από το τηλέφωνό σας — λειτουργεί σε κάθε δίκτυο</string>
-    <string name="tv_quick_drop_dialog_title">Λήψη Quick Drop</string>
-    <string name="tv_quick_drop_dialog_desc">Χρησιμοποιήστε τα αριθμητικά πλήκτρα του τηλεχειριστηρίου ή το πληκτρολόγιο οθόνης για το 6ψήφιο PIN.</string>
-    <string name="tv_quick_drop_resolve_btn">Έλεγχος κωδικού</string>
-    <string name="tv_quick_drop_resolving">Έλεγχος κωδικού…</string>
-    <string name="tv_quick_drop_download_install_btn">Λήψη &amp; εγκατάσταση</string>
-    <string name="tv_quick_drop_downloading">Λήψη… %1$d%%</string>
-    <string name="tv_quick_drop_clear">Εκκαθάριση</string>
-    <string name="tv_quick_drop_backspace">Διαγρ.</string>
-    <string name="tv_quick_drop_change_pin">Αλλαγή PIN</string>
-    <string name="tv_quick_drop_badge_verified">Επαληθευμένη επίσημη υπογραφή</string>
-    <string name="tv_quick_drop_badge_unofficial">Τροποποιημένη / ανεπίσημη υπογραφή</string>
-    <string name="tv_quick_drop_badge_impersonation">Κρίσιμη προειδοποίηση: Πλαστή υπογραφή!</string>
-    <string name="tv_quick_drop_badge_safe">AppShield: Ασφαλές</string>
-    <string name="tv_quick_drop_badge_risk">AppShield: Εντοπίστηκε κίνδυνος</string>
     <string name="tv_cloud_pair_card_title">Σύνδεση Cloud Sync (Κωδικός 8 χαρακτήρων)</string>
     <string name="tv_cloud_pair_card_subtitle">Συνδεθείτε με email ή συζεύξτε με το τηλέφωνό σας για Cloud Sync</string>
     <string name="tv_cloud_pair_card_linked_subtitle">Συνδεδεμένο στο Cloud Sync • Πατήστε για διαχείριση ή επανασύζευξη</string>

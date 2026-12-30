@@ -55,7 +55,7 @@ class SecurityScannerModelsTest {
     @Test
     fun testSecurityScanResult_toVtResult_cleanVerdictMapping() {
         val result = SecurityScanResult(
-            providerId = ScannerProviderId.VIRUSDETEC,
+            providerId = ScannerProviderId.VIRUSTOTAL,
             sha256 = "test_sha256",
             verdict = ScannerVerdict.SAFE,
             riskScore = 0,
@@ -106,7 +106,7 @@ class SecurityScannerModelsTest {
     @Test
     fun testSecurityScanResult_toVtResult_suspiciousAndRiskwareMapping() {
         val suspiciousResult = SecurityScanResult(
-            providerId = ScannerProviderId.VIRUSDETEC,
+            providerId = ScannerProviderId.VIRUSTOTAL,
             sha256 = "suspicious_sha256",
             verdict = ScannerVerdict.SUSPICIOUS,
             riskScore = 45,
@@ -169,7 +169,7 @@ class SecurityScannerModelsTest {
         )
 
         val result = SecurityScanResult(
-            providerId = ScannerProviderId.VIRUSDETEC,
+            providerId = ScannerProviderId.VIRUSTOTAL,
             sha256 = "native_sha",
             verdict = ScannerVerdict.SAFE,
             rawReport = rawReport,
@@ -234,8 +234,8 @@ class SecurityScannerModelsTest {
             ),
         )
 
-        val result = report.toSecurityScanResult(providerId = ScannerProviderId.VIRUSDETEC)
-        assertEquals(ScannerProviderId.VIRUSDETEC, result.providerId)
+        val result = report.toSecurityScanResult(providerId = ScannerProviderId.VIRUSTOTAL)
+        assertEquals(ScannerProviderId.VIRUSTOTAL, result.providerId)
         assertEquals("report_sha", result.sha256)
         assertEquals(ScannerVerdict.MALICIOUS, result.verdict)
         assertEquals(90, result.riskScore)
@@ -269,7 +269,7 @@ class SecurityScannerModelsTest {
         assertEquals("Heuristic check", analyzingVt.errorMessage)
 
         val fallbackStep = ScanStep.FallbackTriggered(
-            primaryError = ScanError.RateLimited(ScannerProviderId.VIRUSDETEC),
+            primaryError = ScanError.RateLimited(ScannerProviderId.VIRUSTOTAL),
             fallbackProvider = ScannerProviderId.VIRUSTOTAL,
         )
         val fallbackVt = fallbackStep.toVtResult("hash123")
@@ -285,28 +285,28 @@ class SecurityScannerModelsTest {
         assertEquals(VtStatus.NO_API_KEY, ScanError.NoApiKey(ScannerProviderId.VIRUSTOTAL).toVtResult().status)
         assertEquals(VtStatus.INVALID_API_KEY, ScanError.InvalidApiKey(ScannerProviderId.VIRUSTOTAL).toVtResult().status)
         assertEquals(VtStatus.RATE_LIMITED, ScanError.RateLimited(ScannerProviderId.VIRUSTOTAL).toVtResult().status)
-        assertEquals(VtStatus.TOO_LARGE, ScanError.FileTooLarge(ScannerProviderId.VIRUSDETEC, 400L * 1024 * 1024, 300L * 1024 * 1024).toVtResult().status)
-        assertEquals(VtStatus.NOT_FOUND, ScanError.NotFound(ScannerProviderId.VIRUSDETEC, "sha").toVtResult().status)
-        assertEquals(VtStatus.ERROR, ScanError.NetworkError(ScannerProviderId.VIRUSDETEC).toVtResult().status)
-        assertEquals(VtStatus.ERROR, ScanError.ServerError(ScannerProviderId.VIRUSDETEC, 500).toVtResult().status)
-        assertEquals(VtStatus.ERROR, ScanError.Timeout(ScannerProviderId.VIRUSDETEC, 30000).toVtResult().status)
-        assertEquals(VtStatus.ERROR, ScanError.Cancelled(ScannerProviderId.VIRUSDETEC).toVtResult().status)
-        assertEquals(VtStatus.ERROR, ScanError.Generic(ScannerProviderId.VIRUSDETEC, "custom error").toVtResult().status)
+        assertEquals(VtStatus.TOO_LARGE, ScanError.FileTooLarge(ScannerProviderId.VIRUSTOTAL, 400L * 1024 * 1024, 300L * 1024 * 1024).toVtResult().status)
+        assertEquals(VtStatus.NOT_FOUND, ScanError.NotFound(ScannerProviderId.VIRUSTOTAL, "sha").toVtResult().status)
+        assertEquals(VtStatus.ERROR, ScanError.NetworkError(ScannerProviderId.VIRUSTOTAL).toVtResult().status)
+        assertEquals(VtStatus.ERROR, ScanError.ServerError(ScannerProviderId.VIRUSTOTAL, 500).toVtResult().status)
+        assertEquals(VtStatus.ERROR, ScanError.Timeout(ScannerProviderId.VIRUSTOTAL, 30000).toVtResult().status)
+        assertEquals(VtStatus.ERROR, ScanError.Cancelled(ScannerProviderId.VIRUSTOTAL).toVtResult().status)
+        assertEquals(VtStatus.ERROR, ScanError.Generic(ScannerProviderId.VIRUSTOTAL, "custom error").toVtResult().status)
     }
 
     @Test
     fun testScanError_isEligibleForFallback_accurateClassification() {
-        assertTrue(ScanError.RateLimited(ScannerProviderId.VIRUSDETEC).isEligibleForFallback())
+        assertTrue(ScanError.RateLimited(ScannerProviderId.VIRUSTOTAL).isEligibleForFallback())
         assertTrue(ScanError.NoApiKey(ScannerProviderId.VIRUSTOTAL).isEligibleForFallback())
         assertTrue(ScanError.InvalidApiKey(ScannerProviderId.VIRUSTOTAL).isEligibleForFallback())
-        assertTrue(ScanError.NetworkError(ScannerProviderId.VIRUSDETEC).isEligibleForFallback())
-        assertTrue(ScanError.ServerError(ScannerProviderId.VIRUSDETEC, 502).isEligibleForFallback())
-        assertTrue(ScanError.Timeout(ScannerProviderId.VIRUSDETEC, 60000).isEligibleForFallback())
-        assertTrue(ScanError.FileTooLarge(ScannerProviderId.VIRUSDETEC, 350L * 1024 * 1024, 300L * 1024 * 1024).isEligibleForFallback())
-        assertTrue(ScanError.Generic(ScannerProviderId.VIRUSDETEC, "Some generic error").isEligibleForFallback())
+        assertTrue(ScanError.NetworkError(ScannerProviderId.VIRUSTOTAL).isEligibleForFallback())
+        assertTrue(ScanError.ServerError(ScannerProviderId.VIRUSTOTAL, 502).isEligibleForFallback())
+        assertTrue(ScanError.Timeout(ScannerProviderId.VIRUSTOTAL, 60000).isEligibleForFallback())
+        assertTrue(ScanError.FileTooLarge(ScannerProviderId.VIRUSTOTAL, 350L * 1024 * 1024, 300L * 1024 * 1024).isEligibleForFallback())
+        assertTrue(ScanError.Generic(ScannerProviderId.VIRUSTOTAL, "Some generic error").isEligibleForFallback())
 
         // Non-eligible errors:
-        assertFalse(ScanError.NotFound(ScannerProviderId.VIRUSDETEC, "sha").isEligibleForFallback())
-        assertFalse(ScanError.Cancelled(ScannerProviderId.VIRUSDETEC).isEligibleForFallback())
+        assertFalse(ScanError.NotFound(ScannerProviderId.VIRUSTOTAL, "sha").isEligibleForFallback())
+        assertFalse(ScanError.Cancelled(ScannerProviderId.VIRUSTOTAL).isEligibleForFallback())
     }
 }

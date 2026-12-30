@@ -53,14 +53,6 @@
     <string name="about_rate">Avaliar o app</string>
     <string name="receive_channel_name">Recebendo um pacote</string>
     <string name="manage_app_info">Info do app</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">Preparando APK…</string>
-    <string name="apkmirror_checking">Verificando APKMirror…</string>
-    <string name="apkmirror_uploading">Enviando %1$d%%…</string>
-    <string name="apkmirror_processing">Processando no APKMirror…</string>
-    <string name="apkmirror_success">Enviado! Obrigado por contribuir.</string>
-    <string name="apkmirror_already_exists">Já está no APKMirror.</string>
-    <string name="apkmirror_done">Concluído</string>
     <string name="detail_section_info">Info do pacote</string>
     <string name="detail_version_code">Build</string>
     <string name="detail_min_sdk">SDK mín.</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">Baixar URL</string>
     <string name="wear_url_download_title">Link / Código</string>
     <string name="wear_url_download_hint">URL ou código…</string>
-    <string name="apkmirror_field_fullname">Nome (opcional)</string>
-    <string name="apkmirror_field_email">E-mail (opcional)</string>
-    <string name="apkmirror_field_changes">Notas (opcional)</string>
-    <string name="apkmirror_upload_btn">Enviar</string>
     <string name="settings_shizuku_on">Instalação silenciosa ativa</string>
     <string name="settings_shizuku_ready">Toque para ativar instalação silenciosa</string>
     <string name="settings_shizuku_permission">Toque para conceder permissão</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">Fonte do instalador</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">Análise AppShield</string>
     <string name="settings_security_scan_on">Verificar ao abrir</string>

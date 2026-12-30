@@ -1,21 +1,4 @@
 <resources>
-    <!-- Android TV Quick Drop (6-Digit PIN) -->
-    <string name="tv_quick_drop_card_title">Quick Drop (6-Digit Code)</string>
-    <string name="tv_quick_drop_card_subtitle">Enter a 6-digit PIN from your phone — works across any network</string>
-    <string name="tv_quick_drop_dialog_title">Quick Drop Receive</string>
-    <string name="tv_quick_drop_dialog_desc">Use your TV remote number keys or the on-screen numpad to enter the 6-digit PIN.</string>
-    <string name="tv_quick_drop_resolve_btn">Check Code</string>
-    <string name="tv_quick_drop_resolving">Checking code…</string>
-    <string name="tv_quick_drop_download_install_btn">Download &amp; Install</string>
-    <string name="tv_quick_drop_downloading">Downloading… %1$d%%</string>
-    <string name="tv_quick_drop_clear">Clear</string>
-    <string name="tv_quick_drop_backspace">Del</string>
-    <string name="tv_quick_drop_change_pin">Change PIN</string>
-    <string name="tv_quick_drop_badge_verified">Verified Official Signature</string>
-    <string name="tv_quick_drop_badge_unofficial">Modified / Unofficial Signature</string>
-    <string name="tv_quick_drop_badge_impersonation">Critical Warning: Impersonation Signature!</string>
-    <string name="tv_quick_drop_badge_safe">AppShield: Safe</string>
-    <string name="tv_quick_drop_badge_risk">AppShield: Risk Detected</string>
 
     <!-- Android TV Link Cloud Sync (8-Char Code) -->
     <string name="tv_cloud_pair_card_title">Link Cloud Sync (8-Char Code)</string>

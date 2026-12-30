@@ -53,14 +53,6 @@
     <string name="about_rate">ऐप को रेटिंग दें</string>
     <string name="receive_channel_name">पैकेज मिल रहा है</string>
     <string name="manage_app_info">ऐप जानकारी</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">APK तैयार हो रहा है…</string>
-    <string name="apkmirror_checking">APKMirror की जांच हो रही है…</string>
-    <string name="apkmirror_uploading">अपलोड %1$d%%…</string>
-    <string name="apkmirror_processing">APKMirror पर प्रोसेस हो रहा है…</string>
-    <string name="apkmirror_success">अपलोड हो गया! योगदान के लिए धन्यवाद।</string>
-    <string name="apkmirror_already_exists">पहले से APKMirror पर है।</string>
-    <string name="apkmirror_done">हो गया</string>
     <string name="detail_section_info">पैकेज जानकारी</string>
     <string name="detail_version_code">बिल्ड</string>
     <string name="detail_min_sdk">न्यूनतम SDK</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">URL डाउनलोड करें</string>
     <string name="wear_url_download_title">लिंक / कोड</string>
     <string name="wear_url_download_hint">URL या कोड…</string>
-    <string name="apkmirror_field_fullname">नाम (वैकल्पिक)</string>
-    <string name="apkmirror_field_email">ईमेल (वैकल्पिक)</string>
-    <string name="apkmirror_field_changes">नोट्स (वैकल्पिक)</string>
-    <string name="apkmirror_upload_btn">अपलोड करें</string>
     <string name="settings_shizuku_on">साइलेंट इंस्टॉल सक्रिय</string>
     <string name="settings_shizuku_ready">साइलेंट इंस्टॉल चालू करने के लिए टैप करें</string>
     <string name="settings_shizuku_permission">अनुमति देने के लिए टैप करें</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">इंस्टॉलर स्रोत</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">AppShield स्कैन</string>
     <string name="settings_security_scan_on">खुलने पर ऑटो जाँच</string>

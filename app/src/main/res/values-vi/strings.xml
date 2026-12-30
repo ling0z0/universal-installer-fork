@@ -234,50 +234,6 @@
     <string name="stats_persona_weakness_trackers">Tracker ẩn</string>
     <string name="stats_persona_weakness_storage">Đầy bộ nhớ</string>
 
-    <!-- APKMirror Submit -->
-    <string name="apkmirror_submit_title">Gửi lên APKMirror</string>
-    <string name="apkmirror_submit_subtitle">Đóng góp tệp APK này lên APKMirror</string>
-    <string name="apkmirror_preparing_apks">Đang chuẩn bị tệp APK &amp; tính mã MD5…</string>
-    <string name="apkmirror_checking_status">Đang kiểm tra %1$d tệp APK với APKMirror…</string>
-    <string name="apkmirror_not_configured">Tính năng gửi lên APKMirror chưa được cấu hình trong bản dựng này.</string>
-    <string name="apkmirror_files_summary">Tệp APK (%1$d)</string>
-    <string name="apkmirror_status_uploadable">Có thể tải lên</string>
-    <string name="apkmirror_status_dupe">Đã trùng</string>
-    <string name="apkmirror_status_similar">Đã tồn tại</string>
-    <string name="apkmirror_status_blacklisted">Bị chặn</string>
-    <string name="apkmirror_already_exists_desc">Tệp APK này đã có trên APKMirror. Không cần tải lên lại.</string>
-    <string name="apkmirror_open_on_apkmirror">Mở trên APKMirror</string>
-    <string name="apkmirror_blacklisted_default_reason">Gói ứng dụng này không được phép tải lên APKMirror.</string>
-    <string name="apkmirror_manual_approval_notice">Mọi tệp tải lên APKMirror đều được kiểm duyệt thủ công và sẽ không hiển thị công khai ngay lập tức.</string>
-    <string name="apkmirror_field_fullname">Họ và tên *</string>
-    <string name="apkmirror_field_email">Email *</string>
-    <string name="apkmirror_invalid_email">Vui lòng nhập địa chỉ email hợp lệ</string>
-    <string name="apkmirror_field_changes">Thay đổi / Ghi chú (tùy chọn)</string>
-    <string name="apkmirror_field_changes_hint">Ghi chú cho kiểm duyệt viên (có thể được hiển thị công khai)</string>
-    <string name="apkmirror_confirm_upload">Xác nhận &amp; Tải lên</string>
-    <string name="apkmirror_uploading_title">Đang tải lên APKMirror…</string>
-    <string name="apkmirror_processing_title">APKMirror đang xử lý…</string>
-    <string name="apkmirror_processing_desc">Đã gửi xong dữ liệu. Đang chờ APKMirror xác minh tệp APK…</string>
-    <string name="apkmirror_upload_success_title">Đã tải lên APKMirror</string>
-    <string name="apkmirror_upload_success_desc">Cảm ơn bạn đã đóng góp! APKMirror đã nhận tệp APK của bạn và đang xếp hàng chờ kiểm duyệt viên xét duyệt thủ công.</string>
-    <string name="apkmirror_upload_success_toast">Cảm ơn bạn đã đóng góp %1$s lên APKMirror!</string>
-    <string name="apkmirror_upload_error_title">Gửi tệp thất bại</string>
-    <string name="apkmirror_close">Đóng</string>
-    <string name="apkmirror_retry">Thử lại</string>
-    <string name="apkmirror_run_in_background">Chạy nền</string>
-    <string name="apkmirror_notif_channel_name">Tải lên APKMirror</string>
-    <string name="apkmirror_notif_result_channel_name">Kết quả tải lên APKMirror</string>
-    <string name="apkmirror_notif_channel_desc">Tiến độ và kết quả gửi APK lên APKMirror</string>
-    <string name="apkmirror_notif_uploading_title">Đang tải %1$s lên APKMirror</string>
-    <string name="apkmirror_notif_processing_title">APKMirror đang xử lý %1$s</string>
-    <string name="apkmirror_notif_success_title">Đã tải %1$s lên APKMirror</string>
-    <string name="apkmirror_notif_error_title">Tải %1$s lên APKMirror thất bại</string>
-
-    <!-- Quick Drop History -->
-    <string name="quick_drop_history_title">Lịch sử Quick Drop</string>
-    <string name="quick_drop_history_clear_expired">Xóa đã hết hạn</string>
-    <string name="quick_drop_history_expired">Đã hết hạn</string>
-    <string name="quick_drop_history_empty_desc">Các tệp bạn vừa gửi qua Quick Drop và mã PIN đang hoạt động sẽ hiển thị tại đây.</string>
 
     <!-- Spatial Radar Sync UI -->
     <string name="sync_mode_lan_radar">Wi-Fi LAN</string>
@@ -287,14 +243,6 @@
     <string name="sync_radar_share_url">Chia sẻ link</string>
     <string name="sync_radar_tv_btn">Gửi lên TV</string>
     <string name="sync_peek_lan_queue">%1$d Đang phát • %2$d Đã nhận</string>
-    <string name="sync_peek_quickdrop_history">Lịch sử Quick Drop (%1$d)</string>
-    <string name="quick_drop_radar_portal_cta">Gửi APK</string>
-    <string name="quick_drop_radar_enter_pin_btn">Nhập mã PIN</string>
-    <string name="quick_drop_radar_quota_short">Còn %1$s lượt</string>
-    <string name="quick_drop_paste_clipboard_pin">Dán mã %1$s</string>
-    <string name="quick_drop_preparing_hint">Đang kiểm tra tệp &amp; tính mã băm…</string>
-    <string name="quick_drop_finalizing_status">Đang tạo mã PIN…</string>
-    <string name="quick_drop_finalizing_hint">Đã gửi xong dữ liệu. Đang chờ máy chủ xác nhận…</string>
     <string name="apk_detail_section_splits">Splits &amp; OBB</string>
 
     <!-- Signature Mismatch Details -->

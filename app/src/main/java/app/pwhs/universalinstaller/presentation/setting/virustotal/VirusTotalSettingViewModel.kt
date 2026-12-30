@@ -17,9 +17,6 @@ import kotlinx.coroutines.launch
 
 data class VirusTotalUiState(
     val scanningDisabled: Boolean = false,
-    val primaryScanner: String = "virusdetec",
-    val backupScanner: String = "virustotal",
-    val autoFallbackEnabled: Boolean = true,
     val offlineChecksEnabled: Boolean = false,
     val apiKey: String = "",
     val quotaStatus: VtQuotaStatus = VtQuotaStatus(),
@@ -36,9 +33,6 @@ class VirusTotalSettingViewModel(
     ) { prefs, quota ->
         VirusTotalUiState(
             scanningDisabled = SharedPrefsKeys.isSecurityScanningDisabled(prefs),
-            primaryScanner = SharedPrefsKeys.getPrimaryScannerId(prefs),
-            backupScanner = SharedPrefsKeys.getBackupScannerId(prefs),
-            autoFallbackEnabled = SharedPrefsKeys.isAutoFallbackEnabled(prefs),
             offlineChecksEnabled = prefs[SharedPrefsKeys.SECURITY_RUN_OFFLINE_CHECKS] ?: false,
             apiKey = prefs[SharedPrefsKeys.VIRUSTOTAL_API_KEY] ?: "",
             quotaStatus = quota.copy(
@@ -51,27 +45,6 @@ class VirusTotalSettingViewModel(
         viewModelScope.launch {
             dataStore.edit { prefs ->
                 prefs[SharedPrefsKeys.DISABLE_VIRUSTOTAL] = disabled
-            }
-        }
-    }
-
-    fun setPrimaryScanner(scannerId: String) {
-        viewModelScope.launch {
-            dataStore.edit { prefs ->
-                prefs[SharedPrefsKeys.SECURITY_PRIMARY_SCANNER] = scannerId
-                if (scannerId == "virustotal") {
-                    prefs[SharedPrefsKeys.SECURITY_BACKUP_SCANNER] = "virusdetec"
-                } else {
-                    prefs[SharedPrefsKeys.SECURITY_BACKUP_SCANNER] = "virustotal"
-                }
-            }
-        }
-    }
-
-    fun setAutoFallbackEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            dataStore.edit { prefs ->
-                prefs[SharedPrefsKeys.SECURITY_AUTO_FALLBACK] = enabled
             }
         }
     }

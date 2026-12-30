@@ -53,14 +53,6 @@
     <string name="about_rate">앱 평가하기</string>
     <string name="receive_channel_name">패키지 수신 중</string>
     <string name="manage_app_info">앱 정보</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">APK 준비 중…</string>
-    <string name="apkmirror_checking">APKMirror 확인 중…</string>
-    <string name="apkmirror_uploading">업로드 중 %1$d%%…</string>
-    <string name="apkmirror_processing">APKMirror에서 처리 중…</string>
-    <string name="apkmirror_success">업로드 완료! 기여해 주셔서 감사합니다.</string>
-    <string name="apkmirror_already_exists">이미 APKMirror에 있습니다.</string>
-    <string name="apkmirror_done">완료</string>
     <string name="detail_section_info">패키지 정보</string>
     <string name="detail_version_code">빌드</string>
     <string name="detail_min_sdk">최소 SDK</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">URL 다운로드</string>
     <string name="wear_url_download_title">링크 / 코드</string>
     <string name="wear_url_download_hint">URL 또는 코드…</string>
-    <string name="apkmirror_field_fullname">이름 (선택 사항)</string>
-    <string name="apkmirror_field_email">이메일 (선택 사항)</string>
-    <string name="apkmirror_field_changes">메모 (선택 사항)</string>
-    <string name="apkmirror_upload_btn">업로드</string>
     <string name="settings_shizuku_on">자동 설치 활성화됨</string>
     <string name="settings_shizuku_ready">탭하여 자동 설치 활성화</string>
     <string name="settings_shizuku_permission">탭하여 권한 부여</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">설치 프로그램 출처</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">AppShield 검사</string>
     <string name="settings_security_scan_on">열 때 자동 확인</string>

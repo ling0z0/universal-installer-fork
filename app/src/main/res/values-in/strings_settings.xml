@@ -366,9 +366,6 @@
     <string name="setting_security_protection_on">Perlindungan otomatis aktif saat memasang APK</string>
     <string name="setting_security_protection_off">Pemindaian keamanan dinonaktifkan sepenuhnya</string>
     <string name="setting_primary_scanner_header">Pemindai Utama</string>
-    <string name="setting_scanner_appshield_title">AppShield (Bawaan • Disarankan)</string>
-    <string name="setting_scanner_appshield_desc">Mesin pemindaian cloud bawaan (%1$d pemindaian gratis harian, tanpa batas dengan Pro).</string>
-    <string name="setting_scanner_appshield_desc_opensource">Mesin pemindaian cloud bawaan (%1$d pemindaian gratis per hari).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">Periksa silang dengan 70+ mesin antivirus internasional menggunakan kunci API pribadi Anda.</string>
     <string name="setting_fallback_section_header">Cadangan &amp; Analisis Offline</string>
@@ -378,7 +375,6 @@
     <string name="setting_offline_analysis_desc">Periksa izin dan pelacak Exodus Privacy secara lokal tanpa internet.</string>
     <string name="setting_vt_key_section_header">Kunci API VirusTotal (Opsional)</string>
     <string name="setting_vt_key_label_64char">Kunci API 64 karakter</string>
-    <string name="setting_appshield_quota_header">Kuota AppShield (Bawaan)</string>
     <string name="setting_quota_pro_unlimited">Pemindaian tanpa batas (Universal Installer Pro aktif)</string>
     <string name="setting_quota_used_format">Terpakai %1$d/%2$d pemindaian gratis hari ini</string>
     <string name="setting_quota_has_vt_backup">• Kunci cadangan VirusTotal aktif</string>
@@ -390,7 +386,6 @@
     <string name="quota_badge_remaining">AppShield Gratis: tersisa %1$d/%2$d hari ini</string>
     <string name="quota_badge_exhausted">Terpakai %1$d/%2$d pemindaian AppShield gratis hari ini</string>
     <string name="quota_unlock_sheet_title">Kuota Pemindaian AppShield</string>
-    <string name="quota_unlock_use_appshield_btn">Gunakan AppShield saja</string>
     <string name="quota_unlock_vt_key_title">Kunci API VirusTotal Pribadi</string>
     <string name="quota_unlock_vt_key_desc">Masukkan kunci API gratis dari virustotal.com (64 karakter heksadesimal) untuk pemindaian cadangan tanpa batas.</string>
     <string name="quota_unlock_key_label">Kunci API (64 karakter)</string>

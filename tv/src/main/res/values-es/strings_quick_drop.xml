@@ -1,20 +1,4 @@
 <resources>
-    <string name="tv_quick_drop_card_title">Quick Drop (Código de 6 dígitos)</string>
-    <string name="tv_quick_drop_card_subtitle">Introduce un PIN de 6 dígitos desde tu teléfono — funciona en cualquier red</string>
-    <string name="tv_quick_drop_dialog_title">Recibir con Quick Drop</string>
-    <string name="tv_quick_drop_dialog_desc">Usa las teclas numéricas del mando o el teclado en pantalla para introducir el PIN de 6 dígitos.</string>
-    <string name="tv_quick_drop_resolve_btn">Comprobar código</string>
-    <string name="tv_quick_drop_resolving">Comprobando código…</string>
-    <string name="tv_quick_drop_download_install_btn">Descargar e instalar</string>
-    <string name="tv_quick_drop_downloading">Descargando… %1$d%%</string>
-    <string name="tv_quick_drop_clear">Borrar</string>
-    <string name="tv_quick_drop_backspace">Supr</string>
-    <string name="tv_quick_drop_change_pin">Cambiar PIN</string>
-    <string name="tv_quick_drop_badge_verified">Firma oficial verificada</string>
-    <string name="tv_quick_drop_badge_unofficial">Firma modificada / no oficial</string>
-    <string name="tv_quick_drop_badge_impersonation">¡Advertencia crítica: Firma suplantada!</string>
-    <string name="tv_quick_drop_badge_safe">AppShield: Seguro</string>
-    <string name="tv_quick_drop_badge_risk">AppShield: Riesgo detectado</string>
     <string name="tv_cloud_pair_card_title">Vincular Cloud Sync (Código de 8 caracteres)</string>
     <string name="tv_cloud_pair_card_subtitle">Inicia sesión con correo o empareja con tu teléfono para Cloud Sync</string>
     <string name="tv_cloud_pair_card_linked_subtitle">Vinculado a Cloud Sync • Toca para gestionar o volver a emparejar</string>

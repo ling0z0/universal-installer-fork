@@ -351,9 +351,6 @@
     <string name="setting_security_protection_on">محافظت خودکار هنگام نصب APK فعال است</string>
     <string name="setting_security_protection_off">اسکن امنیتی کاملاً غیرفعال است</string>
     <string name="setting_primary_scanner_header">اسکنر اصلی</string>
-    <string name="setting_scanner_appshield_title">AppShield (داخلی • پیشنهادی)</string>
-    <string name="setting_scanner_appshield_desc">موتور اسکن ابری داخلی (%1$d اسکن رایگان روزانه، نامحدود با Pro).</string>
-    <string name="setting_scanner_appshield_desc_opensource">موتور اسکن ابری داخلی (%1$d اسکن رایگان روزانه).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">بررسی هم‌زمان با بیش از ۷۰ موتور آنتی‌ویروس بین‌المللی با کلید API شخصی شما.</string>
     <string name="setting_fallback_section_header">پشتیبان و تحلیل آفلاین</string>
@@ -363,7 +360,6 @@
     <string name="setting_offline_analysis_desc">بررسی محلی مجوزها و ردیاب‌های Exodus Privacy بدون نیاز به اینترنت.</string>
     <string name="setting_vt_key_section_header">کلید API مربوط به VirusTotal (اختیاری)</string>
     <string name="setting_vt_key_label_64char">کلید API با ۶۴ کاراکتر</string>
-    <string name="setting_appshield_quota_header">سهمیه AppShield (داخلی)</string>
     <string name="setting_quota_pro_unlimited">اسکن نامحدود (Universal Installer Pro فعال است)</string>
     <string name="setting_quota_used_format">%1$d/%2$d اسکن رایگان امروز استفاده شده</string>
     <string name="setting_quota_has_vt_backup">• کلید پشتیبان VirusTotal فعال است</string>
@@ -375,7 +371,6 @@
     <string name="quota_badge_remaining">AppShield رایگان: %1$d/%2$d باقی‌مانده امروز</string>
     <string name="quota_badge_exhausted">%1$d/%2$d اسکن رایگان AppShield امروز مصرف شده</string>
     <string name="quota_unlock_sheet_title">سهمیه اسکن AppShield</string>
-    <string name="quota_unlock_use_appshield_btn">استفاده از AppShield به جای آن</string>
     <string name="quota_unlock_vt_key_title">کلید API شخصی VirusTotal</string>
     <string name="quota_unlock_vt_key_desc">یک کلید API رایگان از virustotal.com (۶۴ کاراکتر هگزادسیمال) برای اسکن پشتیبان نامحدود وارد کنید.</string>
     <string name="quota_unlock_key_label">کلید API (۶۴ کاراکتر)</string>

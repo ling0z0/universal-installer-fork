@@ -11,7 +11,6 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
@@ -24,12 +23,7 @@ import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import app.pwhs.core.data.local.SharedPrefsKeys
-import app.pwhs.core.data.local.dataStore
-import kotlinx.coroutines.flow.map
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import app.pwhs.universalinstaller.R
@@ -64,8 +58,6 @@ internal fun LazyListScope.SettingsHubSections(
     onExportClick: () -> Unit,
     onRestoreClick: () -> Unit,
     onCloudSyncClick: () -> Unit = {},
-    showApkMirrorHistory: Boolean = false,
-    onApkMirrorHistoryClick: () -> Unit = {},
     onReplayTutorial: () -> Unit,
 ) {
     // ── 1. Interface & Personalization ───────────────────────────
@@ -196,20 +188,12 @@ internal fun LazyListScope.SettingsHubSections(
                     )
                 }
             }
-            if (matchesQuery(q, listOf(shieldTitle, shieldSub, "appshield virustotal virusdetec scan malware advanced api key"))) {
+            if (matchesQuery(q, listOf(shieldTitle, shieldSub, "virustotal scan malware advanced api key"))) {
                 add {
-                    val primaryScanner by remember(context) {
-                        context.dataStore.data.map { SharedPrefsKeys.getPrimaryScannerId(it) }
-                    }.collectAsState(initial = "virusdetec")
-                    val logoRes = if (primaryScanner == "virustotal") {
-                        app.pwhs.core.R.drawable.ic_virustotal_logo
-                    } else {
-                        app.pwhs.core.R.drawable.ic_virusdetec_logo
-                    }
                     SettingsNavRow(
                         title = shieldTitle,
                         subtitle = shieldSub,
-                        painter = painterResource(logoRes),
+                        painter = painterResource(app.pwhs.core.R.drawable.ic_virustotal_logo),
                         tintPainter = false,
                         onClick = { context.startActivity(Intent(context, VirusTotalSettingActivity::class.java)) },
                     )
@@ -250,20 +234,6 @@ internal fun LazyListScope.SettingsHubSections(
                         icon = Icons.Rounded.Tune,
                         onClick = onOpenSyncOptions,
                     )
-                }
-            }
-            if (showApkMirrorHistory) {
-                val apkMirrorTitle = stringResource(app.pwhs.core.R.string.apkmirror_history_title)
-                val apkMirrorSub = stringResource(app.pwhs.core.R.string.apkmirror_history_subtitle)
-                if (matchesQuery(q, listOf(apkMirrorTitle, apkMirrorSub, "apkmirror upload history submissions"))) {
-                    add {
-                        SettingsNavRow(
-                            title = apkMirrorTitle,
-                            subtitle = apkMirrorSub,
-                            icon = Icons.Rounded.History,
-                            onClick = onApkMirrorHistoryClick,
-                        )
-                    }
                 }
             }
         }

@@ -1,20 +1,4 @@
 <resources>
-    <string name="tv_quick_drop_card_title">Quick Drop (6 Haneli Kod)</string>
-    <string name="tv_quick_drop_card_subtitle">Telefonunuzdan 6 haneli bir PIN girin — her ağda çalışır</string>
-    <string name="tv_quick_drop_dialog_title">Quick Drop Al</string>
-    <string name="tv_quick_drop_dialog_desc">6 haneli PIN kodunu girmek için TV kumandasının rakam tuşlarını veya ekran klavyesini kullanın.</string>
-    <string name="tv_quick_drop_resolve_btn">Kodu Kontrol Et</string>
-    <string name="tv_quick_drop_resolving">Kod kontrol ediliyor…</string>
-    <string name="tv_quick_drop_download_install_btn">İndir ve Yükle</string>
-    <string name="tv_quick_drop_downloading">İndiriliyor… %1$d%%</string>
-    <string name="tv_quick_drop_clear">Temizle</string>
-    <string name="tv_quick_drop_backspace">Sil</string>
-    <string name="tv_quick_drop_change_pin">PIN Değiştir</string>
-    <string name="tv_quick_drop_badge_verified">Doğrulanmış Resmi İmza</string>
-    <string name="tv_quick_drop_badge_unofficial">Değiştirilmiş / Resmi Olmayan İmza</string>
-    <string name="tv_quick_drop_badge_impersonation">Kritik Uyarı: Taklit İmza!</string>
-    <string name="tv_quick_drop_badge_safe">AppShield: Güvenli</string>
-    <string name="tv_quick_drop_badge_risk">AppShield: Risk Tespit Edildi</string>
     <string name="tv_cloud_pair_card_title">Cloud Sync Bağla (8 Karakterli Kod)</string>
     <string name="tv_cloud_pair_card_subtitle">Cloud Sync için e-posta ile giriş yapın veya telefonunuzla eşleştirin</string>
     <string name="tv_cloud_pair_card_linked_subtitle">Cloud Sync ile bağlı • Yönetmek veya yeniden eşleştirmek için dokunun</string>

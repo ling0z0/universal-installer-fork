@@ -213,9 +213,6 @@
     <string name="manage_action_send_to_tv_sub">انتقال به Android TV</string>
     <string name="manage_action_send_tv_failed">آماده‌سازی برای تلویزیون ناموفق بود: %s</string>
     <string name="manage_send_tv_queued_title">آماده ارسال پس از اتصال</string>
-    <string name="manage_action_quickdrop">QuickDrop</string>
-    <string name="manage_action_quickdrop_sub">اشتراک‌گذاری با PIN / QR</string>
-    <string name="manage_action_quickdrop_failed">آماده‌سازی برای QuickDrop ناموفق بود: %s</string>
     <string name="manage_action_inspector">بازرس APK</string>
     <string name="manage_action_inspector_sub">SDK، ABI، اسپلیت‌ها و گواهی</string>
     <string name="manage_action_components">اجزا</string>

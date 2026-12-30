@@ -148,7 +148,6 @@ class BackupRestoreManager(
                     ?: prefs[SharedPrefsKeys.APKMIRROR_FULLNAME]?.takeIf { it.isNotBlank() },
                 apkMirrorEmail = prefs[PreferencesKeys.APKMIRROR_EMAIL]?.takeIf { it.isNotBlank() }
                     ?: prefs[SharedPrefsKeys.APKMIRROR_EMAIL]?.takeIf { it.isNotBlank() },
-                apkMirrorSubmissionsJson = app.pwhs.core.network.apkmirror.ApkMirrorSubmissionHistory.exportRecordsJson(context),
             )
         } else null
 
@@ -365,12 +364,6 @@ class BackupRestoreManager(
                     prefs[PreferencesKeys.APKMIRROR_EMAIL] = it
                     prefs[SharedPrefsKeys.APKMIRROR_EMAIL] = it
                 }
-            }
-            if (!s.apkMirrorSubmissionsJson.isNullOrBlank()) {
-                app.pwhs.core.network.apkmirror.ApkMirrorSubmissionHistory.mergeRecordsJson(
-                    context = context,
-                    incomingJson = s.apkMirrorSubmissionsJson,
-                )
             }
             settingsRestored = true
         }

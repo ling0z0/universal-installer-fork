@@ -7,7 +7,6 @@ import app.pwhs.core.domain.model.Verdict
 import app.pwhs.core.domain.model.VtStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,7 +21,7 @@ class SecurityScanResultMapperTest {
             findings = emptyList(),
         )
         val result = SecurityScanResult(
-            providerId = ScannerProviderId.VIRUSDETEC,
+            providerId = ScannerProviderId.VIRUSTOTAL,
             sha256 = "test_sha256",
             verdict = ScannerVerdict.SAFE,
             rawReport = rawReport,
@@ -96,9 +95,9 @@ class SecurityScanResultMapperTest {
             ),
         )
 
-        val securityResult = report.toSecurityScanResult(providerId = ScannerProviderId.VIRUSDETEC)
+        val securityResult = report.toSecurityScanResult(providerId = ScannerProviderId.VIRUSTOTAL)
 
-        assertEquals(ScannerProviderId.VIRUSDETEC, securityResult.providerId)
+        assertEquals(ScannerProviderId.VIRUSTOTAL, securityResult.providerId)
         assertEquals("sha256_789", securityResult.sha256)
         assertEquals(ScannerVerdict.MALICIOUS, securityResult.verdict)
         assertEquals(95, securityResult.riskScore)
@@ -129,7 +128,7 @@ class SecurityScanResultMapperTest {
         assertEquals("Scanning heuristics", analyzing.errorMessage)
 
         val fallback = ScanStep.FallbackTriggered(
-            primaryError = ScanError.RateLimited(ScannerProviderId.VIRUSDETEC),
+            primaryError = ScanError.RateLimited(ScannerProviderId.VIRUSTOTAL),
             fallbackProvider = ScannerProviderId.VIRUSTOTAL,
         ).toVtResult("hash_1")
         assertEquals(VtStatus.SCANNING, fallback.status)
@@ -151,7 +150,7 @@ class SecurityScanResultMapperTest {
         val tooLarge = ScanError.FileTooLarge(ScannerProviderId.VIRUSTOTAL, 700L * 1024 * 1024, 650L * 1024 * 1024).toVtResult("hash_1")
         assertEquals(VtStatus.TOO_LARGE, tooLarge.status)
 
-        val notFound = ScanError.NotFound(ScannerProviderId.VIRUSDETEC, "hash_1").toVtResult("hash_1")
+        val notFound = ScanError.NotFound(ScannerProviderId.VIRUSTOTAL, "hash_1").toVtResult("hash_1")
         assertEquals(VtStatus.NOT_FOUND, notFound.status)
     }
 }

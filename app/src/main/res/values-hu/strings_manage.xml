@@ -213,9 +213,6 @@
     <string name="manage_action_send_to_tv_sub">Átvitel Android TV-re</string>
     <string name="manage_action_send_tv_failed">Nem sikerült előkészíteni a TV-hez: %s</string>
     <string name="manage_send_tv_queued_title">Csatlakozás után küldésre kész</string>
-    <string name="manage_action_quickdrop">QuickDrop</string>
-    <string name="manage_action_quickdrop_sub">Megosztás PIN / QR-kóddal</string>
-    <string name="manage_action_quickdrop_failed">Nem sikerült előkészíteni a QuickDrop-hoz: %s</string>
     <string name="manage_action_inspector">APK Inspector</string>
     <string name="manage_action_inspector_sub">SDK, ABI, splitek és tanúsítvány</string>
     <string name="manage_action_components">Komponensek</string>

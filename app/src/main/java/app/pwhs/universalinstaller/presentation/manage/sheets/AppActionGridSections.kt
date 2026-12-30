@@ -19,7 +19,6 @@ import androidx.compose.material.icons.automirrored.rounded.CallMerge
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteForever
@@ -39,18 +38,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import app.pwhs.core.data.local.SharedPrefsKeys
-import app.pwhs.core.data.local.dataStore
 import app.pwhs.core.telemetry.TelemetryEvents
-import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -59,7 +53,6 @@ import app.pwhs.core.util.copyToClipboard
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.bridge.AntiSplitBridge
 import app.pwhs.universalinstaller.domain.model.InstalledApp
-import app.pwhs.universalinstaller.presentation.apkmirror.ApkMirrorContributeCard
 import app.pwhs.universalinstaller.presentation.install.DeviceUserProfile
 import app.pwhs.universalinstaller.presentation.manage.inspector.AppInspectorActivity
 import app.pwhs.universalinstaller.presentation.manage.inspector.InspectorTab
@@ -78,8 +71,6 @@ internal fun AppUtilityActionsSection(
     onCheckVirusTotal: () -> Unit,
     onAddToServer: () -> Unit,
     onSendToTv: () -> Unit,
-    onSendToQuickDrop: () -> Unit,
-    onSubmitToApkMirror: () -> Unit,
     onInstallToSecureFolder: ((userId: Int) -> Unit)?,
     onShowAntiSplitPrompt: () -> Unit,
     onDismiss: () -> Unit,
@@ -164,22 +155,13 @@ internal fun AppUtilityActionsSection(
             )
         )
         if (!vtDisabled) {
-            val ctx = LocalContext.current
-            val primaryScanner by remember(ctx) {
-                ctx.dataStore.data.map { SharedPrefsKeys.getPrimaryScannerId(it) }
-            }.collectAsState(initial = "virusdetec")
-            val useVirusTotal = primaryScanner == "virustotal"
             add(
                 AppActionItem(
                     icon = Icons.Rounded.Search,
                     iconTint = MaterialTheme.colorScheme.primary,
-                    logoRes = if (useVirusTotal) {
-                        CoreR.drawable.ic_virustotal_logo
-                    } else {
-                        CoreR.drawable.ic_virusdetec_logo
-                    },
+                    logoRes = CoreR.drawable.ic_virustotal_logo,
                     label = stringResource(R.string.manage_action_check_vt),
-                    subtitle = if (useVirusTotal) "VirusTotal" else "AppShield",
+                    subtitle = "VirusTotal",
                     onClick = {
                         onCheckVirusTotal()
                         onDismiss()
@@ -205,16 +187,6 @@ internal fun AppUtilityActionsSection(
                 subtitle = stringResource(R.string.manage_action_send_to_tv_sub),
                 enabled = !extractInProgress,
                 onClick = onSendToTv,
-            )
-        )
-        add(
-            AppActionItem(
-                icon = Icons.Rounded.Bolt,
-                iconTint = MaterialTheme.colorScheme.primary,
-                label = stringResource(R.string.manage_action_quickdrop),
-                subtitle = stringResource(R.string.manage_action_quickdrop_sub),
-                enabled = !extractInProgress,
-                onClick = onSendToQuickDrop,
             )
         )
         if (app.hasSplits) {
@@ -271,12 +243,6 @@ internal fun AppUtilityActionsSection(
     }
 
     AppActionCardGrid(items = utilityActions)
-
-    ApkMirrorContributeCard(
-        onClick = onSubmitToApkMirror,
-        enabled = !extractInProgress,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-    )
 }
 
 @Composable

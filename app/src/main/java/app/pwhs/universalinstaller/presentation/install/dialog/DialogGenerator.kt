@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.res.stringResource
 import app.pwhs.universalinstaller.R
-import app.pwhs.universalinstaller.presentation.install.dialog.components.DialogPill
 import androidx.compose.material.icons.rounded.ErrorOutline
 import kotlinx.coroutines.launch
 import app.pwhs.universalinstaller.presentation.install.AttachedObb
@@ -72,7 +71,6 @@ fun generateDialogParams(
     onFallbackInstall: (() -> Unit)? = null,
     onGrantInstallPermission: () -> Unit = {},
     onMergeSplits: (() -> Unit)? = null,
-    onSubmitToApkMirror: (() -> Unit)? = null,
     uiStyle: app.pwhs.universalinstaller.domain.model.InstallUiStyle = app.pwhs.universalinstaller.domain.model.InstallUiStyle.Dialog,
     onChangeEngine: (() -> Unit)? = null,
     onOpenSecurity: (() -> Unit)? = null,
@@ -242,7 +240,6 @@ fun generateDialogParams(
                             onSelectUserId = onSelectUserId,
                             onSelectAbiOverride = onSelectAbiOverride,
                             onMergeSplits = onMergeSplits,
-                            onSubmitToApkMirror = onSubmitToApkMirror,
                             initialTab = stage.initialTab,
                         )
                     }

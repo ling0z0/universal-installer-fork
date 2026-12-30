@@ -12,18 +12,13 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import app.pwhs.core.data.local.SharedPrefsKeys
-import app.pwhs.core.data.local.dataStore
-import kotlinx.coroutines.flow.map
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.presentation.composable.SettingsSection
 import app.pwhs.universalinstaller.presentation.setting.components.SearchableItem
@@ -45,7 +40,7 @@ internal fun LazyListScope.AdvancedSection(
             SearchableItem(
                 q,
                 stringResource(R.string.setting_advanced_security_title),
-                "appshield virusdetec virustotal scan malware security bao mat ma doc nguy hiem api key fallback",
+                "virustotal scan malware security bao mat ma doc nguy hiem api key",
             ) {
                 ListItem(
                     headlineContent = {
@@ -66,16 +61,8 @@ internal fun LazyListScope.AdvancedSection(
                         )
                     },
                     leadingContent = {
-                        val primaryScanner by remember(context) {
-                            context.dataStore.data.map { SharedPrefsKeys.getPrimaryScannerId(it) }
-                        }.collectAsState(initial = "virusdetec")
-                        val logoRes = if (primaryScanner == "virustotal") {
-                            app.pwhs.core.R.drawable.ic_virustotal_logo
-                        } else {
-                            app.pwhs.core.R.drawable.ic_virusdetec_logo
-                        }
                         Icon(
-                            painter = painterResource(logoRes),
+                            painter = painterResource(app.pwhs.core.R.drawable.ic_virustotal_logo),
                             contentDescription = null,
                             tint = Color.Unspecified,
                             modifier = Modifier.size(24.dp),

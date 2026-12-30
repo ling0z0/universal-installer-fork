@@ -366,9 +366,6 @@
     <string name="setting_security_protection_on">安装 APK 时已开启自动防护</string>
     <string name="setting_security_protection_off">安全扫描已完全停用</string>
     <string name="setting_primary_scanner_header">主扫描引擎</string>
-    <string name="setting_scanner_appshield_title">AppShield（内置 • 推荐）</string>
-    <string name="setting_scanner_appshield_desc">内置云端扫描引擎（每日 %1$d 次免费扫描，Pro 用户无限次）。</string>
-    <string name="setting_scanner_appshield_desc_opensource">内置云端扫描引擎（每日 %1$d 次免费扫描）。</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">使用你的个人 API 密钥，通过 70 余个国际杀毒引擎进行交叉检测。</string>
     <string name="setting_fallback_section_header">备用与离线分析</string>
@@ -378,7 +375,6 @@
     <string name="setting_offline_analysis_desc">无需联网即可在本地检查权限与 Exodus Privacy 追踪器。</string>
     <string name="setting_vt_key_section_header">VirusTotal API 密钥（可选）</string>
     <string name="setting_vt_key_label_64char">64 位 API 密钥</string>
-    <string name="setting_appshield_quota_header">AppShield 额度（内置）</string>
     <string name="setting_quota_pro_unlimited">无限次扫描（Universal Installer Pro 已激活）</string>
     <string name="setting_quota_used_format">今日已使用 %1$d/%2$d 次免费扫描</string>
     <string name="setting_quota_has_vt_backup">• VirusTotal 备用密钥已启用</string>
@@ -390,7 +386,6 @@
     <string name="quota_badge_remaining">免费 AppShield：今日剩余 %1$d/%2$d 次</string>
     <string name="quota_badge_exhausted">今日已使用 %1$d/%2$d 次免费 AppShield 扫描</string>
     <string name="quota_unlock_sheet_title">AppShield 扫描额度</string>
-    <string name="quota_unlock_use_appshield_btn">改用 AppShield</string>
     <string name="quota_unlock_vt_key_title">个人 VirusTotal API 密钥</string>
     <string name="quota_unlock_vt_key_desc">输入来自 virustotal.com 的免费 API 密钥（64 位十六进制字符）以获得无限次备用扫描。</string>
     <string name="quota_unlock_key_label">API 密钥（64 个字符）</string>

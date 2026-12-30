@@ -366,9 +366,6 @@
     <string name="setting_security_protection_on">Η αυτόματη προστασία είναι ενεργοποιημένη κατά την εγκατάσταση APK</string>
     <string name="setting_security_protection_off">Η σάρωση ασφαλείας είναι πλήρως απενεργοποιημένη</string>
     <string name="setting_primary_scanner_header">Κύριος σαρωτής</string>
-    <string name="setting_scanner_appshield_title">AppShield (Ενσωματωμένο • Προτείνεται)</string>
-    <string name="setting_scanner_appshield_desc">Ενσωματωμένη μηχανή σάρωσης cloud (%1$d δωρεάν σαρώσεις ημερησίως, απεριόριστες με Pro).</string>
-    <string name="setting_scanner_appshield_desc_opensource">Ενσωματωμένη μηχανή ελέγχου cloud (%1$d δωρεάν έλεγχοι ημερησίως).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">Διασταύρωση με 70+ διεθνείς μηχανές antivirus χρησιμοποιώντας το προσωπικό σας κλειδί API.</string>
     <string name="setting_fallback_section_header">Εφεδρεία &amp; ανάλυση εκτός σύνδεσης</string>
@@ -378,7 +375,6 @@
     <string name="setting_offline_analysis_desc">Έλεγχος δικαιωμάτων και ιχνηλατών Exodus Privacy τοπικά χωρίς διαδίκτυο.</string>
     <string name="setting_vt_key_section_header">Κλειδί API VirusTotal (Προαιρετικό)</string>
     <string name="setting_vt_key_label_64char">Κλειδί API 64 χαρακτήρων</string>
-    <string name="setting_appshield_quota_header">Όριο AppShield (Ενσωματωμένο)</string>
     <string name="setting_quota_pro_unlimited">Απεριόριστες σαρώσεις (το Universal Installer Pro είναι ενεργό)</string>
     <string name="setting_quota_used_format">Χρησιμοποιήθηκαν %1$d/%2$d δωρεάν σαρώσεις σήμερα</string>
     <string name="setting_quota_has_vt_backup">• Ενεργό εφεδρικό κλειδί VirusTotal</string>
@@ -390,7 +386,6 @@
     <string name="quota_badge_remaining">Δωρεάν AppShield: απομένουν %1$d/%2$d σήμερα</string>
     <string name="quota_badge_exhausted">Χρησιμοποιήθηκαν %1$d/%2$d δωρεάν σαρώσεις AppShield σήμερα</string>
     <string name="quota_unlock_sheet_title">Όριο σαρώσεων AppShield</string>
-    <string name="quota_unlock_use_appshield_btn">Χρήση του AppShield αντ\' αυτού</string>
     <string name="quota_unlock_vt_key_title">Προσωπικό κλειδί API VirusTotal</string>
     <string name="quota_unlock_vt_key_desc">Εισαγάγετε ένα δωρεάν κλειδί API από το virustotal.com (64 δεκαεξαδικοί χαρακτήρες) για απεριόριστες εφεδρικές σαρώσεις.</string>
     <string name="quota_unlock_key_label">Κλειδί API (64 χαρακτήρες)</string>

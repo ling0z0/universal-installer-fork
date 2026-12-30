@@ -48,9 +48,7 @@ import app.pwhs.core.data.local.dataStore
 import app.pwhs.core.presentation.adaptive.AdaptiveTwoPane
 import app.pwhs.core.presentation.adaptive.LocalAdaptiveLayoutInfo
 import app.pwhs.universalinstaller.R
-import app.pwhs.universalinstaller.data.remote.apkmirror.ApkMirrorTarget
 import app.pwhs.universalinstaller.domain.model.InstalledApp
-import app.pwhs.universalinstaller.presentation.apkmirror.ApkMirrorSubmitSheet
 import app.pwhs.universalinstaller.presentation.composable.EmptyStateView
 import app.pwhs.universalinstaller.presentation.install.controller.SystemAppMethod
 import app.pwhs.universalinstaller.presentation.manage.export.DebloatApplyAction
@@ -75,7 +73,6 @@ internal fun UninstallUi(
     onCheckVirusTotal: (InstalledApp) -> Unit = {},
     onAddToServer: (String, String) -> Unit = { _, _ -> },
     onSendToTv: (String, String) -> Unit = { _, _ -> },
-    onSendToQuickDrop: (String, String) -> Unit = { _, _ -> },
     onForceStop: (String, String) -> Unit = { _, _ -> },
     onSetEnabled: (String, String, Boolean) -> Unit = { _, _, _ -> },
     onClearData: (String, String) -> Unit = { _, _ -> },
@@ -128,7 +125,6 @@ internal fun UninstallUi(
         onClearSelection()
     }
     var confirmClearDataTarget by remember { mutableStateOf<InstalledApp?>(null) }
-    var apkMirrorTarget by remember { mutableStateOf<ApkMirrorTarget?>(null) }
     val extractInProgress = uiState.extractState is ExtractState.Running
     // Biometric gate state — flag tracked per-attempt rather than per-target so toggling
     // the Settings switch applies on the next uninstall without re-composing.
@@ -174,13 +170,6 @@ internal fun UninstallUi(
         onDismissSystemApp = onDismissSystemApp,
         selectedPackagesCount = uiState.selectedPackages.size,
     )
-    apkMirrorTarget?.let { target ->
-        ApkMirrorSubmitSheet(
-            target = target,
-            onDismiss = { apkMirrorTarget = null },
-        )
-    }
-
     val adaptiveInfo = LocalAdaptiveLayoutInfo.current
     val useTwoPane = adaptiveInfo.useTwoPane
 
@@ -228,18 +217,6 @@ internal fun UninstallUi(
             onSendToTv = {
                 if (!asInline) actionTarget = null
                 onSendToTv(target.packageName, target.appName)
-            },
-            onSendToQuickDrop = {
-                if (!asInline) actionTarget = null
-                onSendToQuickDrop(target.packageName, target.appName)
-            },
-            onSubmitToApkMirror = {
-                if (!asInline) actionTarget = null
-                apkMirrorTarget = ApkMirrorTarget.InstalledAppTarget(
-                    packageName = target.packageName,
-                    appName = target.appName,
-                    versionName = target.versionName,
-                )
             },
             onForceStop = {
                 if (!asInline) actionTarget = null

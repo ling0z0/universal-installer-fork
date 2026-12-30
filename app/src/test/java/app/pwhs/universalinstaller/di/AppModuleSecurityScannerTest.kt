@@ -7,7 +7,6 @@ import app.pwhs.core.domain.scanner.SecurityPreferencesDataSource
 import app.pwhs.core.domain.scanner.SecurityScannerOrchestrator
 import app.pwhs.core.domain.scanner.impl.MockSecurityScanner
 import app.pwhs.core.domain.scanner.impl.OfflineStaticScanner
-import app.pwhs.core.domain.scanner.impl.VirusDetecScanner
 import app.pwhs.core.domain.scanner.impl.VirusTotalScanner
 import app.pwhs.core.network.VirusDetecService
 import app.pwhs.core.network.VirusTotalService
@@ -39,7 +38,6 @@ class AppModuleSecurityScannerTest {
         }
         single { VirusDetecService(get()) }
         single { VirusTotalService(get()) }
-        single { VirusDetecScanner(get<VirusDetecService>()) }
         single { VirusTotalScanner(get<VirusTotalService>()) }
         single { OfflineStaticScanner() }
         single { MockSecurityScanner() }
@@ -47,7 +45,6 @@ class AppModuleSecurityScannerTest {
         single {
             SecurityScannerOrchestrator(
                 scanners = mapOf(
-                    ScannerProviderId.VIRUSDETEC to get<VirusDetecScanner>(),
                     ScannerProviderId.VIRUSTOTAL to get<VirusTotalScanner>(),
                     ScannerProviderId.OFFLINE_STATIC to get<OfflineStaticScanner>(),
                     ScannerProviderId.MOCK to get<MockSecurityScanner>(),
@@ -73,17 +70,14 @@ class AppModuleSecurityScannerTest {
     @Test
     fun securityScanners_areResolvedFromKoin() {
         val koin = GlobalContext.get()
-        val virusDetecScanner = koin.get<VirusDetecScanner>()
         val virusTotalScanner = koin.get<VirusTotalScanner>()
         val offlineStaticScanner = koin.get<OfflineStaticScanner>()
         val mockScanner = koin.get<MockSecurityScanner>()
 
-        assertNotNull(virusDetecScanner)
         assertNotNull(virusTotalScanner)
         assertNotNull(offlineStaticScanner)
         assertNotNull(mockScanner)
 
-        assertEquals(ScannerProviderId.VIRUSDETEC, virusDetecScanner.providerId)
         assertEquals(ScannerProviderId.VIRUSTOTAL, virusTotalScanner.providerId)
         assertEquals(ScannerProviderId.OFFLINE_STATIC, offlineStaticScanner.providerId)
         assertEquals(ScannerProviderId.MOCK, mockScanner.providerId)
@@ -96,8 +90,7 @@ class AppModuleSecurityScannerTest {
         assertNotNull(orchestrator)
 
         val available = orchestrator.getAvailableScanners()
-        assertEquals(4, available.size)
-        assertTrue(available.contains(ScannerProviderId.VIRUSDETEC))
+        assertEquals(3, available.size)
         assertTrue(available.contains(ScannerProviderId.VIRUSTOTAL))
         assertTrue(available.contains(ScannerProviderId.OFFLINE_STATIC))
         assertTrue(available.contains(ScannerProviderId.MOCK))

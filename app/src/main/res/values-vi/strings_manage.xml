@@ -214,9 +214,6 @@
     <string name="manage_action_send_to_tv_sub">Chuyển sang Android TV</string>
     <string name="manage_action_send_tv_failed">Không thể chuẩn bị gửi TV: %s</string>
     <string name="manage_send_tv_queued_title">Sẵn sàng gửi ngay khi kết nối TV</string>
-    <string name="manage_action_quickdrop">QuickDrop</string>
-    <string name="manage_action_quickdrop_sub">Chia sẻ qua mã PIN / QR</string>
-    <string name="manage_action_quickdrop_failed">Không thể chuẩn bị QuickDrop: %s</string>
     <string name="manage_action_inspector">Chi tiết APK</string>
     <string name="manage_action_inspector_sub">SDK, bảo mật, tracker &amp; chữ ký</string>
     <string name="manage_action_components">Thành phần</string>

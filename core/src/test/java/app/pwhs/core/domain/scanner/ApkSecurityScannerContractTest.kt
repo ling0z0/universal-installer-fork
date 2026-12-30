@@ -5,7 +5,6 @@ import android.net.Uri
 import android.net.createTestUri
 import app.pwhs.core.network.VirusDetecService
 import app.pwhs.core.network.VirusTotalService
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
@@ -18,7 +17,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
-import java.security.MessageDigest
 
 /**
  * Tier 1 & 2 Tests for ApkSecurityScanner contract, capabilities, provider IDs, and hashing.
@@ -42,15 +40,16 @@ class ApkSecurityScannerContractTest {
 
     @Test
     fun testScannerProviderId_fromId_handlesUnknownGracefully() {
-        assertEquals(ScannerProviderId.VIRUSDETEC, ScannerProviderId.fromId("virusdetec"))
+        // AppShield 已移除，这个旧 id 会按默认值回落到 VirusTotal
+        assertEquals(ScannerProviderId.VIRUSTOTAL, ScannerProviderId.fromId("virusdetec"))
         assertEquals(ScannerProviderId.VIRUSTOTAL, ScannerProviderId.fromId("virustotal"))
         assertEquals(ScannerProviderId.VIRUSTOTAL, ScannerProviderId.fromId("VIRUSTOTAL"))
         assertEquals(ScannerProviderId.OFFLINE_STATIC, ScannerProviderId.fromId("offline_static"))
         assertEquals(ScannerProviderId.MOCK, ScannerProviderId.fromId("mock"))
 
-        // Defaults to VIRUSDETEC when unknown or null
-        assertEquals(ScannerProviderId.VIRUSDETEC, ScannerProviderId.fromId("unknown_engine"))
-        assertEquals(ScannerProviderId.VIRUSDETEC, ScannerProviderId.fromId(null))
+        // Defaults to VIRUSTOTAL when unknown or null
+        assertEquals(ScannerProviderId.VIRUSTOTAL, ScannerProviderId.fromId("unknown_engine"))
+        assertEquals(ScannerProviderId.VIRUSTOTAL, ScannerProviderId.fromId(null))
 
         // Custom fallback
         assertEquals(ScannerProviderId.VIRUSTOTAL, ScannerProviderId.fromId("unknown_engine", default = ScannerProviderId.VIRUSTOTAL))

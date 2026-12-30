@@ -53,14 +53,6 @@
     <string name="about_rate">Đánh giá ứng dụng</string>
     <string name="receive_channel_name">Đang nhận gói</string>
     <string name="manage_app_info">Thông tin ứng dụng</string>
-    <string name="apkmirror_submit_action">Đóng góp APKMirror</string>
-    <string name="apkmirror_preparing">Đang chuẩn bị APK…</string>
-    <string name="apkmirror_checking">Đang kiểm tra APKMirror…</string>
-    <string name="apkmirror_uploading">Đang tải lên %1$d%%…</string>
-    <string name="apkmirror_processing">APKMirror đang xử lý…</string>
-    <string name="apkmirror_success">Đã tải lên! Cảm ơn bạn đã đóng góp.</string>
-    <string name="apkmirror_already_exists">Đã có trên APKMirror.</string>
-    <string name="apkmirror_done">Xong</string>
     <string name="detail_section_info">Thông tin gói</string>
     <string name="detail_version_code">Mã build</string>
     <string name="detail_min_sdk">Min SDK</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">Tải từ Link</string>
     <string name="wear_url_download_title">Link / Mã tải</string>
     <string name="wear_url_download_hint">Nhập link hoặc mã…</string>
-    <string name="apkmirror_field_fullname">Tên (tuỳ chọn)</string>
-    <string name="apkmirror_field_email">Email (tuỳ chọn)</string>
-    <string name="apkmirror_field_changes">Ghi chú (tuỳ chọn)</string>
-    <string name="apkmirror_upload_btn">Tải lên</string>
     <string name="settings_shizuku_on">Đang cài đặt im lặng</string>
     <string name="settings_shizuku_ready">Chạm để bật cài im lặng</string>
     <string name="settings_shizuku_permission">Chạm để cấp quyền</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">Nguồn cài đặt</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">Quét AppShield</string>
     <string name="settings_security_scan_on">Tự kiểm tra khi mở</string>

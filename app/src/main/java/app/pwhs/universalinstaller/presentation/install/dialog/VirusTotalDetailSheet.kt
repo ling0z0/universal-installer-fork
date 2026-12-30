@@ -3,9 +3,7 @@ package app.pwhs.universalinstaller.presentation.install.dialog
 import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,7 +26,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.GppGood
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
@@ -48,7 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -59,8 +54,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
 import app.pwhs.core.domain.model.Verdict
-import app.pwhs.core.telemetry.AnalyticsHelper
-import app.pwhs.core.util.openUriSafely
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.domain.model.ApkInfo
 import app.pwhs.universalinstaller.domain.model.VtEngineResult
@@ -125,13 +118,7 @@ fun VirusTotalDetailSheet(
             ) {
                 val isVirusTotalResult = vt.report == null && vt.engineResults.isNotEmpty()
                 Image(
-                    painter = painterResource(
-                        if (isVirusTotalResult) {
-                            app.pwhs.core.R.drawable.ic_virustotal_logo
-                        } else {
-                            app.pwhs.core.R.drawable.ic_virusdetec_logo
-                        }
-                    ),
+                    painter = painterResource(app.pwhs.core.R.drawable.ic_virustotal_logo),
                     contentDescription = null,
                     modifier = Modifier.size(38.dp),
                 )

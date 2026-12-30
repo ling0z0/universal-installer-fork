@@ -1,20 +1,4 @@
 <resources>
-    <string name="tv_quick_drop_card_title">Quick Drop（6 位數代碼）</string>
-    <string name="tv_quick_drop_card_subtitle">輸入手機上的 6 位數 PIN 碼 — 跨網路即可傳輸</string>
-    <string name="tv_quick_drop_dialog_title">Quick Drop 接收</string>
-    <string name="tv_quick_drop_dialog_desc">使用電視遙控器數字鍵或螢幕數字鍵盤輸入 6 位數 PIN 碼。</string>
-    <string name="tv_quick_drop_resolve_btn">檢查代碼</string>
-    <string name="tv_quick_drop_resolving">正在檢查代碼…</string>
-    <string name="tv_quick_drop_download_install_btn">下載並安裝</string>
-    <string name="tv_quick_drop_downloading">正在下載… %1$d%%</string>
-    <string name="tv_quick_drop_clear">清除</string>
-    <string name="tv_quick_drop_backspace">刪除</string>
-    <string name="tv_quick_drop_change_pin">變更 PIN 碼</string>
-    <string name="tv_quick_drop_badge_verified">已驗證官方簽章</string>
-    <string name="tv_quick_drop_badge_unofficial">已修改 / 非官方簽章</string>
-    <string name="tv_quick_drop_badge_impersonation">嚴重警告：偽造簽章！</string>
-    <string name="tv_quick_drop_badge_safe">AppShield：安全</string>
-    <string name="tv_quick_drop_badge_risk">AppShield：偵測到風險</string>
     <string name="tv_cloud_pair_card_title">連結 Cloud Sync（8 字元代碼）</string>
     <string name="tv_cloud_pair_card_subtitle">使用電子郵件登入或與手機配對以啟用 Cloud Sync</string>
     <string name="tv_cloud_pair_card_linked_subtitle">已連結 Cloud Sync • 點選以管理或重新配對</string>

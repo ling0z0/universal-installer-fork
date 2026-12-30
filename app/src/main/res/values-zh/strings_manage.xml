@@ -214,9 +214,6 @@
     <string name="manage_action_send_to_tv_sub">传输至 Android TV</string>
     <string name="manage_action_send_tv_failed">无法准备发送至电视：%s</string>
     <string name="manage_send_tv_queued_title">连接后即可发送</string>
-    <string name="manage_action_quickdrop">QuickDrop</string>
-    <string name="manage_action_quickdrop_sub">通过 PIN 码 / 二维码分享</string>
-    <string name="manage_action_quickdrop_failed">无法准备 QuickDrop：%s</string>
     <string name="manage_action_inspector">APK 检查器</string>
     <string name="manage_action_inspector_sub">SDK、ABI、分包与证书</string>
     <string name="manage_action_components">组件</string>

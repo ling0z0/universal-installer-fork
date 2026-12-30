@@ -84,8 +84,6 @@ android {
         versionCode = 2045
         versionName = "2.3.3"
 
-        buildConfigField("String", "APKMIRROR_API_USER", "\"${secretProp("APKMIRROR_API_USER")}\"")
-        buildConfigField("String", "APKMIRROR_API_PASS", "\"${secretProp("APKMIRROR_API_PASS")}\"")
 
         // 固定产出 universal APK：:tv 通过 :core 间接引入 libsu / ackpine 的 native 库，
         // 一次性打进所有受支持的 ABI，不再按 -PabiFilter 切换。

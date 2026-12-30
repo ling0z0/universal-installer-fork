@@ -1,20 +1,4 @@
 <resources>
-    <string name="tv_quick_drop_card_title">Quick Drop (6-अंकों का कोड)</string>
-    <string name="tv_quick_drop_card_subtitle">अपने फ़ोन से 6-अंकों का पिन दर्ज करें — किसी भी नेटवर्क पर काम करता है</string>
-    <string name="tv_quick_drop_dialog_title">Quick Drop प्राप्त करें</string>
-    <string name="tv_quick_drop_dialog_desc">6-अंकों का पिन दर्ज करने के लिए टीवी रिमोट के नंबर बटन या ऑन-स्क्रीन नमपैड का उपयोग करें।</string>
-    <string name="tv_quick_drop_resolve_btn">कोड जाँचें</string>
-    <string name="tv_quick_drop_resolving">कोड जाँचा जा रहा है…</string>
-    <string name="tv_quick_drop_download_install_btn">डाउनलोड और इंस्टॉल करें</string>
-    <string name="tv_quick_drop_downloading">डाउनलोड हो रहा है… %1$d%%</string>
-    <string name="tv_quick_drop_clear">साफ़ करें</string>
-    <string name="tv_quick_drop_backspace">हटाएँ</string>
-    <string name="tv_quick_drop_change_pin">पिन बदलें</string>
-    <string name="tv_quick_drop_badge_verified">सत्यापित आधिकारिक हस्ताक्षर</string>
-    <string name="tv_quick_drop_badge_unofficial">संशोधित / अनौपचारिक हस्ताक्षर</string>
-    <string name="tv_quick_drop_badge_impersonation">गंभीर चेतावनी: नकली हस्ताक्षर!</string>
-    <string name="tv_quick_drop_badge_safe">AppShield: सुरक्षित</string>
-    <string name="tv_quick_drop_badge_risk">AppShield: जोखिम मिला</string>
     <string name="tv_cloud_pair_card_title">Cloud Sync लिंक करें (8-अक्षर कोड)</string>
     <string name="tv_cloud_pair_card_subtitle">Cloud Sync के लिए ईमेल से साइन इन करें या फ़ोन से पेयर करें</string>
     <string name="tv_cloud_pair_card_linked_subtitle">Cloud Sync से लिंक है • प्रबंधित करने या पुनः पेयर करने के लिए टैप करें</string>

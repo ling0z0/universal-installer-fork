@@ -1,20 +1,13 @@
 package app.pwhs.universalinstaller.presentation.setting
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,7 +21,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -39,17 +31,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.telemetry.Telemetry
@@ -58,26 +44,14 @@ import app.pwhs.universalinstaller.domain.model.InstallUiStyle
 import app.pwhs.universalinstaller.presentation.composable.EmptyStateView
 import app.pwhs.core.billing.BillingManager
 import app.pwhs.core.presentation.adaptive.MaxWidthContainer
-import app.pwhs.universalinstaller.presentation.composable.SettingsSection
 import app.pwhs.universalinstaller.presentation.composable.UniversalSearchBar
-import app.pwhs.universalinstaller.presentation.install.controller.RootState
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import app.pwhs.universalinstaller.util.AppIconData
 import app.pwhs.universalinstaller.util.DhizukuState
 import androidx.datastore.preferences.core.Preferences
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import app.pwhs.universalinstaller.presentation.composable.CommunityActionButtons
 import app.pwhs.universalinstaller.presentation.setting.sections.SettingsHubSections
-import app.pwhs.universalinstaller.presentation.setting.sections.AboutSection
-import app.pwhs.universalinstaller.presentation.setting.sections.AdvancedSection
-import app.pwhs.universalinstaller.presentation.setting.sections.ProfilesSection
-import app.pwhs.universalinstaller.presentation.setting.sections.InstallSection
-import app.pwhs.universalinstaller.presentation.setting.sections.InterfaceSection
-import app.pwhs.universalinstaller.presentation.setting.sections.PrivacySection
-import app.pwhs.universalinstaller.presentation.setting.sections.SecuritySection
-import app.pwhs.universalinstaller.presentation.setting.sections.SyncSection
-import app.pwhs.universalinstaller.presentation.setting.sections.BackupSection
 import app.pwhs.universalinstaller.presentation.setting.components.SettingSheetsHost
 import app.pwhs.universalinstaller.presentation.setting.backup.BackupViewModel
 import app.pwhs.universalinstaller.presentation.setting.components.*
@@ -202,8 +176,6 @@ private fun SettingUi(
     var showInstallPrioritySheet by rememberSaveable { mutableStateOf(false) }
     var showSyncOptionsSheet by rememberSaveable { mutableStateOf(false) }
     var showUpgradeProSheet by rememberSaveable { mutableStateOf(false) }
-    var showApkMirrorHistorySheet by rememberSaveable { mutableStateOf(false) }
-    val apkMirrorService: app.pwhs.universalinstaller.data.remote.apkmirror.ApkMirrorService = koinInject()
     var showManageVisibleTabsSheet by rememberSaveable { mutableStateOf(false) }
     val billingManager: BillingManager = koinInject()
     val isProUser by billingManager.isProUser.collectAsState()
@@ -389,8 +361,6 @@ private fun SettingUi(
                     onExportClick = { backupViewModel.showExportSheet(true) },
                     onRestoreClick = { openRestorePicker?.invoke() },
                     onCloudSyncClick = { backupViewModel.showCloudSyncSheet(true) },
-                    showApkMirrorHistory = apkMirrorService.isConfigured(),
-                    onApkMirrorHistoryClick = { showApkMirrorHistorySheet = true },
                     onReplayTutorial = onReplayTutorial,
                 )
 
@@ -410,13 +380,6 @@ private fun SettingUi(
         } // end of Column
         } // end of MaxWidthContainer
     } // end of Scaffold
-
-    if (showApkMirrorHistorySheet) {
-        app.pwhs.universalinstaller.presentation.apkmirror.ApkMirrorHistorySheet(
-            onDismiss = { showApkMirrorHistorySheet = false },
-            service = apkMirrorService,
-        )
-    }
 
     SettingSheetsHost(
         backupViewModel = backupViewModel,

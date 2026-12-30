@@ -1,6 +1,5 @@
 package app.pwhs.core.domain.scanner
 
-import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.mutablePreferencesOf
@@ -19,9 +18,9 @@ class SecurityPreferencesTest {
     fun testSecurityPreferences_defaultValues_areSound() {
         val emptyPrefs = emptyPreferences()
 
-        assertEquals("virusdetec", SharedPrefsKeys.getPrimaryScannerId(emptyPrefs))
+        assertEquals("virustotal", SharedPrefsKeys.getPrimaryScannerId(emptyPrefs))
         assertEquals("virustotal", SharedPrefsKeys.getBackupScannerId(emptyPrefs))
-        assertTrue(SharedPrefsKeys.isAutoFallbackEnabled(emptyPrefs))
+        assertFalse(SharedPrefsKeys.isAutoFallbackEnabled(emptyPrefs))
         assertFalse(SharedPrefsKeys.isSecurityScanningDisabled(emptyPrefs))
     }
 

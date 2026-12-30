@@ -13,7 +13,6 @@ import app.pwhs.core.domain.scanner.impl.VirusTotalScanner
 import app.pwhs.core.network.DownloadProgress
 import app.pwhs.core.network.VirusDetecService
 import app.pwhs.core.util.ApkContentAccessor
-import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.data.local.DownloadHistoryDao
 import app.pwhs.universalinstaller.data.local.InstallHistoryDao
 import app.pwhs.universalinstaller.data.remote.PackageDownloadService

@@ -53,14 +53,6 @@
     <string name="about_rate">Oceń aplikację</string>
     <string name="receive_channel_name">Odbieranie pakietu</string>
     <string name="manage_app_info">Info o aplikacji</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">Przygotowywanie APK…</string>
-    <string name="apkmirror_checking">Sprawdzanie APKMirror…</string>
-    <string name="apkmirror_uploading">Przesyłanie %1$d%%…</string>
-    <string name="apkmirror_processing">Przetwarzanie w APKMirror…</string>
-    <string name="apkmirror_success">Przesłano! Dziękujemy za wkład.</string>
-    <string name="apkmirror_already_exists">Już jest w APKMirror.</string>
-    <string name="apkmirror_done">Gotowe</string>
     <string name="detail_section_info">Info o pakiecie</string>
     <string name="detail_version_code">Kompilacja</string>
     <string name="detail_min_sdk">Min. SDK</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">Pobierz z URL</string>
     <string name="wear_url_download_title">Link / Kod</string>
     <string name="wear_url_download_hint">URL lub kod…</string>
-    <string name="apkmirror_field_fullname">Imię (opcjonalnie)</string>
-    <string name="apkmirror_field_email">E-mail (opcjonalnie)</string>
-    <string name="apkmirror_field_changes">Uwagi (opcjonalnie)</string>
-    <string name="apkmirror_upload_btn">Prześlij</string>
     <string name="settings_shizuku_on">Cicha instalacja aktywna</string>
     <string name="settings_shizuku_ready">Dotknij, aby włączyć cichą instalację</string>
     <string name="settings_shizuku_permission">Dotknij, aby przyznać uprawnienie</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">Źródło instalatora</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">Skan AppShield</string>
     <string name="settings_security_scan_on">Auto przy otwarciu</string>

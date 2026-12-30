@@ -27,7 +27,6 @@ import app.pwhs.core.telemetry.AnalyticsHelper
 import app.pwhs.core.telemetry.TelemetryEvents
 import app.pwhs.core.util.RootShell
 import app.pwhs.core.util.SourceFileDeleter
-import app.pwhs.tv.BuildConfig
 import app.pwhs.tv.install.ShizukuInstaller
 import app.pwhs.tv.install.TvInstallBackend
 import app.pwhs.tv.install.TvShizuku

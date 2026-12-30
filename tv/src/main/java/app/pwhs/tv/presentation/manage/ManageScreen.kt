@@ -46,7 +46,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
@@ -63,7 +62,6 @@ import app.pwhs.tv.presentation.manage.components.ConfirmDialog
 import app.pwhs.tv.presentation.manage.components.LoadingRow
 import app.pwhs.tv.presentation.manage.components.ManageStatusOverlay
 import app.pwhs.tv.presentation.manage.components.SmallFilterChip
-import app.pwhs.tv.presentation.manage.components.TvApkMirrorDialog
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -73,9 +71,6 @@ fun ManageScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val actionResult by viewModel.actionResult.collectAsState()
-    val apkMirrorState by viewModel.apkMirrorState.collectAsState()
-    val apkMirrorFullName by viewModel.apkMirrorFullName.collectAsState()
-    val apkMirrorEmail by viewModel.apkMirrorEmail.collectAsState()
     var focusedApp by remember { mutableStateOf<InstalledApp?>(null) }
     var confirm by remember { mutableStateOf<ConfirmAction?>(null) }
     val context = LocalContext.current
@@ -384,8 +379,6 @@ fun ManageScreen(
                     }
                 },
                 onExtract = { app -> viewModel.extractApp(app.packageName, app.appName) },
-                showApkMirrorAction = viewModel.isApkMirrorConfigured,
-                onSubmitToApkMirror = { app -> viewModel.submitToApkMirror(app) },
                 onOpenSettings = { app ->
                     runCatching {
                         context.startActivity(
@@ -411,17 +404,6 @@ fun ManageScreen(
                 runCatching { firstRowFocus.requestFocus() }
             },
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp),
-        )
-
-        TvApkMirrorDialog(
-            state = apkMirrorState,
-            initialFullName = apkMirrorFullName,
-            initialEmail = apkMirrorEmail,
-            onConfirmUpload = { name, email, changes ->
-                viewModel.confirmApkMirrorUpload(name, email, changes)
-            },
-            onCancel = { viewModel.cancelApkMirrorSubmit() },
-            onDismiss = { viewModel.dismissApkMirrorSubmit() },
         )
     }
 }

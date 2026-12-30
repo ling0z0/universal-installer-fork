@@ -20,13 +20,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudSync
@@ -48,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -65,7 +61,6 @@ import app.pwhs.tv.presentation.receive.components.DownloadUrlContent
 import app.pwhs.tv.presentation.receive.components.HorizontalInstallTab
 import app.pwhs.tv.presentation.receive.components.InstallStatusOverlay
 import app.pwhs.tv.presentation.receive.components.LocalFilesContent
-import app.pwhs.tv.presentation.receive.components.QuickDropPinDialog
 import app.pwhs.tv.presentation.receive.components.ReceiveContent
 import app.pwhs.tv.presentation.receive.components.TvCloudSyncPairDialog
 import app.pwhs.tv.presentation.receive.components.TvCompactStorageBar
@@ -89,19 +84,16 @@ fun ReceiveScreen(
     val deleteOutcome by viewModel.deleteOutcome.collectAsState()
     val installingLabel by viewModel.installingLabel.collectAsState()
     val installProgress by viewModel.installProgress.collectAsState()
-    val quickDropState by viewModel.quickDropState.collectAsState()
     val cloudPairState by viewModel.cloudPairState.collectAsState()
 
     var storageRefreshKey by remember { mutableStateOf(0) }
     val storageStats = remember(storageRefreshKey) { StorageUtil.getStorageStats() }
     var selectedApk by remember { mutableStateOf<TvApkItem?>(null) }
-    var showQuickDropDialog by remember { mutableStateOf(false) }
     var showCloudPairDialog by remember { mutableStateOf(false) }
     var showGuideDialog by remember { mutableStateOf(false) }
     var currentTab by remember { mutableStateOf(InstallTab.Receive) }
 
     val installFocus = remember { FocusRequester() }
-    val quickDropBtnFocus = remember { FocusRequester() }
     val receiveTabFocus = remember { FocusRequester() }
 
     val readPerm = if (Build.VERSION.SDK_INT <= 32) Manifest.permission.READ_EXTERNAL_STORAGE else null
@@ -158,19 +150,6 @@ fun ReceiveScreen(
                 storageRefreshKey++
                 selectedApk = null
             }
-        )
-    }
-
-    if (showQuickDropDialog) {
-        QuickDropPinDialog(
-            state = quickDropState,
-            onResolvePin = viewModel::resolveQuickDropPin,
-            onDownloadResolved = { viewModel.downloadQuickDrop { showQuickDropDialog = false } },
-            onResetResolved = viewModel::resetQuickDropState,
-            onDismiss = {
-                viewModel.resetQuickDropState()
-                showQuickDropDialog = false
-            },
         )
     }
 
@@ -284,12 +263,8 @@ fun ReceiveScreen(
                 }
             }
 
-            // ── Horizontal 3-Tab Bar (D-pad Left/Right; 1x Down jumps straight to Quick Drop PIN) ──
-            val tabDownModifier = if (currentTab == InstallTab.Receive && pending == null && receivingProgress == null && connectedClient == null) {
-                Modifier.focusProperties { down = quickDropBtnFocus }
-            } else {
-                Modifier
-            }
+            // ── Horizontal 3-Tab Bar (D-pad Left/Right) ──
+            val tabDownModifier = Modifier
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -343,8 +318,6 @@ fun ReceiveScreen(
                             onDismissPending = { viewModel.dismissPending() },
                             onDisconnectClient = { viewModel.disconnect() },
                             onOpenUrlDownload = { currentTab = InstallTab.DownloadUrl },
-                            onOpenQuickDrop = { showQuickDropDialog = true },
-                            quickDropFocusRequester = quickDropBtnFocus,
                             onOpenCloudPair = {
                                 viewModel.refreshCloudPairStatus()
                                 showCloudPairDialog = true

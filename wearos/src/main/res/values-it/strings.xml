@@ -53,14 +53,6 @@
     <string name="about_rate">Valuta l\'app</string>
     <string name="receive_channel_name">Ricezione di un pacchetto</string>
     <string name="manage_app_info">Info app</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">Preparazione APK…</string>
-    <string name="apkmirror_checking">Verifica su APKMirror…</string>
-    <string name="apkmirror_uploading">Caricamento %1$d%%…</string>
-    <string name="apkmirror_processing">Elaborazione su APKMirror…</string>
-    <string name="apkmirror_success">Caricato! Grazie per il contributo.</string>
-    <string name="apkmirror_already_exists">Già su APKMirror.</string>
-    <string name="apkmirror_done">Fatto</string>
     <string name="detail_section_info">Info pacchetto</string>
     <string name="detail_version_code">Build</string>
     <string name="detail_min_sdk">SDK min</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">Scarica URL</string>
     <string name="wear_url_download_title">Link / Codice</string>
     <string name="wear_url_download_hint">URL o codice…</string>
-    <string name="apkmirror_field_fullname">Nome (opzionale)</string>
-    <string name="apkmirror_field_email">Email (opzionale)</string>
-    <string name="apkmirror_field_changes">Note (opzionale)</string>
-    <string name="apkmirror_upload_btn">Carica</string>
     <string name="settings_shizuku_on">Installazione silenziosa attiva</string>
     <string name="settings_shizuku_ready">Tocca per attivare l\'installazione silenziosa</string>
     <string name="settings_shizuku_permission">Tocca per concedere il permesso</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">Origine programma di installazione</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">Scansione AppShield</string>
     <string name="settings_security_scan_on">Auto all\'apertura</string>

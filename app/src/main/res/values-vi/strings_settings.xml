@@ -377,9 +377,6 @@
     <string name="setting_security_protection_on">Đang bật bảo vệ tự động khi cài đặt APK</string>
     <string name="setting_security_protection_off">Đã tắt hoàn toàn tính năng quét bảo mật</string>
     <string name="setting_primary_scanner_header">Bộ quét chính</string>
-    <string name="setting_scanner_appshield_title">AppShield (Tích hợp sẵn • Khuyên dùng)</string>
-    <string name="setting_scanner_appshield_desc">Công nghệ quét đám mây tích hợp sẵn (%1$d lượt miễn phí/ngày, không giới hạn với Pro).</string>
-    <string name="setting_scanner_appshield_desc_opensource">Công nghệ quét đám mây tích hợp sẵn (%1$d lượt miễn phí/ngày).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">Đối chiếu hơn 70 bộ máy diệt virus quốc tế bằng khóa API cá nhân của bạn.</string>
     <string name="setting_fallback_section_header">Cơ chế dự phòng &amp; Ngoại tuyến</string>
@@ -389,7 +386,6 @@
     <string name="setting_offline_analysis_desc">Kiểm tra quyền hạn và trình theo dõi Exodus cục bộ không cần mạng.</string>
     <string name="setting_vt_key_section_header">Khóa API VirusTotal (Tùy chọn)</string>
     <string name="setting_vt_key_label_64char">Khóa API 64 ký tự</string>
-    <string name="setting_appshield_quota_header">Hạn mức AppShield (Tích hợp sẵn)</string>
     <string name="setting_quota_pro_unlimited">Không giới hạn lượt quét (Đang kích hoạt gói Pro)</string>
     <string name="setting_quota_used_format">Đã dùng %1$d/%2$d lượt miễn phí hôm nay</string>
     <string name="setting_quota_has_vt_backup"> • Đã có khóa VirusTotal dự phòng</string>
@@ -401,7 +397,6 @@
     <string name="quota_badge_remaining">AppShield miễn phí: còn %1$d/%2$d lượt hôm nay</string>
     <string name="quota_badge_exhausted">Đã hết %1$d/%2$d lượt AppShield miễn phí hôm nay</string>
     <string name="quota_unlock_sheet_title">Giới hạn quét AppShield</string>
-    <string name="quota_unlock_use_appshield_btn">Chuyển sang dùng AppShield ngay</string>
     <string name="quota_unlock_vt_key_title">VirusTotal API Key cá nhân</string>
     <string name="quota_unlock_vt_key_desc">Nhập API Key miễn phí từ virustotal.com (64 ký tự hex) để quét dự phòng không giới hạn.</string>
     <string name="quota_unlock_key_label">API Key (64 ký tự)</string>

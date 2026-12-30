@@ -53,14 +53,6 @@
     <string name="about_rate">Valorar la aplicación</string>
     <string name="receive_channel_name">Recibiendo un paquete</string>
     <string name="manage_app_info">Info de la app</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">Preparando APK…</string>
-    <string name="apkmirror_checking">Comprobando APKMirror…</string>
-    <string name="apkmirror_uploading">Subiendo %1$d%%…</string>
-    <string name="apkmirror_processing">Procesando en APKMirror…</string>
-    <string name="apkmirror_success">¡Subido! Gracias por colaborar.</string>
-    <string name="apkmirror_already_exists">Ya está en APKMirror.</string>
-    <string name="apkmirror_done">Listo</string>
     <string name="detail_section_info">Info del paquete</string>
     <string name="detail_version_code">Compilación</string>
     <string name="detail_min_sdk">SDK mín.</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">Descargar URL</string>
     <string name="wear_url_download_title">Enlace / Código</string>
     <string name="wear_url_download_hint">URL o código…</string>
-    <string name="apkmirror_field_fullname">Nombre (opcional)</string>
-    <string name="apkmirror_field_email">Correo electrónico (opcional)</string>
-    <string name="apkmirror_field_changes">Notas (opcional)</string>
-    <string name="apkmirror_upload_btn">Subir</string>
     <string name="settings_shizuku_on">Instalación silenciosa activa</string>
     <string name="settings_shizuku_ready">Toca para activar instalación silenciosa</string>
     <string name="settings_shizuku_permission">Toca para conceder permiso</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">Origen del instalador</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">Escaneo AppShield</string>
     <string name="settings_security_scan_on">Comprobar al abrir</string>

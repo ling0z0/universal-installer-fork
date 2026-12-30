@@ -1,20 +1,4 @@
 <resources>
-    <string name="tv_quick_drop_card_title">Quick Drop (6 jegyű kód)</string>
-    <string name="tv_quick_drop_card_subtitle">Adj meg egy 6 jegyű PIN-t a telefonodról — bármely hálózaton működik</string>
-    <string name="tv_quick_drop_dialog_title">Quick Drop fogadás</string>
-    <string name="tv_quick_drop_dialog_desc">Használd a TV-távirányító számgombjait vagy a képernyőn lévő számbillentyűzetet a 6 jegyű PIN megadásához.</string>
-    <string name="tv_quick_drop_resolve_btn">Kód ellenőrzése</string>
-    <string name="tv_quick_drop_resolving">Kód ellenőrzése…</string>
-    <string name="tv_quick_drop_download_install_btn">Letöltés és telepítés</string>
-    <string name="tv_quick_drop_downloading">Letöltés… %1$d%%</string>
-    <string name="tv_quick_drop_clear">Törlés</string>
-    <string name="tv_quick_drop_backspace">Törl.</string>
-    <string name="tv_quick_drop_change_pin">PIN módosítása</string>
-    <string name="tv_quick_drop_badge_verified">Ellenőrzött hivatalos aláírás</string>
-    <string name="tv_quick_drop_badge_unofficial">Módosított / nem hivatalos aláírás</string>
-    <string name="tv_quick_drop_badge_impersonation">Kritikus figyelmeztetés: Hamisított aláírás!</string>
-    <string name="tv_quick_drop_badge_safe">AppShield: Biztonságos</string>
-    <string name="tv_quick_drop_badge_risk">AppShield: Kockázat észlelve</string>
     <string name="tv_cloud_pair_card_title">Cloud Sync összekapcsolása (8 karakteres kód)</string>
     <string name="tv_cloud_pair_card_subtitle">Jelentkezz be e-maillel vagy párosítsd a telefonoddal a Cloud Sync-hez</string>
     <string name="tv_cloud_pair_card_linked_subtitle">Összekapcsolva a Cloud Sync-kel • Koppints a kezeléshez vagy újrapárosításhoz</string>

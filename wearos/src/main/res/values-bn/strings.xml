@@ -62,14 +62,6 @@
     <string name="about_rate">এই অ্যাপটি রেট করুন</string>
     <string name="cancel">বাতিল</string>
     <string name="manage_app_info">অ্যাপের তথ্য</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">APK প্রস্তুত হচ্ছে…</string>
-    <string name="apkmirror_checking">APKMirror পরীক্ষা করা হচ্ছে…</string>
-    <string name="apkmirror_uploading">আপলোড হচ্ছে %1$d%%…</string>
-    <string name="apkmirror_processing">APKMirror-এ প্রক্রিয়াকরণ হচ্ছে…</string>
-    <string name="apkmirror_success">আপলোড হয়েছে! অবদান রাখার জন্য ধন্যবাদ।</string>
-    <string name="apkmirror_already_exists">ইতিমধ্যেই APKMirror-এ রয়েছে।</string>
-    <string name="apkmirror_done">সম্পন্ন</string>
     <string name="detail_section_info">প্যাকেজের তথ্য</string>
     <string name="detail_version_code">বিল্ড</string>
     <string name="detail_min_sdk">সর্বনিম্ন SDK</string>
@@ -87,10 +79,6 @@
     <string name="wear_url_download_btn">URL ডাউনলোড</string>
     <string name="wear_url_download_title">লিঙ্ক / কোড</string>
     <string name="wear_url_download_hint">URL বা কোড…</string>
-    <string name="apkmirror_field_fullname">নাম (ঐচ্ছিক)</string>
-    <string name="apkmirror_field_email">ইমেইল (ঐচ্ছিক)</string>
-    <string name="apkmirror_field_changes">নোট (ঐচ্ছিক)</string>
-    <string name="apkmirror_upload_btn">আপলোড করুন</string>
     <string name="settings_shizuku_on">নীরব ইনস্টল সক্রিয়</string>
     <string name="settings_shizuku_ready">নীরব ইনস্টল চালু করতে ট্যাপ করুন</string>
     <string name="settings_shizuku_permission">অনুমতি দিতে ট্যাপ করুন</string>
@@ -114,7 +102,6 @@
     <string name="engine_param_source_pkg">ইনস্টলার উৎস</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">AppShield স্ক্যান</string>
     <string name="settings_security_scan_on">খুললে স্বয়ংক্রিয় যাচাই</string>

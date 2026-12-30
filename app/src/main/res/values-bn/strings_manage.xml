@@ -213,9 +213,6 @@
     <string name="manage_action_send_to_tv_sub">Android TV-তে ট্রান্সফার করুন</string>
     <string name="manage_action_send_tv_failed">TV-র জন্য প্রস্তুত করতে ব্যর্থ: %s</string>
     <string name="manage_send_tv_queued_title">সংযুক্ত হলেই পাঠানোর জন্য প্রস্তুত</string>
-    <string name="manage_action_quickdrop">QuickDrop</string>
-    <string name="manage_action_quickdrop_sub">PIN / QR দিয়ে শেয়ার করুন</string>
-    <string name="manage_action_quickdrop_failed">QuickDrop-এর জন্য প্রস্তুত করতে ব্যর্থ: %s</string>
     <string name="manage_action_inspector">APK Inspector</string>
     <string name="manage_action_inspector_sub">SDK, ABI, স্প্লিট ও সার্টিফিকেট</string>
     <string name="manage_action_components">কম্পোনেন্ট</string>

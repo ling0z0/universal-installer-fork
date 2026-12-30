@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,7 +54,6 @@ import app.pwhs.tv.ui.components.QrCode
 /**
  * Minimal 10-foot Android TV Home stage (low-text, action-first):
  * - Left hero card (50%): Pairing code pill, large QR tile, LAN IP URL.
- * - Right hero card (50%): Quick Drop bolt hero + single primary CTA to enter 6-digit PIN.
  * Full step-by-step instructions live in [TvHomeGuideDialog] behind the header `?` button.
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -64,8 +62,6 @@ fun TvReceiveHeroStage(
     url: String,
     ip: String,
     port: Int,
-    onOpenQuickDrop: () -> Unit,
-    quickDropFocusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
     val ipCode = remember(ip) { app.pwhs.core.receiver.IpEncoder.encode(ip) }
@@ -149,84 +145,6 @@ fun TvReceiveHeroStage(
                 )
             }
         }
-
-        // ── Right Hero Card: Quick Drop (Minimal, Action-First) ──
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            colors = SurfaceDefaults.colors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
-            ),
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                    shape = RoundedCornerShape(24.dp),
-                ),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 28.dp, vertical = 22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Image(
-                    painter = painterResource(CoreR.drawable.ic_feature_quick_drop),
-                    contentDescription = null,
-                    modifier = Modifier.size(72.dp),
-                )
-
-                Spacer(Modifier.height(16.dp))
-
-                Text(
-                    text = "Quick Drop",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-
-                Spacer(Modifier.height(6.dp))
-
-                Text(
-                    text = stringResource(R.string.tv_quick_drop_short_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-
-                Spacer(Modifier.height(22.dp))
-
-                Button(
-                    onClick = onOpenQuickDrop,
-                    scale = TvButtonNoScale,
-                    modifier = if (quickDropFocusRequester != null) {
-                        Modifier.focusRequester(quickDropFocusRequester)
-                    } else {
-                        Modifier
-                    },
-                    shape = ButtonDefaults.shape(CircleShape),
-                    colors = ButtonDefaults.colors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        focusedContainerColor = MaterialTheme.colorScheme.primary,
-                        focusedContentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bolt,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.tv_quick_drop_enter_pin_btn),
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -270,11 +188,6 @@ fun TvHomeGuideDialog(onDismiss: () -> Unit) {
                     iconRes = CoreR.drawable.ic_feature_wifi_lan,
                     title = stringResource(R.string.tv_receive_from_phone),
                     description = "${stripLeadingEmoji(stringResource(R.string.tv_receive_step_app))}\n${stripLeadingEmoji(stringResource(R.string.tv_receive_step_web))}",
-                )
-                GuideStepRow(
-                    iconRes = CoreR.drawable.ic_feature_quick_drop,
-                    title = stringResource(R.string.tv_quick_drop_card_title),
-                    description = stringResource(R.string.tv_quick_drop_card_subtitle),
                 )
                 GuideStepRow(
                     icon = Icons.Rounded.Link,

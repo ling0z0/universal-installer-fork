@@ -214,9 +214,6 @@
     <string name="manage_action_send_to_tv_sub">Transfer ke Android TV</string>
     <string name="manage_action_send_tv_failed">Gagal menyiapkan untuk TV: %s</string>
     <string name="manage_send_tv_queued_title">Siap dikirim setelah terhubung</string>
-    <string name="manage_action_quickdrop">QuickDrop</string>
-    <string name="manage_action_quickdrop_sub">Bagikan via PIN / QR</string>
-    <string name="manage_action_quickdrop_failed">Gagal menyiapkan QuickDrop: %s</string>
     <string name="manage_action_inspector">APK Inspector</string>
     <string name="manage_action_inspector_sub">SDK, ABI, split &amp; sertifikat</string>
     <string name="manage_action_components">Komponen</string>

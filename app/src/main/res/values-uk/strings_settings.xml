@@ -366,9 +366,6 @@
     <string name="setting_security_protection_on">Автоматичний захист увімкнено під час встановлення APK</string>
     <string name="setting_security_protection_off">Перевірку безпеки повністю вимкнено</string>
     <string name="setting_primary_scanner_header">Основний сканер</string>
-    <string name="setting_scanner_appshield_title">AppShield (Вбудований • Рекомендовано)</string>
-    <string name="setting_scanner_appshield_desc">Вбудований хмарний сканер (%1$d безкоштовні перевірки на день, безліміт із Pro).</string>
-    <string name="setting_scanner_appshield_desc_opensource">Вбудований хмарний сканер (%1$d безкоштовні перевірки на день).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">Перевірка за понад 70 антивірусними рушіями з використанням вашого API-ключа.</string>
     <string name="setting_fallback_section_header">Резерв і офлайн-аналіз</string>
@@ -378,7 +375,6 @@
     <string name="setting_offline_analysis_desc">Локальна перевірка дозволів і трекерів Exodus Privacy без інтернету.</string>
     <string name="setting_vt_key_section_header">API-ключ VirusTotal (необов\'язково)</string>
     <string name="setting_vt_key_label_64char">64-символьний API-ключ</string>
-    <string name="setting_appshield_quota_header">Квота AppShield (вбудовано)</string>
     <string name="setting_quota_pro_unlimited">Безлімітні перевірки (активний Universal Installer Pro)</string>
     <string name="setting_quota_used_format">Використано %1$d/%2$d безкоштовних перевірок сьогодні</string>
     <string name="setting_quota_has_vt_backup">• Активний резервний ключ VirusTotal</string>
@@ -390,7 +386,6 @@
     <string name="quota_badge_remaining">Безкоштовний AppShield: залишилось %1$d/%2$d</string>
     <string name="quota_badge_exhausted">Використано %1$d/%2$d безкоштовних перевірок AppShield сьогодні</string>
     <string name="quota_unlock_sheet_title">Ліміт перевірок AppShield</string>
-    <string name="quota_unlock_use_appshield_btn">Використати AppShield натомість</string>
     <string name="quota_unlock_vt_key_title">Особистий API-ключ VirusTotal</string>
     <string name="quota_unlock_vt_key_desc">Введіть безкоштовний API-ключ із virustotal.com (64 hex-символи) для необмежених резервних перевірок.</string>
     <string name="quota_unlock_key_label">API-ключ (64 символи)</string>

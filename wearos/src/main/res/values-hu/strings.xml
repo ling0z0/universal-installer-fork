@@ -53,14 +53,6 @@
     <string name="about_rate">Értékeld az alkalmazást</string>
     <string name="cancel">Mégse</string>
     <string name="manage_app_info">App adatai</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">APK előkészítése…</string>
-    <string name="apkmirror_checking">APKMirror ellenőrzése…</string>
-    <string name="apkmirror_uploading">Feltöltés %1$d%%…</string>
-    <string name="apkmirror_processing">Feldolgozás az APKMirroron…</string>
-    <string name="apkmirror_success">Feltöltve! Köszönjük a hozzájárulást.</string>
-    <string name="apkmirror_already_exists">Már létezik az APKMirroron.</string>
-    <string name="apkmirror_done">Kész</string>
     <string name="detail_section_info">Csomag adatai</string>
     <string name="detail_version_code">Build</string>
     <string name="detail_min_sdk">Min. SDK</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">URL letöltése</string>
     <string name="wear_url_download_title">Link / Kód</string>
     <string name="wear_url_download_hint">URL vagy kód…</string>
-    <string name="apkmirror_field_fullname">Név (nem kötelező)</string>
-    <string name="apkmirror_field_email">E-mail (nem kötelező)</string>
-    <string name="apkmirror_field_changes">Megjegyzések (nem kötelező)</string>
-    <string name="apkmirror_upload_btn">Feltöltés</string>
     <string name="settings_shizuku_on">Csendes telepítés aktív</string>
     <string name="settings_shizuku_ready">Koppints a csendes telepítéshez</string>
     <string name="settings_shizuku_permission">Koppints az engedélyhez</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">Telepítő forrása</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">AppShield vizsgálat</string>
     <string name="settings_security_scan_on">Automatikus megnyitáskor</string>

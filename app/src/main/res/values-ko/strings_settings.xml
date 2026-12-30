@@ -366,9 +366,6 @@
     <string name="setting_security_protection_on">APK 설치 시 자동 보호 활성화됨</string>
     <string name="setting_security_protection_off">보안 검사가 완전히 비활성화됨</string>
     <string name="setting_primary_scanner_header">기본 스캐너</string>
-    <string name="setting_scanner_appshield_title">AppShield (내장 • 권장)</string>
-    <string name="setting_scanner_appshield_desc">내장 클라우드 검사 엔진 (매일 무료 %1$d회, Pro 시 무제한).</string>
-    <string name="setting_scanner_appshield_desc_opensource">내장 클라우드 스캔 엔진 (하루 %1$d회 무료 검사).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">개인 API 키를 사용하여 70개 이상의 글로벌 백신 엔진으로 교차 검사합니다.</string>
     <string name="setting_fallback_section_header">대체 및 오프라인 분석</string>
@@ -378,7 +375,6 @@
     <string name="setting_offline_analysis_desc">인터넷 없이 로컬에서 권한 및 Exodus Privacy 트래커를 확인합니다.</string>
     <string name="setting_vt_key_section_header">VirusTotal API 키 (선택 사항)</string>
     <string name="setting_vt_key_label_64char">64자 API 키</string>
-    <string name="setting_appshield_quota_header">AppShield 할당량 (내장)</string>
     <string name="setting_quota_pro_unlimited">무제한 검사 (Universal Installer Pro 활성화됨)</string>
     <string name="setting_quota_used_format">오늘 무료 검사 %1$d/%2$d회 사용함</string>
     <string name="setting_quota_has_vt_backup">• VirusTotal 백업 키 활성화됨</string>
@@ -390,7 +386,6 @@
     <string name="quota_badge_remaining">무료 AppShield: 오늘 %1$d/%2$d회 남음</string>
     <string name="quota_badge_exhausted">오늘 무료 AppShield 검사 %1$d/%2$d회 사용함</string>
     <string name="quota_unlock_sheet_title">AppShield 검사 할당량</string>
-    <string name="quota_unlock_use_appshield_btn">대신 AppShield 사용</string>
     <string name="quota_unlock_vt_key_title">개인 VirusTotal API 키</string>
     <string name="quota_unlock_vt_key_desc">무제한 백업 검사를 위해 virustotal.com에서 발급받은 무료 API 키(16진수 64자)를 입력하세요.</string>
     <string name="quota_unlock_key_label">API 키 (64자)</string>

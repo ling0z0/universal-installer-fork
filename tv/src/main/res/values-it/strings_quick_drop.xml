@@ -1,20 +1,4 @@
 <resources>
-    <string name="tv_quick_drop_card_title">Quick Drop (Codice a 6 cifre)</string>
-    <string name="tv_quick_drop_card_subtitle">Inserisci un PIN a 6 cifre dal telefono — funziona su qualsiasi rete</string>
-    <string name="tv_quick_drop_dialog_title">Ricevi Quick Drop</string>
-    <string name="tv_quick_drop_dialog_desc">Usa i tasti numerici del telecomando TV o il tastierino su schermo per inserire il PIN a 6 cifre.</string>
-    <string name="tv_quick_drop_resolve_btn">Verifica codice</string>
-    <string name="tv_quick_drop_resolving">Verifica del codice…</string>
-    <string name="tv_quick_drop_download_install_btn">Scarica e installa</string>
-    <string name="tv_quick_drop_downloading">Download… %1$d%%</string>
-    <string name="tv_quick_drop_clear">Cancella</string>
-    <string name="tv_quick_drop_backspace">Canc</string>
-    <string name="tv_quick_drop_change_pin">Cambia PIN</string>
-    <string name="tv_quick_drop_badge_verified">Firma ufficiale verificata</string>
-    <string name="tv_quick_drop_badge_unofficial">Firma modificata / non ufficiale</string>
-    <string name="tv_quick_drop_badge_impersonation">Avviso critico: Firma falsificata!</string>
-    <string name="tv_quick_drop_badge_safe">AppShield: Sicuro</string>
-    <string name="tv_quick_drop_badge_risk">AppShield: Rischio rilevato</string>
     <string name="tv_cloud_pair_card_title">Collega Cloud Sync (Codice 8 caratteri)</string>
     <string name="tv_cloud_pair_card_subtitle">Accedi con email o associa il telefono per Cloud Sync</string>
     <string name="tv_cloud_pair_card_linked_subtitle">Collegato a Cloud Sync • Tocca per gestire o riassociare</string>

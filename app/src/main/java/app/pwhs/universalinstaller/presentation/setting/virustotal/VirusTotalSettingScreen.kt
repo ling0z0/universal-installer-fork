@@ -1,8 +1,8 @@
 package app.pwhs.universalinstaller.presentation.setting.virustotal
 
 import android.content.ClipboardManager
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,9 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -44,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -192,70 +191,55 @@ fun VirusTotalSettingScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            ScannerOptionItem(
-                                title = stringResource(R.string.setting_scanner_appshield_title),
-                                subtitle = if (isBillingAvailable) {
-                                    stringResource(
-                                        R.string.setting_scanner_appshield_desc,
-                                        uiState.quotaStatus.dailyLimit,
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Image(
+                                    painter = painterResource(app.pwhs.core.R.drawable.ic_virustotal_logo),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(28.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.setting_scanner_virustotal_title),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Bold,
                                     )
-                                } else {
-                                    stringResource(
-                                        R.string.setting_scanner_appshield_desc_opensource,
-                                        uiState.quotaStatus.dailyLimit,
-                                    )
-                                },
-                                isSelected = uiState.primaryScanner != "virustotal",
-                                logoRes = app.pwhs.core.R.drawable.ic_virusdetec_logo,
-                                onClick = { viewModel.setPrimaryScanner("virusdetec") },
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                            )
-                            ScannerOptionItem(
-                                title = stringResource(R.string.setting_scanner_virustotal_title),
-                                subtitle = stringResource(R.string.setting_scanner_virustotal_desc),
-                                isSelected = uiState.primaryScanner == "virustotal",
-                                logoRes = app.pwhs.core.R.drawable.ic_virustotal_logo,
-                                onClick = { viewModel.setPrimaryScanner("virustotal") },
-                            )
-                            AnimatedVisibility(visible = uiState.primaryScanner == "virustotal") {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                    )
-                                    ApiKeySection(
-                                        apiKey = uiState.apiKey,
-                                        onApiKeyChange = { viewModel.setApiKey(it) },
-                                        onPasteClick = {
-                                            val clipboard = context.getSystemService<ClipboardManager>()
-                                            val clipText = clipboard?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty().trim()
-                                            if (clipText.isNotEmpty()) {
-                                                viewModel.setApiKey(clipText)
-                                            }
-                                        },
-                                        onGetFreeKeyClick = {
-                                            runCatching { uriHandler.openUri(VIRUSTOTAL_API_KEY_URL) }
-                                        },
+                                    Text(
+                                        text = stringResource(R.string.setting_scanner_virustotal_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
+                            ApiKeySection(
+                                apiKey = uiState.apiKey,
+                                onApiKeyChange = { viewModel.setApiKey(it) },
+                                onPasteClick = {
+                                    val clipboard = context.getSystemService<ClipboardManager>()
+                                    val clipText = clipboard?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty().trim()
+                                    if (clipText.isNotEmpty()) {
+                                        viewModel.setApiKey(clipText)
+                                    }
+                                },
+                                onGetFreeKeyClick = {
+                                    runCatching { uriHandler.openUri(VIRUSTOTAL_API_KEY_URL) }
+                                },
+                            )
                         }
                     }
                 }
 
-                // ── 3. Orchestration & Fallback Options ─────────────────────
+                // ── 3. Offline Static Checks ────────────────────────────────
                 item {
-                    Text(
-                        text = stringResource(R.string.setting_fallback_section_header),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
-                    )
-
                     Card(
                         shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -263,38 +247,6 @@ fun VirusTotalSettingScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CloudSync,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(24.dp),
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.setting_auto_fallback_title),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    Text(
-                                        text = stringResource(
-                                            R.string.setting_auto_fallback_desc,
-                                            if (uiState.primaryScanner == "virustotal") "AppShield" else "VirusTotal",
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Switch(
-                                    checked = uiState.autoFallbackEnabled,
-                                    onCheckedChange = { viewModel.setAutoFallbackEnabled(it) },
-                                )
-                            }
-
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -321,58 +273,6 @@ fun VirusTotalSettingScreen(
                                 Switch(
                                     checked = uiState.offlineChecksEnabled,
                                     onCheckedChange = { viewModel.setOfflineChecksEnabled(it) },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // ── 4. Quota Status Card ─────────────────────────────────────
-                item {
-                    val quota = uiState.quotaStatus
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Speed,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(28.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.setting_appshield_quota_header),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = if (quota.isProUser) {
-                                        stringResource(R.string.setting_quota_pro_unlimited)
-                                    } else {
-                                        stringResource(
-                                            R.string.setting_quota_used_format,
-                                            quota.usedToday,
-                                            quota.dailyLimit,
-                                        ) + if (quota.hasPersonalKey) {
-                                            stringResource(R.string.setting_quota_has_vt_backup)
-                                        } else {
-                                            ""
-                                        }
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }

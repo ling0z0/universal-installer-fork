@@ -1,8 +1,6 @@
 package app.pwhs.core.domain.scanner
 
 import android.content.Context
-import android.content.ContextWrapper
-import android.net.Uri
 import android.net.createTestUri
 import app.pwhs.core.domain.scanner.impl.MockSecurityScanner
 import kotlinx.coroutines.flow.toList
@@ -12,21 +10,18 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
+/**
+ * 引擎收敛为 VirusTotal 之后，编排器只认一个云端引擎：
+ * 没有主/备切换、没有自动回退，离线静态检查作为 Completed 结果的增强项保留。
+ */
 class SecurityScannerOrchestratorTest {
 
     private class FakePreferences(
-        var primary: ScannerProviderId = ScannerProviderId.VIRUSDETEC,
-        var backup: ScannerProviderId = ScannerProviderId.VIRUSTOTAL,
-        var autoFallback: Boolean = true,
         var scanningDisabled: Boolean = false,
         var offlineChecks: Boolean = false,
     ) : SecurityPreferencesDataSource {
         override suspend fun isScanningDisabled(context: Context): Boolean = scanningDisabled
-        override suspend fun getActivePrimaryScanner(context: Context): ScannerProviderId = primary
-        override suspend fun getActiveBackupScanner(context: Context): ScannerProviderId = backup
-        override suspend fun isAutoFallbackEnabled(context: Context): Boolean = autoFallback
         override suspend fun isOfflineChecksEnabled(context: Context): Boolean = offlineChecks
     }
 
@@ -34,413 +29,184 @@ class SecurityScannerOrchestratorTest {
     private val fakeUri = createTestUri("content://app.pwhs/test.apk")
     private val metadata = ScanApkMetadata(sha256 = "test_sha256_123", appName = "TestApp")
 
+    private fun virusTotalScanner(
+        verdict: ScannerVerdict = ScannerVerdict.SAFE,
+        configured: Boolean = true,
+        error: ScanError? = null,
+    ) = MockSecurityScanner(
+        simulatedVerdict = verdict,
+        simulatedError = error,
+        configured = configured,
+        providerId = ScannerProviderId.VIRUSTOTAL,
+    )
+
+    private fun orchestrator(
+        vararg scanners: ApkSecurityScanner,
+        prefs: FakePreferences = FakePreferences(),
+    ) = SecurityScannerOrchestrator(
+        scanners = scanners.associateBy { it.providerId },
+        preferencesDataSource = prefs,
+    )
+
     @Test
-    fun scan_primarySucceeds_emitsStepsAndDoesNotInvokeFallback() = runBlocking {
-        val primary = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSDETEC,
-            simulatedVerdict = ScannerVerdict.SAFE,
-        )
-        val backup = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSTOTAL,
-            simulatedVerdict = ScannerVerdict.SAFE,
-        )
+    fun scan_configuredVirusTotal_emitsStepsAndCompletes() = runBlocking {
+        val scanner = virusTotalScanner()
+        val steps = orchestrator(scanner).scan(context, fakeUri, "test.apk", metadata).toList()
 
-        val orchestrator = SecurityScannerOrchestrator(
-            scanners = mapOf(
-                ScannerProviderId.VIRUSDETEC to primary,
-                ScannerProviderId.VIRUSTOTAL to backup,
-            ),
-            preferencesDataSource = FakePreferences(),
-        )
-
-        val steps = orchestrator.scan(context, fakeUri, "test.apk", metadata).toList()
-
-        assertEquals(1, primary.scanCallCount)
-        assertEquals(0, backup.scanCallCount)
+        assertEquals(1, scanner.scanCallCount)
+        assertTrue(steps.first() is ScanStep.Hashing)
         assertTrue(steps.last() is ScanStep.Completed)
         val completed = steps.last() as ScanStep.Completed
         assertEquals(ScannerVerdict.SAFE, completed.result.verdict)
-        assertEquals(ScannerProviderId.VIRUSDETEC, completed.result.providerId)
-    }
-
-    @Test
-    fun scan_primaryRateLimited_triggersFallbackToBackup() = runBlocking {
-        val primary = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSDETEC,
-            simulatedError = ScanError.RateLimited(ScannerProviderId.VIRUSDETEC, message = "Rate limit reached"),
-        )
-        val backup = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSTOTAL,
-            simulatedVerdict = ScannerVerdict.SAFE,
-        )
-
-        val orchestrator = SecurityScannerOrchestrator(
-            scanners = mapOf(
-                ScannerProviderId.VIRUSDETEC to primary,
-                ScannerProviderId.VIRUSTOTAL to backup,
-            ),
-            preferencesDataSource = FakePreferences(),
-        )
-
-        val steps = orchestrator.scan(context, fakeUri, "test.apk", metadata).toList()
-
-        assertEquals(1, primary.scanCallCount)
-        assertEquals(1, backup.scanCallCount)
-
-        val fallbackStep = steps.filterIsInstance<ScanStep.FallbackTriggered>().firstOrNull()
-        assertNotNull(fallbackStep)
-        assertEquals(ScannerProviderId.VIRUSTOTAL, fallbackStep?.fallbackProvider)
-        assertTrue(fallbackStep?.primaryError is ScanError.RateLimited)
-
-        assertTrue(steps.last() is ScanStep.Completed)
-        val completed = steps.last() as ScanStep.Completed
         assertEquals(ScannerProviderId.VIRUSTOTAL, completed.result.providerId)
     }
 
     @Test
-    fun scan_primaryAuthFailure_triggersFallbackToBackup() = runBlocking {
-        val primary = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSDETEC,
-            simulatedError = ScanError.InvalidApiKey(ScannerProviderId.VIRUSDETEC, "Unauthorized"),
-        )
-        val backup = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSTOTAL,
-            simulatedVerdict = ScannerVerdict.SAFE,
-        )
+    fun scan_withoutVirusTotalScanner_emitsNoApiKeyFailure() = runBlocking {
+        val steps = orchestrator(MockSecurityScanner()).scan(context, fakeUri, "test.apk", metadata).toList()
 
-        val orchestrator = SecurityScannerOrchestrator(
-            scanners = mapOf(
-                ScannerProviderId.VIRUSDETEC to primary,
-                ScannerProviderId.VIRUSTOTAL to backup,
-            ),
-            preferencesDataSource = FakePreferences(),
-        )
-
-        val steps = orchestrator.scan(context, fakeUri, "test.apk", metadata).toList()
-
-        assertEquals(1, primary.scanCallCount)
-        assertEquals(1, backup.scanCallCount)
-        assertTrue(steps.any { it is ScanStep.FallbackTriggered })
-        assertTrue(steps.last() is ScanStep.Completed)
+        assertEquals(1, steps.size)
+        val failed = steps.last() as ScanStep.Failed
+        assertTrue(failed.error is ScanError.NoApiKey)
+        assertEquals(ScannerProviderId.VIRUSTOTAL, failed.error.provider)
     }
 
     @Test
-    fun scan_primaryServerError_triggersFallbackToBackup() = runBlocking {
-        val primary = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSDETEC,
-            simulatedError = ScanError.ServerError(ScannerProviderId.VIRUSDETEC, 500, "Server error"),
-        )
-        val backup = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSTOTAL,
-            simulatedVerdict = ScannerVerdict.SAFE,
-        )
+    fun scan_virusTotalNotConfigured_emitsNoApiKeyFailure() = runBlocking {
+        val scanner = virusTotalScanner(configured = false)
+        val steps = orchestrator(scanner).scan(context, fakeUri, "test.apk", metadata).toList()
 
-        val orchestrator = SecurityScannerOrchestrator(
-            scanners = mapOf(
-                ScannerProviderId.VIRUSDETEC to primary,
-                ScannerProviderId.VIRUSTOTAL to backup,
-            ),
-            preferencesDataSource = FakePreferences(),
-        )
-
-        val steps = orchestrator.scan(context, fakeUri, "test.apk", metadata).toList()
-
-        assertEquals(1, primary.scanCallCount)
-        assertEquals(1, backup.scanCallCount)
-        assertTrue(steps.any { it is ScanStep.FallbackTriggered })
-        assertTrue(steps.last() is ScanStep.Completed)
+        assertEquals(0, scanner.scanCallCount)
+        val failed = steps.last() as ScanStep.Failed
+        assertTrue(failed.error is ScanError.NoApiKey)
+        assertEquals(ScannerProviderId.VIRUSTOTAL, failed.error.provider)
     }
 
     @Test
-    fun scan_primaryFileTooLarge_triggersFallbackToBackup() = runBlocking {
-        val primary = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSDETEC,
-            simulatedError = ScanError.FileTooLarge(ScannerProviderId.VIRUSDETEC, 350L * 1024 * 1024, 300L * 1024 * 1024),
-        )
-        val backup = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSTOTAL,
-            simulatedVerdict = ScannerVerdict.SAFE,
-        )
+    fun scan_whenScanningDisabled_emitsNothing() = runBlocking {
+        val scanner = virusTotalScanner()
+        val steps = orchestrator(scanner, prefs = FakePreferences(scanningDisabled = true))
+            .scan(context, fakeUri, "test.apk", metadata)
+            .toList()
 
-        val orchestrator = SecurityScannerOrchestrator(
-            scanners = mapOf(
-                ScannerProviderId.VIRUSDETEC to primary,
-                ScannerProviderId.VIRUSTOTAL to backup,
-            ),
-            preferencesDataSource = FakePreferences(),
-        )
-
-        val steps = orchestrator.scan(context, fakeUri, "test.apk", metadata).toList()
-
-        assertEquals(1, primary.scanCallCount)
-        assertEquals(1, backup.scanCallCount)
-        assertTrue(steps.any { it is ScanStep.FallbackTriggered })
-        assertTrue(steps.last() is ScanStep.Completed)
+        assertTrue(steps.isEmpty())
+        assertEquals(0, scanner.scanCallCount)
     }
 
     @Test
-    fun scan_autoFallbackDisabled_emitsFailureDirectly() = runBlocking {
-        val primary = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSDETEC,
-            simulatedError = ScanError.RateLimited(ScannerProviderId.VIRUSDETEC, message = "Rate limit reached"),
+    fun scan_scannerError_isPropagatedWithoutFallback() = runBlocking {
+        val scanner = virusTotalScanner(
+            error = ScanError.RateLimited(ScannerProviderId.VIRUSTOTAL, retryAfterSeconds = 60),
         )
-        val backup = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSTOTAL,
-            simulatedVerdict = ScannerVerdict.SAFE,
-        )
+        val steps = orchestrator(scanner).scan(context, fakeUri, "test.apk", metadata).toList()
 
-        val orchestrator = SecurityScannerOrchestrator(
-            scanners = mapOf(
-                ScannerProviderId.VIRUSDETEC to primary,
-                ScannerProviderId.VIRUSTOTAL to backup,
-            ),
-            preferencesDataSource = FakePreferences(autoFallback = false),
-        )
-
-        val steps = orchestrator.scan(context, fakeUri, "test.apk", metadata).toList()
-
-        assertEquals(1, primary.scanCallCount)
-        assertEquals(0, backup.scanCallCount)
-        assertFalse(steps.any { it is ScanStep.FallbackTriggered })
-        assertTrue(steps.last() is ScanStep.Failed)
+        assertEquals(1, scanner.scanCallCount)
+        assertTrue(steps.none { it is ScanStep.FallbackTriggered })
         val failed = steps.last() as ScanStep.Failed
         assertTrue(failed.error is ScanError.RateLimited)
     }
 
     @Test
-    fun scan_optionsFallbackDisabled_emitsFailureDirectly() = runBlocking {
-        val primary = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSDETEC,
-            simulatedError = ScanError.RateLimited(ScannerProviderId.VIRUSDETEC, message = "Rate limit reached"),
-        )
-        val backup = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSTOTAL,
-            simulatedVerdict = ScannerVerdict.SAFE,
-        )
-
-        val orchestrator = SecurityScannerOrchestrator(
-            scanners = mapOf(
-                ScannerProviderId.VIRUSDETEC to primary,
-                ScannerProviderId.VIRUSTOTAL to backup,
+    fun scan_offlineChecksEnabled_mergesOfflineFindings() = runBlocking {
+        val cloud = virusTotalScanner()
+        val offlineResult = SecurityScanResult(
+            providerId = ScannerProviderId.OFFLINE_STATIC,
+            sha256 = "test_sha256_123",
+            verdict = ScannerVerdict.RISKWARE,
+            riskScore = 15,
+            findings = listOf(
+                ScannerFinding(
+                    scanner = "offline_static",
+                    ruleId = "TRACKER_ADMOB",
+                    title = "Embedded ad tracker",
+                    description = "Google AdMob tracker found in DEX",
+                    severity = ScannerSeverity.LOW,
+                ),
             ),
-            preferencesDataSource = FakePreferences(autoFallback = true),
+        )
+        val offline = MockSecurityScanner(
+            providerId = ScannerProviderId.OFFLINE_STATIC,
+            cachedResult = offlineResult,
         )
 
-        val steps = orchestrator.scan(
-            context,
-            fakeUri,
-            "test.apk",
-            metadata,
-            ScanOptions(enableFallback = false),
-        ).toList()
+        val steps = orchestrator(cloud, offline, prefs = FakePreferences(offlineChecks = true))
+            .scan(context, fakeUri, "test.apk", metadata)
+            .toList()
 
-        assertEquals(1, primary.scanCallCount)
-        assertEquals(0, backup.scanCallCount)
-        assertFalse(steps.any { it is ScanStep.FallbackTriggered })
-        assertTrue(steps.last() is ScanStep.Failed)
-    }
-
-    @Test
-    fun scan_primaryNotConfigured_routesDirectlyToBackup() = runBlocking {
-        val primary = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSDETEC,
-            configured = false,
-        )
-        val backup = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSTOTAL,
-            simulatedVerdict = ScannerVerdict.SAFE,
-        )
-
-        val orchestrator = SecurityScannerOrchestrator(
-            scanners = mapOf(
-                ScannerProviderId.VIRUSDETEC to primary,
-                ScannerProviderId.VIRUSTOTAL to backup,
-            ),
-            preferencesDataSource = FakePreferences(),
-        )
-
-        val steps = orchestrator.scan(context, fakeUri, "test.apk", metadata).toList()
-
-        assertEquals(0, primary.scanCallCount)
-        assertEquals(1, backup.scanCallCount)
-        assertTrue(steps.last() is ScanStep.Completed)
         val completed = steps.last() as ScanStep.Completed
         assertEquals(ScannerProviderId.VIRUSTOTAL, completed.result.providerId)
+        assertEquals(ScannerVerdict.RISKWARE, completed.result.verdict)
+        assertEquals(2, completed.result.findings.size)
     }
 
     @Test
-    fun lookupHash_primarySucceeds_returnsResult() = runBlocking {
-        val primaryCached = SecurityScanResult(
-            providerId = ScannerProviderId.VIRUSDETEC,
-            sha256 = metadata.sha256,
-            verdict = ScannerVerdict.SAFE,
-        )
-        val primary = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSDETEC,
-            cachedResult = primaryCached,
-        )
-        val backup = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSTOTAL,
-        )
-
-        val orchestrator = SecurityScannerOrchestrator(
-            scanners = mapOf(
-                ScannerProviderId.VIRUSDETEC to primary,
-                ScannerProviderId.VIRUSTOTAL to backup,
+    fun scan_offlineChecksDisabled_keepsCloudResultOnly() = runBlocking {
+        val cloud = virusTotalScanner()
+        val offline = MockSecurityScanner(
+            providerId = ScannerProviderId.OFFLINE_STATIC,
+            cachedResult = SecurityScanResult(
+                providerId = ScannerProviderId.OFFLINE_STATIC,
+                sha256 = "test_sha256_123",
+                verdict = ScannerVerdict.RISKWARE,
             ),
-            preferencesDataSource = FakePreferences(),
         )
 
-        val result = orchestrator.lookupHash(context, metadata.sha256, metadata)
+        val steps = orchestrator(cloud, offline).scan(context, fakeUri, "test.apk", metadata).toList()
+
+        val completed = steps.last() as ScanStep.Completed
+        assertEquals(ScannerVerdict.SAFE, completed.result.verdict)
+        assertEquals(1, completed.result.findings.size)
+        assertEquals(0, offline.lookupCallCount)
+    }
+
+    @Test
+    fun lookupHash_withVirusTotal_returnsScannerResult() = runBlocking {
+        val cached = SecurityScanResult(
+            providerId = ScannerProviderId.VIRUSTOTAL,
+            sha256 = "test_sha256_123",
+            verdict = ScannerVerdict.SAFE,
+            harmlessCount = 70,
+            totalEngines = 70,
+        )
+        val scanner = MockSecurityScanner(
+            providerId = ScannerProviderId.VIRUSTOTAL,
+            cachedResult = cached,
+        )
+
+        val result = orchestrator(scanner).lookupHash(context, "test_sha256_123", metadata)
 
         assertTrue(result.isSuccess)
-        assertEquals(primaryCached, result.getOrNull())
-        assertEquals(1, primary.lookupCallCount)
-        assertEquals(0, backup.lookupCallCount)
+        assertNotNull(result.getOrNull())
+        assertEquals(ScannerVerdict.SAFE, result.getOrNull()?.verdict)
+        assertEquals(1, scanner.lookupCallCount)
     }
 
     @Test
-    fun lookupHash_primaryFails_fallsBackToBackup() = runBlocking {
-        val backupCached = SecurityScanResult(
-            providerId = ScannerProviderId.VIRUSTOTAL,
-            sha256 = metadata.sha256,
-            verdict = ScannerVerdict.SAFE,
-        )
-        val primary = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSDETEC,
-            simulatedError = ScanError.RateLimited(ScannerProviderId.VIRUSDETEC, message = "429"),
-        )
-        val backup = MockSecurityScanner(
-            providerId = ScannerProviderId.VIRUSTOTAL,
-            cachedResult = backupCached,
-        )
+    fun lookupHash_withoutVirusTotal_returnsFailure() = runBlocking {
+        val result = orchestrator(MockSecurityScanner()).lookupHash(context, "test_sha256_123", metadata)
 
-        val orchestrator = SecurityScannerOrchestrator(
-            scanners = mapOf(
-                ScannerProviderId.VIRUSDETEC to primary,
-                ScannerProviderId.VIRUSTOTAL to backup,
-            ),
-            preferencesDataSource = FakePreferences(autoFallback = true),
-        )
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is SecurityScannerOrchestrator.NoConfiguredScannerException)
+    }
 
-        val result = orchestrator.lookupHash(context, metadata.sha256, metadata)
+    @Test
+    fun lookupHash_whenScanningDisabled_returnsNullSuccess() = runBlocking {
+        val scanner = virusTotalScanner()
+        val result = orchestrator(scanner, prefs = FakePreferences(scanningDisabled = true))
+            .lookupHash(context, "test_sha256_123", metadata)
 
         assertTrue(result.isSuccess)
-        assertEquals(backupCached, result.getOrNull())
-        assertEquals(1, primary.lookupCallCount)
-        assertEquals(1, backup.lookupCallCount)
+        assertEquals(null, result.getOrNull())
+        assertEquals(0, scanner.lookupCallCount)
     }
 
     @Test
-    fun scan_scanningGloballyDisabled_emitsNothing() = runBlocking {
-        val primary = MockSecurityScanner(providerId = ScannerProviderId.VIRUSDETEC)
-        val orchestrator = SecurityScannerOrchestrator(
-            scanners = mapOf(ScannerProviderId.VIRUSDETEC to primary),
-            preferencesDataSource = FakePreferences(scanningDisabled = true),
-        )
+    fun engineQueries_areFixedToVirusTotal() = runBlocking {
+        val orchestrator = orchestrator(virusTotalScanner(), MockSecurityScanner())
 
-        val steps = orchestrator.scan(context, fakeUri, "test.apk", metadata).toList()
-
-        assertTrue(steps.isEmpty())
-        assertEquals(0, primary.scanCallCount)
-    }
-
-    @Test
-    fun scan_dualFailure_primaryAndBackupBothFail_emitsBackupError() = runBlocking {
-        val primary = MockSecurityScanner(providerId = ScannerProviderId.VIRUSDETEC, simulatedError = ScanError.RateLimited(ScannerProviderId.VIRUSDETEC, message = "429"))
-        val backup = MockSecurityScanner(providerId = ScannerProviderId.VIRUSTOTAL, simulatedError = ScanError.ServerError(ScannerProviderId.VIRUSTOTAL, 500, "VT 500"))
-        val orchestrator = SecurityScannerOrchestrator(mapOf(ScannerProviderId.VIRUSDETEC to primary, ScannerProviderId.VIRUSTOTAL to backup), FakePreferences())
-
-        val steps = orchestrator.scan(context, fakeUri, "test.apk", metadata).toList()
-
-        assertEquals(1, primary.scanCallCount)
-        assertEquals(1, backup.scanCallCount)
-        assertTrue(steps.any { it is ScanStep.FallbackTriggered })
-        val last = steps.last() as ScanStep.Failed
-        assertTrue(last.error is ScanError.ServerError)
-        assertEquals(ScannerProviderId.VIRUSTOTAL, (last.error as ScanError.ServerError).provider)
-    }
-
-    @Test
-    fun scan_nonEligibleError_notFound_emitsDirectlyWithoutBackup() = runBlocking {
-        val primary = MockSecurityScanner(providerId = ScannerProviderId.VIRUSDETEC, simulatedError = ScanError.NotFound(ScannerProviderId.VIRUSDETEC, "sha123"))
-        val backup = MockSecurityScanner(providerId = ScannerProviderId.VIRUSTOTAL, simulatedVerdict = ScannerVerdict.SAFE)
-        val orchestrator = SecurityScannerOrchestrator(mapOf(ScannerProviderId.VIRUSDETEC to primary, ScannerProviderId.VIRUSTOTAL to backup), FakePreferences())
-
-        val steps = orchestrator.scan(context, fakeUri, "test.apk", metadata).toList()
-
-        assertEquals(1, primary.scanCallCount)
-        assertEquals(0, backup.scanCallCount)
-        assertFalse(steps.any { it is ScanStep.FallbackTriggered })
-        val last = steps.last() as ScanStep.Failed
-        assertTrue(last.error is ScanError.NotFound)
-    }
-
-    @Test
-    fun scan_primaryInFlightNoApiKey_triggersFallbackToBackup() = runBlocking {
-        val primary = MockSecurityScanner(providerId = ScannerProviderId.VIRUSDETEC, simulatedError = ScanError.NoApiKey(ScannerProviderId.VIRUSDETEC, "Key expired"))
-        val backup = MockSecurityScanner(providerId = ScannerProviderId.VIRUSTOTAL, simulatedVerdict = ScannerVerdict.SAFE)
-        val orchestrator = SecurityScannerOrchestrator(mapOf(ScannerProviderId.VIRUSDETEC to primary, ScannerProviderId.VIRUSTOTAL to backup), FakePreferences())
-
-        val steps = orchestrator.scan(context, fakeUri, "test.apk", metadata).toList()
-
-        assertEquals(1, primary.scanCallCount)
-        assertEquals(1, backup.scanCallCount)
-        assertTrue(steps.any { it is ScanStep.FallbackTriggered })
-        assertEquals(ScannerProviderId.VIRUSTOTAL, (steps.last() as ScanStep.Completed).result.providerId)
-    }
-
-    @Test
-    fun scan_primaryNetworkError_triggersFallbackToBackup() = runBlocking {
-        val primary = MockSecurityScanner(providerId = ScannerProviderId.VIRUSDETEC, simulatedError = ScanError.NetworkError(ScannerProviderId.VIRUSDETEC, message = "Network down"))
-        val backup = MockSecurityScanner(providerId = ScannerProviderId.VIRUSTOTAL, simulatedVerdict = ScannerVerdict.SAFE)
-        val orchestrator = SecurityScannerOrchestrator(mapOf(ScannerProviderId.VIRUSDETEC to primary, ScannerProviderId.VIRUSTOTAL to backup), FakePreferences())
-
-        val steps = orchestrator.scan(context, fakeUri, "test.apk", metadata).toList()
-
-        assertEquals(1, primary.scanCallCount)
-        assertEquals(1, backup.scanCallCount)
-        assertTrue(steps.any { it is ScanStep.FallbackTriggered })
-        assertEquals(ScannerProviderId.VIRUSTOTAL, (steps.last() as ScanStep.Completed).result.providerId)
-    }
-
-    @Test
-    fun scan_primaryNotConfigured_autoFallbackDisabled_emitsFailureAndDoesNotCallBackup() = runBlocking {
-        val primary = MockSecurityScanner(providerId = ScannerProviderId.VIRUSDETEC, configured = false)
-        val backup = MockSecurityScanner(providerId = ScannerProviderId.VIRUSTOTAL, configured = true)
-        val orchestrator = SecurityScannerOrchestrator(mapOf(ScannerProviderId.VIRUSDETEC to primary, ScannerProviderId.VIRUSTOTAL to backup), FakePreferences(autoFallback = false))
-
-        val steps = orchestrator.scan(context, fakeUri, "test.apk", metadata).toList()
-
-        assertEquals(0, primary.scanCallCount)
-        assertEquals(0, backup.scanCallCount)
-        assertFalse(steps.any { it is ScanStep.FallbackTriggered })
-        assertTrue(steps.last() is ScanStep.Failed)
-    }
-
-    @Test
-    fun lookupHash_primaryNotConfigured_autoFallbackDisabled_returnsFailureWithoutCallingBackup() = runBlocking {
-        val primary = MockSecurityScanner(providerId = ScannerProviderId.VIRUSDETEC, configured = false)
-        val backup = MockSecurityScanner(providerId = ScannerProviderId.VIRUSTOTAL, configured = true)
-        val orchestrator = SecurityScannerOrchestrator(mapOf(ScannerProviderId.VIRUSDETEC to primary, ScannerProviderId.VIRUSTOTAL to backup), FakePreferences(autoFallback = false))
-
-        val res = orchestrator.lookupHash(context, metadata.sha256, metadata)
-
-        assertTrue(res.isFailure)
-        assertEquals(0, primary.lookupCallCount)
-        assertEquals(0, backup.lookupCallCount)
-    }
-
-    @Test
-    fun lookupHash_primaryFails_autoFallbackDisabled_doesNotCallBackup() = runBlocking {
-        val primary = MockSecurityScanner(providerId = ScannerProviderId.VIRUSDETEC, simulatedError = ScanError.RateLimited(ScannerProviderId.VIRUSDETEC, message = "429"))
-        val backup = MockSecurityScanner(providerId = ScannerProviderId.VIRUSTOTAL, configured = true)
-        val orchestrator = SecurityScannerOrchestrator(mapOf(ScannerProviderId.VIRUSDETEC to primary, ScannerProviderId.VIRUSTOTAL to backup), FakePreferences(autoFallback = false))
-
-        val res = orchestrator.lookupHash(context, metadata.sha256, metadata)
-
-        assertTrue(res.isFailure)
-        assertEquals(1, primary.lookupCallCount)
-        assertEquals(0, backup.lookupCallCount)
+        assertEquals(ScannerProviderId.VIRUSTOTAL, orchestrator.getActivePrimaryScanner(context))
+        assertEquals(ScannerProviderId.VIRUSTOTAL, orchestrator.getActiveBackupScanner(context))
+        assertFalse(orchestrator.isAutoFallbackEnabled(context))
+        assertEquals(2, orchestrator.getAvailableScanners().size)
     }
 }

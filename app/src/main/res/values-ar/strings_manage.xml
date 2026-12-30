@@ -214,9 +214,6 @@
     <string name="manage_action_send_to_tv_sub">نقل إلى Android TV</string>
     <string name="manage_action_send_tv_failed">تعذر التجهيز للتلفزيون: %s</string>
     <string name="manage_send_tv_queued_title">جاهز للإرسال عند الاتصال</string>
-    <string name="manage_action_quickdrop">QuickDrop</string>
-    <string name="manage_action_quickdrop_sub">مشاركة عبر PIN / رمز QR</string>
-    <string name="manage_action_quickdrop_failed">تعذر التجهيز لـ QuickDrop: %s</string>
     <string name="manage_action_inspector">فاحص APK</string>
     <string name="manage_action_inspector_sub">SDK وABI والحزم المقسمة والشهادة</string>
     <string name="manage_action_components">المكونات</string>

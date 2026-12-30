@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,7 +30,6 @@ import app.pwhs.universalinstaller.ui.theme.LocalExtendedColors
 @Composable
 internal fun RateLimitStatusBanner(
     status: app.pwhs.core.domain.model.VtStatus,
-    isVirusTotalActive: Boolean,
 ) {
     val extendedColors = LocalExtendedColors.current
     Surface(
@@ -45,10 +43,7 @@ internal fun RateLimitStatusBanner(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Image(
-                painter = painterResource(
-                    if (isVirusTotalActive) CoreR.drawable.ic_virustotal_logo
-                    else CoreR.drawable.ic_virusdetec_logo,
-                ),
+                painter = painterResource(CoreR.drawable.ic_virustotal_logo),
                 contentDescription = null,
                 modifier = Modifier.size(40.dp),
             )
@@ -63,15 +58,6 @@ internal fun RateLimitStatusBanner(
                     fontWeight = FontWeight.SemiBold,
                     color = extendedColors.warning,
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                val dailyLimit = androidx.compose.runtime.remember {
-                    app.pwhs.core.network.VirusTotalKeyManager.getAppShieldDailyLimit()
-                }
-                Text(
-                    text = stringResource(R.string.quota_badge_exhausted, dailyLimit, dailyLimit),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }
@@ -79,9 +65,6 @@ internal fun RateLimitStatusBanner(
 
 @Composable
 internal fun ManageScanQuotaFallbackCard(
-    hasSavedVtKey: Boolean,
-    usingVirusTotal: Boolean,
-    onSwitchToVirusTotal: () -> Unit,
     onAddKey: () -> Unit,
     onGetKey: () -> Unit,
     onUpgradeProClick: (() -> Unit)?,
@@ -90,24 +73,6 @@ internal fun ManageScanQuotaFallbackCard(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (hasSavedVtKey && !usingVirusTotal) {
-            FilledTonalButton(
-                onClick = onSwitchToVirusTotal,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Image(
-                    painter = painterResource(CoreR.drawable.ic_virustotal_logo),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.setting_scanner_virustotal_title),
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
         SecurityQuotaExhaustedSection(
             onAddKey = onAddKey,
             onGetKey = onGetKey,

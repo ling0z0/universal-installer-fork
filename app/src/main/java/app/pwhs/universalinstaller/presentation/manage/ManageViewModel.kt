@@ -13,7 +13,6 @@ import app.pwhs.universalinstaller.domain.model.InstalledApp
 import app.pwhs.universalinstaller.domain.provider.PrivilegedExecutor
 import app.pwhs.universalinstaller.domain.provider.PrivilegedProvider
 import android.content.Context
-import android.os.Environment
 import app.pwhs.core.domain.model.VtResult
 import app.pwhs.core.domain.model.VtStatus
 import app.pwhs.core.domain.scanner.SecurityScannerOrchestrator
@@ -134,9 +133,6 @@ class ManageViewModel(
 
     fun sendToTv(packageName: String, appName: String) =
         runExtraction(packageName, appName, ExtractMode.SendToTv, outputDir = null)
-
-    fun sendToQuickDrop(packageName: String, appName: String) =
-        runExtraction(packageName, appName, ExtractMode.QuickDrop, outputDir = cleanCacheSubdir("transfer"))
 
     private fun cleanCacheSubdir(name: String): File =
         File(application.cacheDir, name).apply { mkdirs(); listFiles()?.forEach { runCatching { it.delete() } } }

@@ -366,9 +366,6 @@
     <string name="setting_security_protection_on">Protecție automată activată la instalarea pachetelor APK</string>
     <string name="setting_security_protection_off">Scanarea de securitate este complet dezactivată</string>
     <string name="setting_primary_scanner_header">Scaner principal</string>
-    <string name="setting_scanner_appshield_title">AppShield (Integrat • Recomandat)</string>
-    <string name="setting_scanner_appshield_desc">Motor de scanare în cloud integrat (%1$d scanări gratuite zilnic, nelimitat cu Pro).</string>
-    <string name="setting_scanner_appshield_desc_opensource">Motor integrat de scanare în cloud (%1$d scanări gratuite pe zi).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">Verificare încrucișată cu peste 70 de motoare antivirus internaționale folosind cheia ta API personală.</string>
     <string name="setting_fallback_section_header">Rezervă &amp; Analiză offline</string>
@@ -378,7 +375,6 @@
     <string name="setting_offline_analysis_desc">Verifică local permisiunile și trackerele Exodus Privacy, fără internet.</string>
     <string name="setting_vt_key_section_header">Cheie API VirusTotal (Opțional)</string>
     <string name="setting_vt_key_label_64char">Cheie API de 64 de caractere</string>
-    <string name="setting_appshield_quota_header">Cotă AppShield (Integrată)</string>
     <string name="setting_quota_pro_unlimited">Scanări nelimitate (Universal Installer Pro activ)</string>
     <string name="setting_quota_used_format">%1$d/%2$d scanări gratuite folosite azi</string>
     <string name="setting_quota_has_vt_backup">• Cheie de rezervă VirusTotal activă</string>
@@ -390,7 +386,6 @@
     <string name="quota_badge_remaining">AppShield gratuit: %1$d/%2$d rămase azi</string>
     <string name="quota_badge_exhausted">%1$d/%2$d scanări AppShield gratuite folosite azi</string>
     <string name="quota_unlock_sheet_title">Cotă de scanare AppShield</string>
-    <string name="quota_unlock_use_appshield_btn">Folosește AppShield în schimb</string>
     <string name="quota_unlock_vt_key_title">Cheie API VirusTotal personală</string>
     <string name="quota_unlock_vt_key_desc">Introdu o cheie API gratuită de pe virustotal.com (64 caractere hex) pentru scanări de rezervă nelimitate.</string>
     <string name="quota_unlock_key_label">Cheie API (64 caractere)</string>

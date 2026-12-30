@@ -366,9 +366,6 @@
     <string name="setting_security_protection_on">APK इंस्टॉल करते समय स्वचालित सुरक्षा सक्षम है</string>
     <string name="setting_security_protection_off">सुरक्षा स्कैनिंग पूरी तरह से बंद है</string>
     <string name="setting_primary_scanner_header">प्राथमिक स्कैनर</string>
-    <string name="setting_scanner_appshield_title">AppShield (बिल्ट-इन • अनुशंसित)</string>
-    <string name="setting_scanner_appshield_desc">बिल्ट-इन क्लाउड स्कैनिंग इंजन (प्रतिदिन %1$d निःशुल्क स्कैन, Pro के साथ असीमित)।</string>
-    <string name="setting_scanner_appshield_desc_opensource">इनबिल्ट क्लाउड स्कैनिंग इंजन (प्रतिदिन %1$d मुफ्त स्कैन)।</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">अपनी व्यक्तिगत API कुंजी का उपयोग करके 70+ अंतरराष्ट्रीय एंटीवायरस इंजन से जांच करें।</string>
     <string name="setting_fallback_section_header">फ़ॉलबैक और ऑफ़लाइन विश्लेषण</string>
@@ -378,7 +375,6 @@
     <string name="setting_offline_analysis_desc">बिना इंटरनेट के स्थानीय रूप से अनुमतियां और Exodus Privacy ट्रैकर जांचें।</string>
     <string name="setting_vt_key_section_header">VirusTotal API कुंजी (वैकल्पिक)</string>
     <string name="setting_vt_key_label_64char">64-अक्षर की API कुंजी</string>
-    <string name="setting_appshield_quota_header">AppShield कोटा (बिल्ट-इन)</string>
     <string name="setting_quota_pro_unlimited">असीमित स्कैन (Universal Installer Pro सक्रिय)</string>
     <string name="setting_quota_used_format">आज %1$d/%2$d निःशुल्क स्कैन उपयोग किए गए</string>
     <string name="setting_quota_has_vt_backup">• VirusTotal बैकअप कुंजी सक्रिय</string>
@@ -390,7 +386,6 @@
     <string name="quota_badge_remaining">निःशुल्क AppShield: आज %1$d/%2$d शेष</string>
     <string name="quota_badge_exhausted">आज %1$d/%2$d निःशुल्क AppShield स्कैन उपयोग किए गए</string>
     <string name="quota_unlock_sheet_title">AppShield स्कैन कोटा</string>
-    <string name="quota_unlock_use_appshield_btn">इसके बजाय AppShield उपयोग करें</string>
     <string name="quota_unlock_vt_key_title">व्यक्तिगत VirusTotal API कुंजी</string>
     <string name="quota_unlock_vt_key_desc">असीमित बैकअप स्कैन के लिए virustotal.com से निःशुल्क API कुंजी (64 हेक्स अक्षर) दर्ज करें।</string>
     <string name="quota_unlock_key_label">API कुंजी (64 अक्षर)</string>

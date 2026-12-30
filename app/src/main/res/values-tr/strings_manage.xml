@@ -214,9 +214,6 @@
     <string name="manage_action_send_to_tv_sub">Android TV\'ye aktar</string>
     <string name="manage_action_send_tv_failed">TV için hazırlanamadı: %s</string>
     <string name="manage_send_tv_queued_title">Bağlanınca gönderilmeye hazır</string>
-    <string name="manage_action_quickdrop">QuickDrop</string>
-    <string name="manage_action_quickdrop_sub">PIN / QR ile paylaş</string>
-    <string name="manage_action_quickdrop_failed">QuickDrop için hazırlanamadı: %s</string>
     <string name="manage_action_inspector">APK Denetleyici</string>
     <string name="manage_action_inspector_sub">SDK, ABI, split ve sertifika</string>
     <string name="manage_action_components">Bileşenler</string>

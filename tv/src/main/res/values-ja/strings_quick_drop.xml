@@ -1,20 +1,4 @@
 <resources>
-    <string name="tv_quick_drop_card_title">Quick Drop（6桁コード）</string>
-    <string name="tv_quick_drop_card_subtitle">スマホの6桁PINを入力 — どのネットワークでも利用可能</string>
-    <string name="tv_quick_drop_dialog_title">Quick Drop 受信</string>
-    <string name="tv_quick_drop_dialog_desc">テレビリモコンの数字ボタンまたは画面上のテンキーで6桁のPINを入力してください。</string>
-    <string name="tv_quick_drop_resolve_btn">コードを確認</string>
-    <string name="tv_quick_drop_resolving">コードを確認中…</string>
-    <string name="tv_quick_drop_download_install_btn">ダウンロードしてインストール</string>
-    <string name="tv_quick_drop_downloading">ダウンロード中… %1$d%%</string>
-    <string name="tv_quick_drop_clear">クリア</string>
-    <string name="tv_quick_drop_backspace">削除</string>
-    <string name="tv_quick_drop_change_pin">PINを変更</string>
-    <string name="tv_quick_drop_badge_verified">公式署名を確認済み</string>
-    <string name="tv_quick_drop_badge_unofficial">改変・非公式の署名</string>
-    <string name="tv_quick_drop_badge_impersonation">重大な警告：なりすまし署名です！</string>
-    <string name="tv_quick_drop_badge_safe">AppShield：安全</string>
-    <string name="tv_quick_drop_badge_risk">AppShield：リスクを検出</string>
     <string name="tv_cloud_pair_card_title">Cloud Sync を連携（8文字コード）</string>
     <string name="tv_cloud_pair_card_subtitle">メールでサインインするかスマホとペアリングして Cloud Sync を利用</string>
     <string name="tv_cloud_pair_card_linked_subtitle">Cloud Sync と連携済み • タップして管理または再ペアリング</string>

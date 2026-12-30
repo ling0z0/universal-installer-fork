@@ -9,7 +9,6 @@ import app.pwhs.universalinstaller.presentation.setting.SettingActivity
 import app.pwhs.core.data.local.dataStore
 import app.pwhs.universalinstaller.presentation.install.util.PackageFileFilter
 import app.pwhs.universalinstaller.presentation.install.wear.WearApkSender
-import app.pwhs.universalinstaller.util.BiometricGate
 import app.pwhs.universalinstaller.util.SystemIntentInstaller
 import app.pwhs.core.billing.BillingManager
 import app.pwhs.universalinstaller.presentation.install.components.InstallTopBarActions
@@ -21,29 +20,20 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Watch
-import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -75,22 +65,16 @@ import androidx.compose.ui.unit.sp
 import app.pwhs.universalinstaller.IntentHandoff
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.data.local.InstallHistoryEntity
-import app.pwhs.universalinstaller.data.remote.apkmirror.ApkMirrorTarget
-import app.pwhs.universalinstaller.domain.model.VtStatus
-import app.pwhs.universalinstaller.presentation.apkmirror.ApkMirrorSubmitSheet
 import app.pwhs.universalinstaller.presentation.composable.CommunityActionButtons
 import app.pwhs.universalinstaller.presentation.composable.InstallerModeBadge
 import app.pwhs.universalinstaller.presentation.composable.SessionCard
 import app.pwhs.core.presentation.adaptive.MaxWidthContainer
 import app.pwhs.universalinstaller.presentation.install.components.InstallTipOverlay
 import app.pwhs.universalinstaller.presentation.install.components.PackageDropZone
-import app.pwhs.universalinstaller.presentation.install.components.ShizukuPromoBanner
 import app.pwhs.universalinstaller.util.extension.getDisplayName
 import org.koin.androidx.compose.koinViewModel
 import ru.solrudev.ackpine.splits.ApkSplits.validate
 import ru.solrudev.ackpine.splits.SplitPackage
-import ru.solrudev.ackpine.splits.SplitPackage.Companion.toSplitPackage
-import ru.solrudev.ackpine.splits.ZippedApkSplits
 import timber.log.Timber
 import app.pwhs.universalinstaller.presentation.composable.AppModalBottomSheet
 
@@ -196,22 +180,6 @@ fun InstallScreen(
     }
 
     val pendingOriginalUri = viewModel.pendingOriginalUri
-    var apkMirrorTarget by remember { mutableStateOf<ApkMirrorTarget?>(null) }
-    val pendingApkInfoForMirror = uiState.pendingApkInfo
-    val onSubmitToApkMirror: (() -> Unit)? = if (
-        pendingApkInfoForMirror != null &&
-        pendingOriginalUri != null &&
-        pendingApkInfoForMirror.vtResult?.status != VtStatus.MALICIOUS
-    ) {
-        {
-            apkMirrorTarget = ApkMirrorTarget.UriTarget(
-                uri = pendingOriginalUri,
-                appName = pendingApkInfoForMirror.appName,
-                versionName = pendingApkInfoForMirror.versionName,
-                fileFormat = pendingApkInfoForMirror.fileFormat,
-            )
-        }
-    } else null
     val canMerge = uiState.pendingApkInfo?.splitEntries?.isNotEmpty() == true && pendingOriginalUri != null
     val onMerge: (() -> Unit)? = if (canMerge) {
         {
@@ -286,7 +254,6 @@ fun InstallScreen(
         strictSecurity = strictVirusTotalCheck,
         onClearHistory = viewModel::clearHistory,
         onMergeSplits = onMerge,
-        onSubmitToApkMirror = onSubmitToApkMirror,
         onInspectApk = pendingOriginalUri?.let { uri ->
             {
                 context.startActivity(
@@ -381,13 +348,6 @@ fun InstallScreen(
         onCancel = viewModel::cancelWatchSend,
         onConfirmSend = viewModel::confirmSendToWatch,
     )
-
-    apkMirrorTarget?.let { target ->
-        ApkMirrorSubmitSheet(
-            target = target,
-            onDismiss = { apkMirrorTarget = null },
-        )
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -400,7 +360,6 @@ private fun InstallUi(
     installError: String? = null,
     showDownloadTab: Boolean = true,
     onMergeSplits: (() -> Unit)? = null,
-    onSubmitToApkMirror: (() -> Unit)? = null,
     onInspectApk: (() -> Unit)? = null,
     onFilePicked: (uri: Uri, splitPackage: SplitPackage.Provider, fileName: String) -> Unit = { _, _, _ -> },
     onDownloadFromUrl: (String) -> Unit = {},
@@ -769,7 +728,6 @@ private fun InstallUi(
                 onUnblock = onUnblock,
                 strictSecurity = strictSecurity,
                 onMergeSplits = onMergeSplits,
-                onSubmitToApkMirror = onSubmitToApkMirror,
                 onInspectApk = onInspectApk,
                 installError = installError,
                 onUpgradeProClick = if (isBillingAvailable) {

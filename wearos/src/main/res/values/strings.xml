@@ -63,14 +63,6 @@
     <string name="about_rate">Rate this app</string>
     <string name="cancel">Cancel</string>
     <string name="manage_app_info">App info</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">Preparing APK…</string>
-    <string name="apkmirror_checking">Checking APKMirror…</string>
-    <string name="apkmirror_uploading">Uploading %1$d%%…</string>
-    <string name="apkmirror_processing">Processing on APKMirror…</string>
-    <string name="apkmirror_success">Uploaded! Thank you for contributing.</string>
-    <string name="apkmirror_already_exists">Already on APKMirror.</string>
-    <string name="apkmirror_done">Done</string>
     <string name="detail_section_info">Package info</string>
     <string name="detail_version_code">Build</string>
     <string name="detail_min_sdk">Min SDK</string>
@@ -88,10 +80,6 @@
     <string name="wear_url_download_btn">Download URL</string>
     <string name="wear_url_download_title">Link / Code</string>
     <string name="wear_url_download_hint">URL or code…</string>
-    <string name="apkmirror_field_fullname">Name (optional)</string>
-    <string name="apkmirror_field_email">Email (optional)</string>
-    <string name="apkmirror_field_changes">Notes (optional)</string>
-    <string name="apkmirror_upload_btn">Upload</string>
     <string name="settings_shizuku_on">Silent install active</string>
     <string name="settings_shizuku_ready">Tap to enable silent install</string>
     <string name="settings_shizuku_permission">Tap to grant permission</string>
@@ -115,7 +103,6 @@
     <string name="engine_param_source_pkg">Installer source</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">AppShield scan</string>
     <string name="settings_security_scan_on">Auto check on open</string>

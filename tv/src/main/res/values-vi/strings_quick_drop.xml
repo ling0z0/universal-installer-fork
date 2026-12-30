@@ -1,20 +1,4 @@
 <resources>
-    <string name="tv_quick_drop_card_title">Quick Drop (Mã 6 chữ số)</string>
-    <string name="tv_quick_drop_card_subtitle">Nhập mã PIN 6 chữ số từ điện thoại — hoạt động qua mọi mạng</string>
-    <string name="tv_quick_drop_dialog_title">Nhận qua Quick Drop</string>
-    <string name="tv_quick_drop_dialog_desc">Dùng phím số trên điều khiển TV hoặc bàn phím số trên màn hình để nhập mã PIN 6 chữ số.</string>
-    <string name="tv_quick_drop_resolve_btn">Kiểm tra mã</string>
-    <string name="tv_quick_drop_resolving">Đang kiểm tra mã…</string>
-    <string name="tv_quick_drop_download_install_btn">Tải xuống &amp; Cài đặt</string>
-    <string name="tv_quick_drop_downloading">Đang tải xuống… %1$d%%</string>
-    <string name="tv_quick_drop_clear">Xóa</string>
-    <string name="tv_quick_drop_backspace">Xóa lùi</string>
-    <string name="tv_quick_drop_change_pin">Đổi mã PIN</string>
-    <string name="tv_quick_drop_badge_verified">Chữ ký chính thức đã xác minh</string>
-    <string name="tv_quick_drop_badge_unofficial">Chữ ký đã chỉnh sửa / Không chính thức</string>
-    <string name="tv_quick_drop_badge_impersonation">Cảnh báo nghiêm trọng: Chữ ký giả mạo!</string>
-    <string name="tv_quick_drop_badge_safe">AppShield: An toàn</string>
-    <string name="tv_quick_drop_badge_risk">AppShield: Phát hiện rủi ro</string>
     <string name="tv_cloud_pair_card_title">Liên kết Cloud Sync (Mã 8 ký tự)</string>
     <string name="tv_cloud_pair_card_subtitle">Đăng nhập bằng email hoặc ghép nối với điện thoại để dùng Cloud Sync</string>
     <string name="tv_cloud_pair_card_linked_subtitle">Đã liên kết Cloud Sync • Chạm để quản lý hoặc ghép nối lại</string>

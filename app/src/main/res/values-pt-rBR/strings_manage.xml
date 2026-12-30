@@ -214,9 +214,6 @@
     <string name="manage_action_send_to_tv_sub">Transferir para Android TV</string>
     <string name="manage_action_send_tv_failed">Falha ao preparar para TV: %s</string>
     <string name="manage_send_tv_queued_title">Pronto para enviar ao conectar</string>
-    <string name="manage_action_quickdrop">QuickDrop</string>
-    <string name="manage_action_quickdrop_sub">Compartilhar via PIN / QR</string>
-    <string name="manage_action_quickdrop_failed">Falha ao preparar para QuickDrop: %s</string>
     <string name="manage_action_inspector">Inspetor de APK</string>
     <string name="manage_action_inspector_sub">SDK, ABI, splits e cert.</string>
     <string name="manage_action_components">Componentes</string>

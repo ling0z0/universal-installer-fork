@@ -73,8 +73,6 @@ android {
         versionCode = 1052
         versionName = "2.3.3"
 
-        buildConfigField("String", "APKMIRROR_API_USER", "\"${secretProp("APKMIRROR_API_USER")}\"")
-        buildConfigField("String", "APKMIRROR_API_PASS", "\"${secretProp("APKMIRROR_API_PASS")}\"")
     }
 
     // Same keystore as :app — a matching package name is not enough, the certificates must match too.

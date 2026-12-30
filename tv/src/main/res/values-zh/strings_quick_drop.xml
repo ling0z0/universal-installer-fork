@@ -1,20 +1,4 @@
 <resources>
-    <string name="tv_quick_drop_card_title">Quick Drop（6 位验证码）</string>
-    <string name="tv_quick_drop_card_subtitle">输入手机上的 6 位 PIN 码 — 跨网络即可传输</string>
-    <string name="tv_quick_drop_dialog_title">Quick Drop 接收</string>
-    <string name="tv_quick_drop_dialog_desc">使用电视遥控器数字键或屏幕数字键盘输入 6 位 PIN 码。</string>
-    <string name="tv_quick_drop_resolve_btn">验证代码</string>
-    <string name="tv_quick_drop_resolving">正在验证代码…</string>
-    <string name="tv_quick_drop_download_install_btn">下载并安装</string>
-    <string name="tv_quick_drop_downloading">正在下载… %1$d%%</string>
-    <string name="tv_quick_drop_clear">清除</string>
-    <string name="tv_quick_drop_backspace">退格</string>
-    <string name="tv_quick_drop_change_pin">更换 PIN 码</string>
-    <string name="tv_quick_drop_badge_verified">已验证官方签名</string>
-    <string name="tv_quick_drop_badge_unofficial">已修改 / 非官方签名</string>
-    <string name="tv_quick_drop_badge_impersonation">严重警告：伪造签名！</string>
-    <string name="tv_quick_drop_badge_safe">AppShield：安全</string>
-    <string name="tv_quick_drop_badge_risk">AppShield：检测到风险</string>
     <string name="tv_cloud_pair_card_title">绑定 Cloud Sync（8 位配对码）</string>
     <string name="tv_cloud_pair_card_subtitle">使用邮箱登录或与手机配对以启用 Cloud Sync</string>
     <string name="tv_cloud_pair_card_linked_subtitle">已绑定 Cloud Sync • 点击管理或重新配对</string>

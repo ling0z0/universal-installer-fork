@@ -38,12 +38,7 @@ internal fun VirusTotalActionCard(
     val extended = LocalExtendedColors.current
     val status = vtResult?.status
     val hasVtEngines = vtResult != null && vtResult.report == null && vtResult.engineResults.isNotEmpty()
-    val isVirusTotal = hasVtEngines || activeScannerId == ScannerProviderId.VIRUSTOTAL
-    val engineName = if (isVirusTotal) {
-        stringResource(R.string.setting_scanner_virustotal_title)
-    } else {
-        "AppShield"
-    }
+    val engineName = stringResource(R.string.setting_scanner_virustotal_title)
     val isScanning = status in setOf(
         VtStatus.SCANNING,
         VtStatus.UPLOADING,
@@ -58,11 +53,7 @@ internal fun VirusTotalActionCard(
         VtStatus.NO_API_KEY,
         VtStatus.INVALID_API_KEY,
     )
-    val engineLogoRes = if (isVirusTotal) {
-        CoreR.drawable.ic_virustotal_logo
-    } else {
-        CoreR.drawable.ic_virusdetec_logo
-    }
+    val engineLogoRes = CoreR.drawable.ic_virustotal_logo
     val bg = when {
         isScanning -> MaterialTheme.colorScheme.secondaryContainer
         isThreat -> MaterialTheme.colorScheme.errorContainer

@@ -17,10 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.Dangerous
-import androidx.compose.material.icons.rounded.GppGood
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -42,9 +39,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import app.pwhs.core.data.local.SharedPrefsKeys
-import app.pwhs.core.data.local.dataStore
-import kotlinx.coroutines.flow.map
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.pwhs.core.network.VirusTotalKeyManager
@@ -135,29 +129,16 @@ fun VirusTotalCard(
         },
     ) {
         Column(modifier = Modifier.padding(16.dp).animateContentSize()) {
-            val primaryScanner by remember(context) {
-                context.dataStore.data.map { SharedPrefsKeys.getPrimaryScannerId(it) }
-            }.collectAsState(initial = "virusdetec")
-            val useVirusTotal = primaryScanner == "virustotal"
-            val brandLogoRes = if (useVirusTotal) {
-                app.pwhs.core.R.drawable.ic_virustotal_logo
-            } else {
-                app.pwhs.core.R.drawable.ic_virusdetec_logo
-            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    painter = painterResource(brandLogoRes),
+                    painter = painterResource(app.pwhs.core.R.drawable.ic_virustotal_logo),
                     contentDescription = null,
                     tint = Color.Unspecified,
                     modifier = Modifier.size(22.dp),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (useVirusTotal) {
-                        stringResource(R.string.setting_scanner_virustotal_title)
-                    } else {
-                        stringResource(R.string.apk_info_vt_scan_title)
-                    },
+                    text = stringResource(R.string.setting_scanner_virustotal_title),
                     style = MaterialTheme.typography.labelLarge,
                     color = vtColor,
                     modifier = Modifier.weight(1f),
@@ -219,9 +200,6 @@ fun VirusTotalCard(
                 Spacer(Modifier.height(8.dp))
                 Text(vtDesc, style = MaterialTheme.typography.bodySmall, color = vtColor)
             }
-
-            Spacer(Modifier.height(10.dp))
-            AppShieldDailyQuotaBadge()
 
             val effectiveSig = vt?.signatureIntel ?: vt?.report?.signatureIntel
             val effectiveTrust = vt?.communityTrust ?: vt?.report?.communityTrust

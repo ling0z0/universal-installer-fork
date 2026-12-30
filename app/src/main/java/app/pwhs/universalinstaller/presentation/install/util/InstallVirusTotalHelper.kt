@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import app.pwhs.core.domain.scanner.DefaultSecurityPreferencesDataSource
 import app.pwhs.core.domain.scanner.ScanApkMetadata
-import app.pwhs.core.domain.scanner.ScanError
 import app.pwhs.core.domain.scanner.ScanOptions
 import app.pwhs.core.domain.scanner.ScanStep
 import app.pwhs.core.domain.scanner.ScannerProviderId
@@ -26,7 +25,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import java.io.File
 
 object InstallVirusTotalHelper {
 

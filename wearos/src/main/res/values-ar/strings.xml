@@ -53,14 +53,6 @@
     <string name="about_rate">قيّم هذا التطبيق</string>
     <string name="receive_channel_name">جارٍ استلام حزمة</string>
     <string name="manage_app_info">معلومات التطبيق</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">جارٍ تحضير APK…</string>
-    <string name="apkmirror_checking">جارٍ فحص APKMirror…</string>
-    <string name="apkmirror_uploading">جارٍ الرفع %1$d%%…</string>
-    <string name="apkmirror_processing">جارٍ المعالجة على APKMirror…</string>
-    <string name="apkmirror_success">تم الرفع! شكراً لمساهمتك.</string>
-    <string name="apkmirror_already_exists">موجود بالفعل على APKMirror.</string>
-    <string name="apkmirror_done">تم</string>
     <string name="detail_section_info">معلومات الحزمة</string>
     <string name="detail_version_code">رقم البناء</string>
     <string name="detail_min_sdk">أدنى SDK</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">تنزيل من رابط</string>
     <string name="wear_url_download_title">رابط / رمز</string>
     <string name="wear_url_download_hint">رابط أو رمز…</string>
-    <string name="apkmirror_field_fullname">الاسم (اختياري)</string>
-    <string name="apkmirror_field_email">البريد (اختياري)</string>
-    <string name="apkmirror_field_changes">ملاحظات (اختياري)</string>
-    <string name="apkmirror_upload_btn">رفع</string>
     <string name="settings_shizuku_on">التثبيت الصامت مفعّل</string>
     <string name="settings_shizuku_ready">انقر لتفعيل التثبيت الصامت</string>
     <string name="settings_shizuku_permission">انقر لمنح الإذن</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">مصدر المثبّت</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">فحص AppShield</string>
     <string name="settings_security_scan_on">فحص تلقائي عند الفتح</string>

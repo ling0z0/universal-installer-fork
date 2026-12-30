@@ -352,9 +352,6 @@
     <string name="setting_security_protection_on">APK ইনস্টল করার সময় স্বয়ংক্রিয় সুরক্ষা চালু আছে</string>
     <string name="setting_security_protection_off">নিরাপত্তা স্ক্যানিং সম্পূর্ণরূপে নিষ্ক্রিয় আছে</string>
     <string name="setting_primary_scanner_header">প্রাথমিক স্ক্যানার</string>
-    <string name="setting_scanner_appshield_title">AppShield (বিল্ট-ইন • সুপারিশকৃত)</string>
-    <string name="setting_scanner_appshield_desc">বিল্ট-ইন ক্লাউড স্ক্যানিং ইঞ্জিন (দৈনিক %1$dটি ফ্রি স্ক্যান, Pro-তে সীমাহীন)।</string>
-    <string name="setting_scanner_appshield_desc_opensource">বিল্ট-ইন ক্লাউড স্ক্যানিং ইঞ্জিন (দিনে %1$dটি ফ্রি স্ক্যান)।</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">আপনার ব্যক্তিগত API কী ব্যবহার করে 70+ আন্তর্জাতিক অ্যান্টিভাইরাস ইঞ্জিনের সাথে যাচাই করুন।</string>
     <string name="setting_fallback_section_header">বিকল্প ও অফলাইন বিশ্লেষণ</string>
@@ -364,7 +361,6 @@
     <string name="setting_offline_analysis_desc">ইন্টারনেট ছাড়াই লোকালভাবে অনুমতি এবং Exodus Privacy ট্র্যাকার পরীক্ষা করুন।</string>
     <string name="setting_vt_key_section_header">VirusTotal API কী (ঐচ্ছিক)</string>
     <string name="setting_vt_key_label_64char">64-অক্ষরের API কী</string>
-    <string name="setting_appshield_quota_header">AppShield কোটা (বিল্ট-ইন)</string>
     <string name="setting_quota_pro_unlimited">সীমাহীন স্ক্যান (Universal Installer Pro সক্রিয়)</string>
     <string name="setting_quota_used_format">আজ %1$d/%2$dটি ফ্রি স্ক্যান ব্যবহৃত হয়েছে</string>
     <string name="setting_quota_has_vt_backup">• VirusTotal ব্যাকআপ কী সক্রিয়</string>
@@ -376,7 +372,6 @@
     <string name="quota_badge_remaining">ফ্রি AppShield: আজ %1$d/%2$dটি বাকি</string>
     <string name="quota_badge_exhausted">আজ %1$d/%2$dটি ফ্রি AppShield স্ক্যান ব্যবহৃত হয়েছে</string>
     <string name="quota_unlock_sheet_title">AppShield স্ক্যান কোটা</string>
-    <string name="quota_unlock_use_appshield_btn">পরিবর্তে AppShield ব্যবহার করুন</string>
     <string name="quota_unlock_vt_key_title">ব্যক্তিগত VirusTotal API কী</string>
     <string name="quota_unlock_vt_key_desc">সীমাহীন ব্যাকআপ স্ক্যানের জন্য virustotal.com থেকে একটি ফ্রি API কী (64টি হেক্স অক্ষর) দিন।</string>
     <string name="quota_unlock_key_label">API কী (64টি অক্ষর)</string>

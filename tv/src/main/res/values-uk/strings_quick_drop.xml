@@ -1,20 +1,4 @@
 <resources>
-    <string name="tv_quick_drop_card_title">Quick Drop (6-значний код)</string>
-    <string name="tv_quick_drop_card_subtitle">Введіть 6-значний PIN з телефону — працює в будь-якій мережі</string>
-    <string name="tv_quick_drop_dialog_title">Отримання Quick Drop</string>
-    <string name="tv_quick_drop_dialog_desc">Використовуйте цифрові клавіші пульта ТБ або екранну клавіатуру для введення 6-значного PIN.</string>
-    <string name="tv_quick_drop_resolve_btn">Перевірити код</string>
-    <string name="tv_quick_drop_resolving">Перевірка коду…</string>
-    <string name="tv_quick_drop_download_install_btn">Завантажити та встановити</string>
-    <string name="tv_quick_drop_downloading">Завантаження… %1$d%%</string>
-    <string name="tv_quick_drop_clear">Очистити</string>
-    <string name="tv_quick_drop_backspace">Вид.</string>
-    <string name="tv_quick_drop_change_pin">Змінити PIN</string>
-    <string name="tv_quick_drop_badge_verified">Офіційний підпис підтверджено</string>
-    <string name="tv_quick_drop_badge_unofficial">Змінений / неофіційний підпис</string>
-    <string name="tv_quick_drop_badge_impersonation">Критичне попередження: підроблений підпис!</string>
-    <string name="tv_quick_drop_badge_safe">AppShield: Безпечно</string>
-    <string name="tv_quick_drop_badge_risk">AppShield: Виявлено ризик</string>
     <string name="tv_cloud_pair_card_title">Прив\'язати Cloud Sync (8-значний код)</string>
     <string name="tv_cloud_pair_card_subtitle">Увійдіть через email або зв\'яжіть із телефоном для Cloud Sync</string>
     <string name="tv_cloud_pair_card_linked_subtitle">Прив\'язано до Cloud Sync • Натисніть для керування або повторної прив\'язки</string>

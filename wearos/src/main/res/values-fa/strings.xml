@@ -53,14 +53,6 @@
     <string name="about_rate">امتیاز به این برنامه</string>
     <string name="cancel">لغو</string>
     <string name="manage_app_info">اطلاعات برنامه</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">در حال آماده‌سازی APK…</string>
-    <string name="apkmirror_checking">در حال بررسی APKMirror…</string>
-    <string name="apkmirror_uploading">در حال بارگذاری %1$d%%…</string>
-    <string name="apkmirror_processing">در حال پردازش در APKMirror…</string>
-    <string name="apkmirror_success">بارگذاری شد! سپاس از مشارکت شما.</string>
-    <string name="apkmirror_already_exists">از قبل در APKMirror موجود است.</string>
-    <string name="apkmirror_done">انجام شد</string>
     <string name="detail_section_info">اطلاعات بسته</string>
     <string name="detail_version_code">ساخت</string>
     <string name="detail_min_sdk">حداقل SDK</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">بارگیری پیوند</string>
     <string name="wear_url_download_title">پیوند / کد</string>
     <string name="wear_url_download_hint">پیوند یا کد…</string>
-    <string name="apkmirror_field_fullname">نام (اختیاری)</string>
-    <string name="apkmirror_field_email">ایمیل (اختیاری)</string>
-    <string name="apkmirror_field_changes">یادداشت‌ها (اختیاری)</string>
-    <string name="apkmirror_upload_btn">بارگذاری</string>
     <string name="settings_shizuku_on">نصب بی‌صدا فعال است</string>
     <string name="settings_shizuku_ready">برای فعال‌سازی نصب بی‌صدا ضربه بزنید</string>
     <string name="settings_shizuku_permission">برای اعطای مجوز ضربه بزنید</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">منبع نصب‌کننده</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">اسکن AppShield</string>
     <string name="settings_security_scan_on">بررسی خودکار هنگام باز کردن</string>

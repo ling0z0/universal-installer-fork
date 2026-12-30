@@ -145,20 +145,6 @@ internal fun ManageSnackbars(
                             )
                         }
                     }
-                    ExtractMode.QuickDrop -> {
-                        val transferUri = toContentUri(context, s.uri)
-                        val intent = Intent(context, SyncActivity::class.java).apply {
-                            putExtra(SyncActivity.EXTRA_INITIAL_TAB, SyncActivity.TAB_QUICK_DROP)
-                            putExtra(SyncActivity.EXTRA_PENDING_PACKAGE_URI, transferUri)
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        runCatching { context.startActivity(intent) }.onFailure {
-                            snackbarHostState.showSnackbar(
-                                message = resource.getString(R.string.manage_action_quickdrop_failed, it.message ?: "unknown"),
-                                withDismissAction = true,
-                            )
-                        }
-                    }
                 }
                 onDismissExtractResult()
             }
@@ -174,8 +160,6 @@ internal fun ManageSnackbars(
                         "Failed to extract for reinstall: ${s.message}"
                     ExtractMode.SendToTv ->
                         resource.getString(R.string.manage_action_send_tv_failed, s.message)
-                    ExtractMode.QuickDrop ->
-                        resource.getString(R.string.manage_action_quickdrop_failed, s.message)
                 }
                 snackbarHostState.showSnackbar(message = msg, withDismissAction = true)
                 onDismissExtractResult()

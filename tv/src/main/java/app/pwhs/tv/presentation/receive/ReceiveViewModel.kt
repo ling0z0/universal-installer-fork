@@ -50,8 +50,6 @@ class ReceiveViewModel(application: Application) : AndroidViewModel(application)
     private val networkDownloader = app.pwhs.core.network.NetworkApkDownloader(context)
     private val cloudGateway = TvCloudGateway(context)
 
-    private val _quickDropState = MutableStateFlow(TvQuickDropState())
-    val quickDropState: StateFlow<TvQuickDropState> = _quickDropState.asStateFlow()
 
     private val _cloudPairState = MutableStateFlow(TvCloudPairState())
     val cloudPairState: StateFlow<TvCloudPairState> = _cloudPairState.asStateFlow()
@@ -355,66 +353,6 @@ class ReceiveViewModel(application: Application) : AndroidViewModel(application)
                 boundEmail = email,
                 isProDevice = isPro,
             )
-        }
-    }
-
-    fun resolveQuickDropPin(pinCode: String) {
-        val clean = pinCode.filter { it.isDigit() }
-        if (clean.length != 6 || _quickDropState.value.isResolving) return
-        viewModelScope.launch {
-            _quickDropState.value = TvQuickDropState(isResolving = true)
-            cloudGateway.resolveDrop(clean)
-                .onSuccess { resolved ->
-                    _quickDropState.value = TvQuickDropState(resolved = resolved)
-                }
-                .onFailure { err ->
-                    _quickDropState.value = TvQuickDropState(error = err.message ?: "PIN not found or expired")
-                }
-        }
-    }
-
-    fun resetQuickDropState() {
-        _quickDropState.value = TvQuickDropState()
-    }
-
-    fun downloadQuickDrop(onComplete: () -> Unit) {
-        val resolved = _quickDropState.value.resolved ?: return
-        if (_quickDropState.value.isDownloading) return
-        viewModelScope.launch {
-            _quickDropState.value = _quickDropState.value.copy(isDownloading = true, downloadProgressPct = 0, error = null)
-            _installResult.value = null
-            val result = withContext(Dispatchers.IO) {
-                networkDownloader.download(resolved.downloadUrl) { progress ->
-                    val pct = progress.progress?.let { (it * 100f).toInt() } ?: 0
-                    _quickDropState.value = _quickDropState.value.copy(downloadProgressPct = pct.coerceIn(0, 100))
-                }
-            }
-            when (result) {
-                is app.pwhs.core.network.DownloadResult.Success -> {
-                    runCatching { cloudGateway.ackDrop(resolved.dropId) }
-                    val meta = metadataReader.readMetadata(
-                        Uri.fromFile(result.file),
-                        result.fileName.isBundleName(),
-                    )
-                    _pendingApk.value = ReceivedApk(
-                        path = result.file.absolutePath,
-                        fileName = resolved.fileName.ifBlank { result.fileName },
-                        sizeBytes = result.totalBytes,
-                        metadata = meta,
-                    )
-                    _quickDropState.value = TvQuickDropState()
-                    onComplete()
-                }
-                is app.pwhs.core.network.DownloadResult.Error -> {
-                    _quickDropState.value = _quickDropState.value.copy(
-                        isDownloading = false,
-                        error = result.message,
-                    )
-                }
-                app.pwhs.core.network.DownloadResult.Cancelled -> {
-                    _quickDropState.value = _quickDropState.value.copy(isDownloading = false)
-                }
-            }
         }
     }
 

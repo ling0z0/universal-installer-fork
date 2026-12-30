@@ -366,9 +366,6 @@
     <string name="setting_security_protection_on">APK yüklerken otomatik koruma etkin</string>
     <string name="setting_security_protection_off">Güvenlik taraması tamamen devre dışı</string>
     <string name="setting_primary_scanner_header">Birincil Tarayıcı</string>
-    <string name="setting_scanner_appshield_title">AppShield (Yerleşik • Önerilen)</string>
-    <string name="setting_scanner_appshield_desc">Yerleşik bulut tarama motoru (günde %1$d ücretsiz tarama, Pro ile sınırsız).</string>
-    <string name="setting_scanner_appshield_desc_opensource">Yerleşik bulut tarama motoru (günde %1$d ücretsiz tarama).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">Kişisel API anahtarınızı kullanarak 70\'ten fazla uluslararası antivirüs motoruyla çapraz kontrol yapın.</string>
     <string name="setting_fallback_section_header">Yedek ve Çevrimdışı Analiz</string>
@@ -378,7 +375,6 @@
     <string name="setting_offline_analysis_desc">İzinleri ve Exodus Privacy izleyicilerini internet olmadan yerel olarak denetleyin.</string>
     <string name="setting_vt_key_section_header">VirusTotal API Anahtarı (İsteğe Bağlı)</string>
     <string name="setting_vt_key_label_64char">64 karakterli API Anahtarı</string>
-    <string name="setting_appshield_quota_header">AppShield Kotası (Yerleşik)</string>
     <string name="setting_quota_pro_unlimited">Sınırsız tarama (Universal Installer Pro etkin)</string>
     <string name="setting_quota_used_format">Bugün %1$d/%2$d ücretsiz tarama kullanıldı</string>
     <string name="setting_quota_has_vt_backup">• VirusTotal yedek anahtarı etkin</string>
@@ -390,7 +386,6 @@
     <string name="quota_badge_remaining">Ücretsiz AppShield: Bugün %1$d/%2$d kaldı</string>
     <string name="quota_badge_exhausted">Bugün %1$d/%2$d ücretsiz AppShield taraması kullanıldı</string>
     <string name="quota_unlock_sheet_title">AppShield Tarama Kotası</string>
-    <string name="quota_unlock_use_appshield_btn">Bunun yerine AppShield kullan</string>
     <string name="quota_unlock_vt_key_title">Kişisel VirusTotal API Anahtarı</string>
     <string name="quota_unlock_vt_key_desc">Sınırsız yedek taramalar için virustotal.com adresinden ücretsiz bir API anahtarı (64 onaltılık karakter) girin.</string>
     <string name="quota_unlock_key_label">API Anahtarı (64 karakter)</string>

@@ -214,9 +214,6 @@
     <string name="manage_action_send_to_tv_sub">Trasferisci su Android TV</string>
     <string name="manage_action_send_tv_failed">Preparazione per TV non riuscita: %s</string>
     <string name="manage_send_tv_queued_title">Pronto per l\'invio appena connesso</string>
-    <string name="manage_action_quickdrop">QuickDrop</string>
-    <string name="manage_action_quickdrop_sub">Condividi tramite PIN / QR</string>
-    <string name="manage_action_quickdrop_failed">Preparazione per QuickDrop non riuscita: %s</string>
     <string name="manage_action_inspector">APK Inspector</string>
     <string name="manage_action_inspector_sub">SDK, ABI, split e certificati</string>
     <string name="manage_action_components">Componenti</string>

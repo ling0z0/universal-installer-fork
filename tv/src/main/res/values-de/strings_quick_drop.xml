@@ -1,20 +1,4 @@
 <resources>
-    <string name="tv_quick_drop_card_title">Quick Drop (6-stelliger Code)</string>
-    <string name="tv_quick_drop_card_subtitle">6-stellige PIN vom Smartphone eingeben — funktioniert in jedem Netzwerk</string>
-    <string name="tv_quick_drop_dialog_title">Quick Drop empfangen</string>
-    <string name="tv_quick_drop_dialog_desc">Verwenden Sie die Zifferntasten der TV-Fernbedienung oder das Bildschirm-Tastenfeld für die 6-stellige PIN.</string>
-    <string name="tv_quick_drop_resolve_btn">Code prüfen</string>
-    <string name="tv_quick_drop_resolving">Code wird geprüft…</string>
-    <string name="tv_quick_drop_download_install_btn">Herunterladen &amp; installieren</string>
-    <string name="tv_quick_drop_downloading">Wird heruntergeladen… %1$d%%</string>
-    <string name="tv_quick_drop_clear">Löschen</string>
-    <string name="tv_quick_drop_backspace">Entf</string>
-    <string name="tv_quick_drop_change_pin">PIN ändern</string>
-    <string name="tv_quick_drop_badge_verified">Verifizierte offizielle Signatur</string>
-    <string name="tv_quick_drop_badge_unofficial">Modifizierte / inoffizielle Signatur</string>
-    <string name="tv_quick_drop_badge_impersonation">Kritische Warnung: Gefälschte Signatur!</string>
-    <string name="tv_quick_drop_badge_safe">AppShield: Sicher</string>
-    <string name="tv_quick_drop_badge_risk">AppShield: Risiko erkannt</string>
     <string name="tv_cloud_pair_card_title">Cloud Sync verbinden (8-stelliger Code)</string>
     <string name="tv_cloud_pair_card_subtitle">Per E-Mail anmelden oder mit dem Smartphone für Cloud Sync koppeln</string>
     <string name="tv_cloud_pair_card_linked_subtitle">Mit Cloud Sync verbunden • Zum Verwalten oder erneuten Koppeln tippen</string>

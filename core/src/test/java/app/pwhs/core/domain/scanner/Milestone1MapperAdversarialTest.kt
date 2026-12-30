@@ -25,7 +25,7 @@ class Milestone1MapperAdversarialTest {
             riskScore = 0,
             findings = emptyList(),
         )
-        val safeResult = safeReport.toSecurityScanResult(ScannerProviderId.VIRUSDETEC)
+        val safeResult = safeReport.toSecurityScanResult(ScannerProviderId.VIRUSTOTAL)
         val safeVt = safeResult.toVtResult()
 
         assertEquals(VtStatus.CLEAN, safeVt.status)
@@ -48,7 +48,7 @@ class Milestone1MapperAdversarialTest {
                 Finding("vd", "r5", SeverityLevel.INFO, 0, "Tracker Notice", "Admob tracker"),
             ),
         )
-        val malResult = maliciousReport.toSecurityScanResult(ScannerProviderId.VIRUSDETEC)
+        val malResult = maliciousReport.toSecurityScanResult(ScannerProviderId.VIRUSTOTAL)
         val malVt = malResult.toVtResult()
 
         assertEquals(VtStatus.MALICIOUS, malVt.status)
@@ -72,7 +72,7 @@ class Milestone1MapperAdversarialTest {
                 Finding("vd", "r_ad", SeverityLevel.MEDIUM, 20, "Aggressive Adware", "Displays intrusive popups"),
             ),
         )
-        val riskResult = riskReport.toSecurityScanResult(ScannerProviderId.VIRUSDETEC)
+        val riskResult = riskReport.toSecurityScanResult(ScannerProviderId.VIRUSTOTAL)
         val riskVt = riskResult.toVtResult()
 
         assertEquals(VtStatus.SUSPICIOUS, riskVt.status)
@@ -89,7 +89,7 @@ class Milestone1MapperAdversarialTest {
                 Finding("vd", "r_p", SeverityLevel.MEDIUM, 20, "SMS Permission", "Requests send SMS"),
             ),
         )
-        val suspResult = suspReport.toSecurityScanResult(ScannerProviderId.VIRUSDETEC)
+        val suspResult = suspReport.toSecurityScanResult(ScannerProviderId.VIRUSTOTAL)
         val suspVt = suspResult.toVtResult()
 
         assertEquals(VtStatus.SUSPICIOUS, suspVt.status)

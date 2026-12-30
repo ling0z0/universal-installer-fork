@@ -366,9 +366,6 @@
     <string name="setting_security_protection_on">الحماية التلقائية مفعّلة عند تثبيت ملفات APK</string>
     <string name="setting_security_protection_off">الفحص الأمني معطّل بالكامل</string>
     <string name="setting_primary_scanner_header">الماسح الأساسي</string>
-    <string name="setting_scanner_appshield_title">AppShield (مدمج • موصى به)</string>
-    <string name="setting_scanner_appshield_desc">محرك فحص سحابي مدمج (%1$d فحوصات مجانية يومياً، غير محدود مع Pro).</string>
-    <string name="setting_scanner_appshield_desc_opensource">محرك فحص سحابي مدمج (%1$d فحوصات مجانية يوميًا).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">فحص متقاطع عبر أكثر من 70 محرك مكافحة فيروسات عالمي باستخدام مفتاح API الشخصي.</string>
     <string name="setting_fallback_section_header">البديل الاحتياطي والتحليل دون اتصال</string>
@@ -378,7 +375,6 @@
     <string name="setting_offline_analysis_desc">فحص الأذونات ومتتبعات Exodus Privacy محلياً دون اتصال بالإنترنت.</string>
     <string name="setting_vt_key_section_header">مفتاح VirusTotal API (اختياري)</string>
     <string name="setting_vt_key_label_64char">مفتاح API من 64 حرفاً</string>
-    <string name="setting_appshield_quota_header">حصة AppShield (مدمجة)</string>
     <string name="setting_quota_pro_unlimited">فحوصات غير محدودة (Universal Installer Pro مفعّل)</string>
     <string name="setting_quota_used_format">تم استخدام %1$d/%2$d فحوصات مجانية اليوم</string>
     <string name="setting_quota_has_vt_backup">• مفتاح VirusTotal الاحتياطي نشط</string>
@@ -390,7 +386,6 @@
     <string name="quota_badge_remaining">AppShield المجاني: متبقٍ %1$d/%2$d اليوم</string>
     <string name="quota_badge_exhausted">تم استخدام %1$d/%2$d فحوصات AppShield المجانية اليوم</string>
     <string name="quota_unlock_sheet_title">حصة فحص AppShield</string>
-    <string name="quota_unlock_use_appshield_btn">استخدام AppShield بدلاً من ذلك</string>
     <string name="quota_unlock_vt_key_title">مفتاح VirusTotal API الشخصي</string>
     <string name="quota_unlock_vt_key_desc">أدخل مفتاح API مجانياً من virustotal.com (64 حرفاً ست عشرياً) لفحص احتياطي غير محدود.</string>
     <string name="quota_unlock_key_label">مفتاح API (64 حرفاً)</string>

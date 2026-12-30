@@ -3,7 +3,6 @@ package app.pwhs.universalinstaller.presentation.install.util
 import android.content.Context
 import android.net.createTestUri
 import app.pwhs.core.domain.scanner.EngineDetection
-import app.pwhs.core.domain.scanner.ScanError
 import app.pwhs.core.domain.scanner.ScannerProviderId
 import app.pwhs.core.domain.scanner.ScannerVerdict
 import app.pwhs.core.domain.scanner.SecurityPreferencesDataSource
@@ -61,13 +60,10 @@ class InstallVirusTotalHelperTest {
         val mockScanner = MockSecurityScanner()
         val disabledPrefs = object : SecurityPreferencesDataSource {
             override suspend fun isScanningDisabled(context: Context): Boolean = true
-            override suspend fun getActivePrimaryScanner(context: Context): ScannerProviderId = ScannerProviderId.MOCK
-            override suspend fun getActiveBackupScanner(context: Context): ScannerProviderId = ScannerProviderId.MOCK
-            override suspend fun isAutoFallbackEnabled(context: Context): Boolean = true
             override suspend fun isOfflineChecksEnabled(context: Context): Boolean = false
         }
         val orchestrator = SecurityScannerOrchestrator(
-            scanners = mapOf(ScannerProviderId.MOCK to mockScanner),
+            scanners = mapOf(ScannerProviderId.VIRUSTOTAL to mockScanner),
             preferencesDataSource = disabledPrefs,
         )
 
@@ -80,7 +76,7 @@ class InstallVirusTotalHelperTest {
     @Test
     fun scanVirusTotal_fileTooLarge_returnsTooLargeImmediately() = runBlocking {
         val mockScanner = MockSecurityScanner()
-        val orchestrator = SecurityScannerOrchestrator(mapOf(ScannerProviderId.MOCK to mockScanner))
+        val orchestrator = SecurityScannerOrchestrator(mapOf(ScannerProviderId.VIRUSTOTAL to mockScanner))
         val current = createTestApkInfo(
             packageName = "com.large.app",
             fileSizeBytes = 700L * 1024 * 1024,
@@ -109,7 +105,7 @@ class InstallVirusTotalHelperTest {
         val mockScanner = MockSecurityScanner(
             simulatedVerdict = ScannerVerdict.SAFE,
             cachedResult = SecurityScanResult(
-                providerId = ScannerProviderId.MOCK,
+                providerId = ScannerProviderId.VIRUSTOTAL,
                 sha256 = "test_sha_safe",
                 verdict = ScannerVerdict.SAFE,
                 riskScore = 0,
@@ -117,7 +113,7 @@ class InstallVirusTotalHelperTest {
                 engineDetections = listOf(EngineDetection("Avast", "clean", null)),
             ),
         )
-        val orchestrator = SecurityScannerOrchestrator(mapOf(ScannerProviderId.MOCK to mockScanner))
+        val orchestrator = SecurityScannerOrchestrator(mapOf(ScannerProviderId.VIRUSTOTAL to mockScanner))
         val current = createTestApkInfo(
             packageName = "com.sample.app",
             fileSizeBytes = 10 * 1024 * 1024,

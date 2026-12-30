@@ -366,9 +366,6 @@
     <string name="setting_security_protection_on">Protection automatique activée lors de l\'installation d\'APK</string>
     <string name="setting_security_protection_off">L\'analyse de sécurité est entièrement désactivée</string>
     <string name="setting_primary_scanner_header">Analyseur principal</string>
-    <string name="setting_scanner_appshield_title">AppShield (Intégré • Recommandé)</string>
-    <string name="setting_scanner_appshield_desc">Moteur d\'analyse cloud intégré (%1$d analyses gratuites/jour, illimité avec Pro).</string>
-    <string name="setting_scanner_appshield_desc_opensource">Moteur d\'analyse cloud intégré (%1$d analyses gratuites par jour).</string>
     <string name="setting_scanner_virustotal_title">VirusTotal</string>
     <string name="setting_scanner_virustotal_desc">Vérifiez avec plus de 70 moteurs antivirus via votre clé API personnelle.</string>
     <string name="setting_fallback_section_header">Secours &amp; analyse hors ligne</string>
@@ -378,7 +375,6 @@
     <string name="setting_offline_analysis_desc">Vérifiez les permissions et traceurs Exodus Privacy localement sans connexion.</string>
     <string name="setting_vt_key_section_header">Clé API VirusTotal (facultatif)</string>
     <string name="setting_vt_key_label_64char">Clé API à 64 caractères</string>
-    <string name="setting_appshield_quota_header">Quota AppShield (intégré)</string>
     <string name="setting_quota_pro_unlimited">Analyses illimitées (Universal Installer Pro actif)</string>
     <string name="setting_quota_used_format">%1$d/%2$d analyses gratuites utilisées aujourd\'hui</string>
     <string name="setting_quota_has_vt_backup">• Clé de secours VirusTotal active</string>
@@ -390,7 +386,6 @@
     <string name="quota_badge_remaining">AppShield gratuit : %1$d/%2$d restantes aujourd\'hui</string>
     <string name="quota_badge_exhausted">%1$d/%2$d analyses AppShield gratuites utilisées aujourd\'hui</string>
     <string name="quota_unlock_sheet_title">Quota d\'analyses AppShield</string>
-    <string name="quota_unlock_use_appshield_btn">Utiliser AppShield à la place</string>
     <string name="quota_unlock_vt_key_title">Clé API VirusTotal personnelle</string>
     <string name="quota_unlock_vt_key_desc">Saisissez une clé API gratuite de virustotal.com (64 caractères hex.) pour des analyses de secours illimitées.</string>
     <string name="quota_unlock_key_label">Clé API (64 caractères)</string>

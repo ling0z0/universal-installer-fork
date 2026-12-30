@@ -53,14 +53,6 @@
     <string name="about_rate">Αξιολόγηση εφαρμογής</string>
     <string name="receive_channel_name">Λήψη πακέτου</string>
     <string name="manage_app_info">Πληροφορίες εφαρμογής</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">Προετοιμασία APK…</string>
-    <string name="apkmirror_checking">Έλεγχος APKMirror…</string>
-    <string name="apkmirror_uploading">Μεταφόρτωση %1$d%%…</string>
-    <string name="apkmirror_processing">Επεξεργασία στο APKMirror…</string>
-    <string name="apkmirror_success">Μεταφορτώθηκε! Ευχαριστούμε για τη συνεισφορά.</string>
-    <string name="apkmirror_already_exists">Υπάρχει ήδη στο APKMirror.</string>
-    <string name="apkmirror_done">Τέλος</string>
     <string name="detail_section_info">Πληροφορίες πακέτου</string>
     <string name="detail_version_code">Build</string>
     <string name="detail_min_sdk">Ελάχιστο SDK</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">Λήψη URL</string>
     <string name="wear_url_download_title">Σύνδεσμος / Κωδικός</string>
     <string name="wear_url_download_hint">URL ή κωδικός…</string>
-    <string name="apkmirror_field_fullname">Όνομα (προαιρετικό)</string>
-    <string name="apkmirror_field_email">Email (προαιρετικό)</string>
-    <string name="apkmirror_field_changes">Σημειώσεις (προαιρετικό)</string>
-    <string name="apkmirror_upload_btn">Μεταφόρτωση</string>
     <string name="settings_shizuku_on">Σιωπηλή εγκατάσταση ενεργή</string>
     <string name="settings_shizuku_ready">Πατήστε για ενεργοποίηση σιωπηλής εγκατάστασης</string>
     <string name="settings_shizuku_permission">Πατήστε για παραχώρηση άδειας</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">Προέλευση εγκατάστασης</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">Σάρωση AppShield</string>
     <string name="settings_security_scan_on">Αυτόματος έλεγχος</string>

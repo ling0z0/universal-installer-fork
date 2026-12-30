@@ -31,18 +31,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import app.pwhs.core.data.local.SharedPrefsKeys
-import app.pwhs.core.data.local.dataStore
-import kotlinx.coroutines.flow.map
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -107,17 +101,10 @@ fun VirusScanProgressBottomSheet(
                 .padding(bottom = 24.dp),
         ) {
             // ── Header ──
-            val context = LocalContext.current
-            val primaryScanner by remember(context) {
-                context.dataStore.data.map { SharedPrefsKeys.getPrimaryScannerId(it) }
-            }.collectAsState(initial = "virusdetec")
-            val useVirusTotal = primaryScanner == "virustotal"
-            val brandLogoRes = if (useVirusTotal) {
-                app.pwhs.core.R.drawable.ic_virustotal_logo
-            } else {
-                app.pwhs.core.R.drawable.ic_virusdetec_logo
-            }
-            val brandName = if (useVirusTotal) "VirusTotal" else "AppShield"
+            // 引擎只剩 VirusTotal，品牌固定。
+            val useVirusTotal = true
+            val brandName = "VirusTotal"
+            val brandLogoRes = app.pwhs.core.R.drawable.ic_virustotal_logo
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,

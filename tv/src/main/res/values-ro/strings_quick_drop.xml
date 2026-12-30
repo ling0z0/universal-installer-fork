@@ -1,20 +1,4 @@
 <resources>
-    <string name="tv_quick_drop_card_title">Quick Drop (Cod din 6 cifre)</string>
-    <string name="tv_quick_drop_card_subtitle">Introdu un PIN din 6 cifre de pe telefon — funcționează în orice rețea</string>
-    <string name="tv_quick_drop_dialog_title">Primire Quick Drop</string>
-    <string name="tv_quick_drop_dialog_desc">Folosește tastele numerice ale telecomenzii TV sau tastatura de pe ecran pentru PIN-ul din 6 cifre.</string>
-    <string name="tv_quick_drop_resolve_btn">Verifică codul</string>
-    <string name="tv_quick_drop_resolving">Se verifică codul…</string>
-    <string name="tv_quick_drop_download_install_btn">Descarcă și instalează</string>
-    <string name="tv_quick_drop_downloading">Se descarcă… %1$d%%</string>
-    <string name="tv_quick_drop_clear">Șterge</string>
-    <string name="tv_quick_drop_backspace">Șt.</string>
-    <string name="tv_quick_drop_change_pin">Schimbă PIN-ul</string>
-    <string name="tv_quick_drop_badge_verified">Semnătură oficială verificată</string>
-    <string name="tv_quick_drop_badge_unofficial">Semnătură modificată / neoficială</string>
-    <string name="tv_quick_drop_badge_impersonation">Avertisment critic: Semnătură falsificată!</string>
-    <string name="tv_quick_drop_badge_safe">AppShield: Sigur</string>
-    <string name="tv_quick_drop_badge_risk">AppShield: Risc detectat</string>
     <string name="tv_cloud_pair_card_title">Conectare Cloud Sync (Cod din 8 caractere)</string>
     <string name="tv_cloud_pair_card_subtitle">Autentifică-te cu email sau asociază cu telefonul pentru Cloud Sync</string>
     <string name="tv_cloud_pair_card_linked_subtitle">Conectat la Cloud Sync • Atinge pentru gestionare sau reasociere</string>

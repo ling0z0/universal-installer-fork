@@ -9,9 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,8 +26,6 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
-import app.pwhs.core.data.local.SharedPrefsKeys
-import app.pwhs.core.data.local.dataStore
 import app.pwhs.core.domain.ApkFile
 import app.pwhs.core.domain.model.VtResult
 import app.pwhs.core.domain.model.VtStatus
@@ -41,13 +37,10 @@ import app.pwhs.core.domain.scanner.impl.OfflineStaticScanner
 import app.pwhs.core.domain.scanner.impl.VirusTotalScanner
 import app.pwhs.core.domain.scanner.toVtResult
 import app.pwhs.core.receiver.ReceivedApk
-import app.pwhs.tv.BuildConfig
 import app.pwhs.tv.presentation.receive.components.ApkOverviewPane
 import app.pwhs.tv.presentation.receive.components.ApkPermissionsPane
 import app.pwhs.tv.presentation.receive.components.ConfirmDeleteDialog
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File

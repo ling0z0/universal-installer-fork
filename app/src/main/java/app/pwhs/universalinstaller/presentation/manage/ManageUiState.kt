@@ -56,7 +56,7 @@ sealed interface SystemAppPrompt {
  * Backup → save to public Download/.../Extracted, snackbar with "Open folder" action.
  * Share  → save to cacheDir, fire ACTION_SEND chooser as soon as the copy completes.
  */
-enum class ExtractMode { Backup, Share, Server, Reinstall, SendToTv, QuickDrop }
+enum class ExtractMode { Backup, Share, Server, Reinstall, SendToTv }
 
 sealed interface ExtractState {
     data object Idle : ExtractState

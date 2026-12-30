@@ -33,7 +33,6 @@ import androidx.wear.compose.material3.lazy.transformedHeight
 import androidx.wear.compose.ui.tooling.preview.WearPreviewDevices
 import app.pwhs.core.R as CoreR
 import app.pwhs.core.domain.InstalledApp
-import app.pwhs.core.network.apkmirror.ApkMirrorSubmitState
 import app.pwhs.universalinstaller.wearos.R
 import app.pwhs.universalinstaller.wearos.presentation.theme.UniversalInstallerTheme
 import org.koin.androidx.compose.koinViewModel
@@ -43,18 +42,11 @@ fun ManageScreen(viewModel: ManageViewModel = koinViewModel()) {
     val apps by viewModel.apps.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val includeSystem by viewModel.includeSystem.collectAsState()
-    val apkMirrorState by viewModel.apkMirrorState.collectAsState()
-    val apkMirrorFullName by viewModel.apkMirrorFullName.collectAsState()
-    val apkMirrorEmail by viewModel.apkMirrorEmail.collectAsState()
     val extractState by viewModel.extractState.collectAsState()
     ManageScreenContent(
         apps = apps,
         isLoading = isLoading,
         includeSystem = includeSystem,
-        showApkMirrorAction = viewModel.isApkMirrorConfigured,
-        apkMirrorState = apkMirrorState,
-        apkMirrorFullName = apkMirrorFullName,
-        apkMirrorEmail = apkMirrorEmail,
         extractState = extractState,
         sourceDirOf = viewModel::sourceDirOf,
         onToggleSystem = viewModel::toggleSystemApps,
@@ -62,10 +54,6 @@ fun ManageScreen(viewModel: ManageViewModel = koinViewModel()) {
         onUninstall = viewModel::uninstall,
         onExtractApk = viewModel::extractApk,
         onDismissExtract = viewModel::dismissExtract,
-        onSubmitApkMirror = viewModel::submitToApkMirror,
-        onConfirmApkMirrorUpload = viewModel::confirmApkMirrorUpload,
-        onCancelApkMirror = viewModel::cancelApkMirrorSubmit,
-        onDismissApkMirror = viewModel::dismissApkMirrorSubmit,
     )
 }
 
@@ -74,10 +62,6 @@ fun ManageScreenContent(
     apps: List<InstalledApp>,
     isLoading: Boolean,
     includeSystem: Boolean,
-    showApkMirrorAction: Boolean,
-    apkMirrorState: ApkMirrorSubmitState,
-    apkMirrorFullName: String,
-    apkMirrorEmail: String,
     extractState: WearExtractState,
     sourceDirOf: (String) -> String?,
     onToggleSystem: () -> Unit,
@@ -85,10 +69,6 @@ fun ManageScreenContent(
     onUninstall: (String) -> Unit,
     onExtractApk: (InstalledApp) -> Unit,
     onDismissExtract: () -> Unit,
-    onSubmitApkMirror: (InstalledApp) -> Unit,
-    onConfirmApkMirrorUpload: (String, String, String) -> Unit,
-    onCancelApkMirror: () -> Unit,
-    onDismissApkMirror: () -> Unit,
 ) {
     val listState = rememberTransformingLazyColumnState()
     val spec = rememberTransformationSpec()
@@ -197,25 +177,14 @@ fun ManageScreenContent(
 
     WearAppActionDialog(
         app = selectedApp,
-        showApkMirrorAction = showApkMirrorAction,
         onDismiss = { selectedApp = null },
         onExtractApk = onExtractApk,
-        onSubmitApkMirror = onSubmitApkMirror,
         onOpenAppInfo = { onOpen(it.packageName) },
     )
 
     WearExtractDialog(
         state = extractState,
         onDismiss = onDismissExtract,
-    )
-
-    WearApkMirrorDialog(
-        state = apkMirrorState,
-        initialFullName = apkMirrorFullName,
-        initialEmail = apkMirrorEmail,
-        onConfirmUpload = onConfirmApkMirrorUpload,
-        onCancel = onCancelApkMirror,
-        onDismiss = onDismissApkMirror,
     )
 }
 
@@ -236,10 +205,6 @@ private fun ManageScreenPreview() {
                 ),
                 isLoading = false,
                 includeSystem = false,
-                showApkMirrorAction = true,
-                apkMirrorState = ApkMirrorSubmitState.Idle,
-                apkMirrorFullName = "",
-                apkMirrorEmail = "",
                 extractState = WearExtractState.Idle,
                 sourceDirOf = { null },
                 onToggleSystem = {},
@@ -247,10 +212,6 @@ private fun ManageScreenPreview() {
                 onUninstall = {},
                 onExtractApk = {},
                 onDismissExtract = {},
-                onSubmitApkMirror = {},
-                onConfirmApkMirrorUpload = { _, _, _ -> },
-                onCancelApkMirror = {},
-                onDismissApkMirror = {},
             )
         }
     }
@@ -265,10 +226,6 @@ private fun ManageScreenEmptyPreview() {
                 apps = emptyList(),
                 isLoading = false,
                 includeSystem = false,
-                showApkMirrorAction = false,
-                apkMirrorState = ApkMirrorSubmitState.Idle,
-                apkMirrorFullName = "",
-                apkMirrorEmail = "",
                 extractState = WearExtractState.Idle,
                 sourceDirOf = { null },
                 onToggleSystem = {},
@@ -276,10 +233,6 @@ private fun ManageScreenEmptyPreview() {
                 onUninstall = {},
                 onExtractApk = {},
                 onDismissExtract = {},
-                onSubmitApkMirror = {},
-                onConfirmApkMirrorUpload = { _, _, _ -> },
-                onCancelApkMirror = {},
-                onDismissApkMirror = {},
             )
         }
     }

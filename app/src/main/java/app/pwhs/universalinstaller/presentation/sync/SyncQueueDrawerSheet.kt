@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.UploadFile
@@ -52,8 +51,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.pwhs.universalinstaller.R
-import app.pwhs.universalinstaller.presentation.sync.quickdrop.QuickDropHistoryCard
-import app.pwhs.universalinstaller.presentation.sync.quickdrop.QuickDropHistoryItem
 import java.io.File
 import app.pwhs.universalinstaller.presentation.composable.AppModalBottomSheet
 
@@ -63,10 +60,8 @@ import app.pwhs.universalinstaller.presentation.composable.AppModalBottomSheet
  */
 @Composable
 fun SyncBottomPeekBar(
-    isQuickDropMode: Boolean,
     sharedCount: Int,
     receivedCount: Int,
-    quickDropHistoryCount: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -107,18 +102,13 @@ fun SyncBottomPeekBar(
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(
-                        imageVector = if (isQuickDropMode) Icons.Rounded.History else Icons.Rounded.FolderOpen,
+                        imageVector = Icons.Rounded.FolderOpen,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
                     )
-                    val label = if (isQuickDropMode) {
-                        stringResource(R.string.sync_peek_quickdrop_history, quickDropHistoryCount)
-                    } else {
-                        stringResource(R.string.sync_peek_lan_queue, sharedCount, receivedCount)
-                    }
                     Text(
-                        text = label,
+                        text = stringResource(R.string.sync_peek_lan_queue, sharedCount, receivedCount),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -272,53 +262,6 @@ fun SyncLanQueueSheet(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-/**
- * Expandable Quick Drop Recent History sheet.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SyncQuickDropHistorySheet(
-    items: List<QuickDropHistoryItem>,
-    deletingDropIds: Set<String>,
-    onCopyPin: (String) -> Unit,
-    onDeleteItem: (QuickDropHistoryItem) -> Unit,
-    onClearExpired: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    AppModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-        ) {
-            if (items.isEmpty()) {
-                SyncEmptyStateCard(
-                    icon = Icons.Rounded.History,
-                    title = stringResource(R.string.quick_drop_history_title),
-                    description = stringResource(R.string.quick_drop_history_empty_desc),
-                )
-            } else {
-                QuickDropHistoryCard(
-                    items = items,
-                    deletingDropIds = deletingDropIds,
-                    onCopyPin = onCopyPin,
-                    onDeleteItem = onDeleteItem,
-                    onClearExpired = onClearExpired,
-                )
             }
         }
     }

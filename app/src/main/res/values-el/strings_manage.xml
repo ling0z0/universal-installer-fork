@@ -214,9 +214,6 @@
     <string name="manage_action_send_to_tv_sub">Μεταφορά σε Android TV</string>
     <string name="manage_action_send_tv_failed">Αποτυχία προετοιμασίας για TV: %s</string>
     <string name="manage_send_tv_queued_title">Έτοιμο για αποστολή μόλις συνδεθεί</string>
-    <string name="manage_action_quickdrop">QuickDrop</string>
-    <string name="manage_action_quickdrop_sub">Κοινοποίηση μέσω PIN / QR</string>
-    <string name="manage_action_quickdrop_failed">Αποτυχία προετοιμασίας για QuickDrop: %s</string>
     <string name="manage_action_inspector">Επιθεωρητής APK</string>
     <string name="manage_action_inspector_sub">SDK, ABI, splits &amp; πιστοπ.</string>
     <string name="manage_action_components">Στοιχεία</string>

@@ -14,9 +14,9 @@ class SecurityPreferencesDelegateTest {
     fun defaults_matchExpectedSecurityConfigurations() {
         val empty = emptyPreferences()
 
-        assertEquals("virusdetec", SharedPrefsKeys.getPrimaryScannerId(empty))
+        assertEquals("virustotal", SharedPrefsKeys.getPrimaryScannerId(empty))
         assertEquals("virustotal", SharedPrefsKeys.getBackupScannerId(empty))
-        assertTrue(SharedPrefsKeys.isAutoFallbackEnabled(empty))
+        assertFalse(SharedPrefsKeys.isAutoFallbackEnabled(empty))
         assertFalse(SharedPrefsKeys.isSecurityScanningDisabled(empty))
         assertFalse(empty[SharedPrefsKeys.SECURITY_RUN_OFFLINE_CHECKS] ?: false)
     }

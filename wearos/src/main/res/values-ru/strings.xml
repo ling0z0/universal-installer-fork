@@ -53,14 +53,6 @@
     <string name="about_rate">Оценить приложение</string>
     <string name="receive_channel_name">Получение пакета</string>
     <string name="manage_app_info">О приложении</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">Подготовка APK…</string>
-    <string name="apkmirror_checking">Проверка на APKMirror…</string>
-    <string name="apkmirror_uploading">Загрузка %1$d%%…</string>
-    <string name="apkmirror_processing">Обработка на APKMirror…</string>
-    <string name="apkmirror_success">Загружено! Спасибо за вклад.</string>
-    <string name="apkmirror_already_exists">Уже есть на APKMirror.</string>
-    <string name="apkmirror_done">Готово</string>
     <string name="detail_section_info">О пакете</string>
     <string name="detail_version_code">Сборка</string>
     <string name="detail_min_sdk">Мин. SDK</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">Скачать по URL</string>
     <string name="wear_url_download_title">Ссылка / Код</string>
     <string name="wear_url_download_hint">URL или код…</string>
-    <string name="apkmirror_field_fullname">Имя (необязательно)</string>
-    <string name="apkmirror_field_email">Email (необязательно)</string>
-    <string name="apkmirror_field_changes">Заметки (необязательно)</string>
-    <string name="apkmirror_upload_btn">Загрузить</string>
     <string name="settings_shizuku_on">Тихая установка активна</string>
     <string name="settings_shizuku_ready">Нажмите для тихой установки</string>
     <string name="settings_shizuku_permission">Нажмите для выдачи прав</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">Источник установщика</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">Проверка AppShield</string>
     <string name="settings_security_scan_on">Авто при открытии</string>

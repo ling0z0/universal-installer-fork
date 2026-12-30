@@ -53,14 +53,6 @@
     <string name="about_rate">為此應用程式評分</string>
     <string name="cancel">取消</string>
     <string name="manage_app_info">應用程式資訊</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">正在準備 APK…</string>
-    <string name="apkmirror_checking">正在檢查 APKMirror…</string>
-    <string name="apkmirror_uploading">上傳中 %1$d%%…</string>
-    <string name="apkmirror_processing">APKMirror 正在處理中…</string>
-    <string name="apkmirror_success">已上傳！感謝你的貢獻。</string>
-    <string name="apkmirror_already_exists">APKMirror 上已存在。</string>
-    <string name="apkmirror_done">完成</string>
     <string name="detail_section_info">套件資訊</string>
     <string name="detail_version_code">建置編號</string>
     <string name="detail_min_sdk">最低 SDK</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">下載網址</string>
     <string name="wear_url_download_title">連結 / 代碼</string>
     <string name="wear_url_download_hint">網址或代碼…</string>
-    <string name="apkmirror_field_fullname">姓名（選填）</string>
-    <string name="apkmirror_field_email">電子郵件（選填）</string>
-    <string name="apkmirror_field_changes">備註（選填）</string>
-    <string name="apkmirror_upload_btn">上傳</string>
     <string name="settings_shizuku_on">靜默安裝已啟用</string>
     <string name="settings_shizuku_ready">輕觸以啟用靜默安裝</string>
     <string name="settings_shizuku_permission">輕觸以授予權限</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">安裝程式來源</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">AppShield 掃描</string>
     <string name="settings_security_scan_on">開啟時自動檢查</string>

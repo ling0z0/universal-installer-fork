@@ -53,14 +53,6 @@
     <string name="about_rate">Оцінити застосунок</string>
     <string name="receive_channel_name">Отримання пакета</string>
     <string name="manage_app_info">Про застосунок</string>
-    <string name="apkmirror_submit_action">APKMirror</string>
-    <string name="apkmirror_preparing">Підготовка APK…</string>
-    <string name="apkmirror_checking">Перевірка APKMirror…</string>
-    <string name="apkmirror_uploading">Завантаження %1$d%%…</string>
-    <string name="apkmirror_processing">Обробка на APKMirror…</string>
-    <string name="apkmirror_success">Завантажено! Дякуємо за внесок.</string>
-    <string name="apkmirror_already_exists">Уже є на APKMirror.</string>
-    <string name="apkmirror_done">Готово</string>
     <string name="detail_section_info">Про пакет</string>
     <string name="detail_version_code">Збірка</string>
     <string name="detail_min_sdk">Мін. SDK</string>
@@ -78,10 +70,6 @@
     <string name="wear_url_download_btn">Завантажити URL</string>
     <string name="wear_url_download_title">Посилання / Код</string>
     <string name="wear_url_download_hint">URL або код…</string>
-    <string name="apkmirror_field_fullname">Ім\'я (необов\'язково)</string>
-    <string name="apkmirror_field_email">Ел. пошта (необов\'язково)</string>
-    <string name="apkmirror_field_changes">Примітки (необов\'язково)</string>
-    <string name="apkmirror_upload_btn">Завантажити</string>
     <string name="settings_shizuku_on">Тихе встановлення активне</string>
     <string name="settings_shizuku_ready">Торкніться для тихого встановлення</string>
     <string name="settings_shizuku_permission">Торкніться, щоб надати дозвіл</string>
@@ -105,7 +93,6 @@
     <string name="engine_param_source_pkg">Джерело встановлення</string>
 
     <!-- Wear OS AppShield & Home actions -->
-    <string name="wear_quick_drop_short">PIN</string>
     <string name="wear_url_short">URL</string>
     <string name="settings_security_scan">Перевірка AppShield</string>
     <string name="settings_security_scan_on">Авто при відкритті</string>

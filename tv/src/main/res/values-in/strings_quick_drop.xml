@@ -1,20 +1,4 @@
 <resources>
-    <string name="tv_quick_drop_card_title">Quick Drop (Kode 6 Digit)</string>
-    <string name="tv_quick_drop_card_subtitle">Masukkan PIN 6 digit dari ponsel Anda — berfungsi di jaringan apa pun</string>
-    <string name="tv_quick_drop_dialog_title">Terima Quick Drop</string>
-    <string name="tv_quick_drop_dialog_desc">Gunakan tombol angka remote TV atau papan angka di layar untuk memasukkan PIN 6 digit.</string>
-    <string name="tv_quick_drop_resolve_btn">Periksa Kode</string>
-    <string name="tv_quick_drop_resolving">Memeriksa kode…</string>
-    <string name="tv_quick_drop_download_install_btn">Unduh &amp; Pasang</string>
-    <string name="tv_quick_drop_downloading">Mengunduh… %1$d%%</string>
-    <string name="tv_quick_drop_clear">Hapus</string>
-    <string name="tv_quick_drop_backspace">Hps</string>
-    <string name="tv_quick_drop_change_pin">Ganti PIN</string>
-    <string name="tv_quick_drop_badge_verified">Tanda Tangan Resmi Terverifikasi</string>
-    <string name="tv_quick_drop_badge_unofficial">Tanda Tangan Dimodifikasi / Tidak Resmi</string>
-    <string name="tv_quick_drop_badge_impersonation">Peringatan Kritis: Tanda Tangan Palsu!</string>
-    <string name="tv_quick_drop_badge_safe">AppShield: Aman</string>
-    <string name="tv_quick_drop_badge_risk">AppShield: Risiko Terdeteksi</string>
     <string name="tv_cloud_pair_card_title">Tautkan Cloud Sync (Kode 8 Karakter)</string>
     <string name="tv_cloud_pair_card_subtitle">Masuk dengan email atau pasangkan dengan ponsel untuk Cloud Sync</string>
     <string name="tv_cloud_pair_card_linked_subtitle">Tertaut ke Cloud Sync • Ketuk untuk mengelola atau memasangkan ulang</string>

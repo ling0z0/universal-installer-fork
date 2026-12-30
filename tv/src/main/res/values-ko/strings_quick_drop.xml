@@ -1,20 +1,4 @@
 <resources>
-    <string name="tv_quick_drop_card_title">Quick Drop (6자리 코드)</string>
-    <string name="tv_quick_drop_card_subtitle">휴대전화의 6자리 PIN 입력 — 모든 네트워크에서 작동</string>
-    <string name="tv_quick_drop_dialog_title">Quick Drop 받기</string>
-    <string name="tv_quick_drop_dialog_desc">TV 리모컨 숫자 키 또는 화면 키패드를 사용하여 6자리 PIN을 입력하세요.</string>
-    <string name="tv_quick_drop_resolve_btn">코드 확인</string>
-    <string name="tv_quick_drop_resolving">코드 확인 중…</string>
-    <string name="tv_quick_drop_download_install_btn">다운로드 및 설치</string>
-    <string name="tv_quick_drop_downloading">다운로드 중… %1$d%%</string>
-    <string name="tv_quick_drop_clear">지우기</string>
-    <string name="tv_quick_drop_backspace">삭제</string>
-    <string name="tv_quick_drop_change_pin">PIN 변경</string>
-    <string name="tv_quick_drop_badge_verified">공식 서명 확인됨</string>
-    <string name="tv_quick_drop_badge_unofficial">수정됨 / 비공식 서명</string>
-    <string name="tv_quick_drop_badge_impersonation">심각한 경고: 위조된 서명!</string>
-    <string name="tv_quick_drop_badge_safe">AppShield: 안전</string>
-    <string name="tv_quick_drop_badge_risk">AppShield: 위험 감지됨</string>
     <string name="tv_cloud_pair_card_title">Cloud Sync 연결 (8자리 코드)</string>
     <string name="tv_cloud_pair_card_subtitle">이메일로 로그인하거나 휴대전화와 페어링하여 Cloud Sync 사용</string>
     <string name="tv_cloud_pair_card_linked_subtitle">Cloud Sync에 연결됨 • 탭하여 관리 또는 재페어링</string>

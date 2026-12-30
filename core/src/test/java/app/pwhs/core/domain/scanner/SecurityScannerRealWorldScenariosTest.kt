@@ -3,9 +3,7 @@ package app.pwhs.core.domain.scanner
 import android.content.Context
 import android.net.Uri
 import android.net.createTestUri
-import app.pwhs.core.domain.model.Finding
 import app.pwhs.core.domain.model.ScanReport
-import app.pwhs.core.domain.model.SeverityLevel
 import app.pwhs.core.domain.model.Verdict
 import app.pwhs.core.domain.model.VtStatus
 import kotlinx.coroutines.flow.Flow
@@ -13,19 +11,16 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.lang.reflect.Proxy
 
 /**
- * Tier 4 End-to-End Real-World Scenario Tests:
- * 1. Clean popular APK cache hit fast path (<100ms)
- * 2. Suspicious APK full scan with detections
- * 3. Primary cloud quota exhausted (429) seamless backup fallback
- * 4. Complete offline flight mode static tracker fallback
- * 5. Multi-APK batch scan queue with rate-limit recovery
+ * Tier 4 端到端场景测试（引擎已收敛为 VirusTotal）：
+ * 1. 干净 APK 命中哈希缓存，快速返回
+ * 2. 可疑 APK 全量扫描带检出，映射到风险确认
+ * 3. 云端结果 + 离线静态检查合并（离线增强）
+ * 4. 批量扫描遇限流如实报错，不做跨引擎兜底
  */
 class SecurityScannerRealWorldScenariosTest {
 
@@ -37,10 +32,10 @@ class SecurityScannerRealWorldScenariosTest {
             riskScore = 0,
             findings = emptyList(),
         )
-        val cleanResult = cleanReport.toSecurityScanResult(ScannerProviderId.VIRUSDETEC)
+        val cleanResult = cleanReport.toSecurityScanResult(ScannerProviderId.VIRUSTOTAL)
 
         val primaryScanner = ScenarioMockScanner(
-            providerId = ScannerProviderId.VIRUSDETEC,
+            providerId = ScannerProviderId.VIRUSTOTAL,
             lookupHandler = { Result.success(cleanResult) },
             scanSteps = listOf(
                 ScanStep.LookupCache("signal_messenger_clean_sha256"),
@@ -124,58 +119,19 @@ class SecurityScannerRealWorldScenariosTest {
     }
 
     @Test
-    fun testScenario3_primaryCloudQuotaExhausted_seamlessCloudBackupFallback() = runBlocking {
-        // VirusDetec returns HTTP 429 rate limit
-        val virusDetecScanner = ScenarioMockScanner(
-            providerId = ScannerProviderId.VIRUSDETEC,
-            scanSteps = listOf(
-                ScanStep.LookupCache("target_sha"),
-                ScanStep.Failed(ScanError.RateLimited(ScannerProviderId.VIRUSDETEC, retryAfterSeconds = 60)),
-            )
-        )
-
-        val vtResult = SecurityScanResult(
+    fun testScenario4_offlineStaticChecks_enrichCloudResult() = runBlocking {
+        val cloudResult = SecurityScanResult(
             providerId = ScannerProviderId.VIRUSTOTAL,
-            sha256 = "target_sha",
+            sha256 = "offline_sha",
             verdict = ScannerVerdict.SAFE,
             harmlessCount = 70,
+            totalEngines = 70,
         )
-        val virusTotalScanner = ScenarioMockScanner(
+        val cloudScanner = ScenarioMockScanner(
             providerId = ScannerProviderId.VIRUSTOTAL,
             scanSteps = listOf(
-                ScanStep.LookupCache("target_sha"),
-                ScanStep.Completed(vtResult),
-            )
-        )
-
-        val orchestrator = SecurityScannerOrchestrator(listOf(virusDetecScanner, virusTotalScanner))
-
-        val steps = orchestrator.scan(
-            context = createDummyContext(),
-            uri = createDummyUri(),
-            fileName = "app.apk",
-            metadata = ScanApkMetadata(sha256 = "target_sha"),
-        ).toList()
-
-        // Verifies fallback occurred seamlessly without user interruption
-        val fallbackStep = steps.firstOrNull { it is ScanStep.FallbackTriggered } as? ScanStep.FallbackTriggered
-        assertNotNull("FallbackTriggered must be emitted", fallbackStep)
-        assertEquals(ScannerProviderId.VIRUSTOTAL, fallbackStep?.fallbackProvider)
-        assertTrue(fallbackStep?.primaryError is ScanError.RateLimited)
-
-        val lastStep = steps.last()
-        assertTrue("Scan must complete successfully via backup", lastStep is ScanStep.Completed)
-        assertEquals(ScannerVerdict.SAFE, (lastStep as ScanStep.Completed).result.verdict)
-        assertEquals(ScannerProviderId.VIRUSTOTAL, lastStep.result.providerId)
-    }
-
-    @Test
-    fun testScenario4_completeOfflineFlightMode_dexTrackerFallback() = runBlocking {
-        // Cloud scanners fail due to network loss
-        val cloudScanner = ScenarioMockScanner(
-            providerId = ScannerProviderId.VIRUSDETEC,
-            scanSteps = listOf(
-                ScanStep.Failed(ScanError.NetworkError(ScannerProviderId.VIRUSDETEC)),
+                ScanStep.LookupCache("offline_sha"),
+                ScanStep.Completed(cloudResult),
             )
         )
 
@@ -199,18 +155,12 @@ class SecurityScannerRealWorldScenariosTest {
         val offlineScanner = ScenarioMockScanner(
             providerId = ScannerProviderId.OFFLINE_STATIC,
             capabilities = ScannerCapabilities(requiresNetwork = false),
-            scanSteps = listOf(
-                ScanStep.Analyzing(progressPercent = 100, stageDescription = "Offline static DEX tracker analysis"),
-                ScanStep.Completed(offlineResult),
-            )
+            lookupHandler = { Result.success(offlineResult) },
         )
 
         val prefs = object : SecurityPreferencesDataSource {
             override suspend fun isScanningDisabled(context: Context): Boolean = false
-            override suspend fun getActivePrimaryScanner(context: Context): ScannerProviderId = ScannerProviderId.VIRUSDETEC
-            override suspend fun getActiveBackupScanner(context: Context): ScannerProviderId = ScannerProviderId.OFFLINE_STATIC
-            override suspend fun isAutoFallbackEnabled(context: Context): Boolean = true
-            override suspend fun isOfflineChecksEnabled(context: Context): Boolean = false
+            override suspend fun isOfflineChecksEnabled(context: Context): Boolean = true
         }
 
         val orchestrator = SecurityScannerOrchestrator(
@@ -225,20 +175,16 @@ class SecurityScannerRealWorldScenariosTest {
             metadata = ScanApkMetadata(sha256 = "offline_sha"),
         ).toList()
 
-        val fallbackStep = steps.firstOrNull { it is ScanStep.FallbackTriggered } as? ScanStep.FallbackTriggered
-        assertNotNull("FallbackTriggered must be emitted", fallbackStep)
-        assertEquals(ScannerProviderId.OFFLINE_STATIC, fallbackStep?.fallbackProvider)
-        assertTrue(fallbackStep?.primaryError is ScanError.NetworkError)
-
         val finalStep = steps.last() as ScanStep.Completed
-        assertEquals(ScannerProviderId.OFFLINE_STATIC, finalStep.result.providerId)
+        assertEquals(ScannerProviderId.VIRUSTOTAL, finalStep.result.providerId)
+        assertEquals(ScannerVerdict.RISKWARE, finalStep.result.verdict)
         assertEquals(1, finalStep.result.findings.size)
         assertEquals("Google AdMob", finalStep.result.findings.first().title)
     }
 
     @Test
-    fun testScenario5_batchScanQueue_rateLimitRecovery() = runBlocking {
-        // Simulates scanning 4 APKs in batch
+    fun testScenario5_batchScanQueue_rateLimitIsReportedWithoutFallback() = runBlocking {
+        // 模拟批量扫 4 个 APK，第 3 个遇到限流
         var quotaCounter = 0
         val dynamicScanner = object : ApkSecurityScanner {
             override val providerId: ScannerProviderId = ScannerProviderId.VIRUSTOTAL
@@ -253,7 +199,6 @@ class SecurityScannerRealWorldScenariosTest {
             override fun scanApk(context: Context, uri: Uri, fileName: String, metadata: ScanApkMetadata, options: ScanOptions): Flow<ScanStep> = flow {
                 quotaCounter++
                 if (quotaCounter == 3) {
-                    // 3rd APK encounters rate limit
                     emit(ScanStep.Failed(ScanError.RateLimited(providerId, 1)))
                 } else {
                     emit(ScanStep.Completed(SecurityScanResult(providerId, "sha_$quotaCounter", ScannerVerdict.SAFE)))
@@ -261,23 +206,7 @@ class SecurityScannerRealWorldScenariosTest {
             }
         }
 
-        val fallbackScanner = ScenarioMockScanner(
-            providerId = ScannerProviderId.VIRUSDETEC,
-            scanSteps = listOf(ScanStep.Completed(SecurityScanResult(ScannerProviderId.VIRUSDETEC, "recovered_sha_3", ScannerVerdict.SAFE)))
-        )
-
-        val prefs = object : SecurityPreferencesDataSource {
-            override suspend fun isScanningDisabled(context: Context): Boolean = false
-            override suspend fun getActivePrimaryScanner(context: Context): ScannerProviderId = ScannerProviderId.VIRUSTOTAL
-            override suspend fun getActiveBackupScanner(context: Context): ScannerProviderId = ScannerProviderId.VIRUSDETEC
-            override suspend fun isAutoFallbackEnabled(context: Context): Boolean = true
-            override suspend fun isOfflineChecksEnabled(context: Context): Boolean = false
-        }
-
-        val orchestrator = SecurityScannerOrchestrator(
-            scannerList = listOf(dynamicScanner, fallbackScanner),
-            preferencesDataSource = prefs,
-        )
+        val orchestrator = SecurityScannerOrchestrator(scannerList = listOf(dynamicScanner))
 
         val results = mutableListOf<ScanStep>()
         for (i in 1..4) {
@@ -290,17 +219,13 @@ class SecurityScannerRealWorldScenariosTest {
             results.add(steps.last())
         }
 
-        // All 4 scans completed successfully (3 via dynamic, 1 via fallback)
         assertEquals(4, results.size)
         assertEquals(4, quotaCounter)
-        assertTrue(results.all { it is ScanStep.Completed })
-
-        val completedResults = results.filterIsInstance<ScanStep.Completed>()
-        assertEquals(4, completedResults.size)
-        assertEquals(ScannerProviderId.VIRUSTOTAL, completedResults[0].result.providerId)
-        assertEquals(ScannerProviderId.VIRUSTOTAL, completedResults[1].result.providerId)
-        assertEquals(ScannerProviderId.VIRUSDETEC, completedResults[2].result.providerId) // Fallback on rate limit
-        assertEquals(ScannerProviderId.VIRUSTOTAL, completedResults[3].result.providerId)
+        assertEquals(3, results.filterIsInstance<ScanStep.Completed>().size)
+        assertEquals(1, results.filterIsInstance<ScanStep.Failed>().size)
+        assertTrue(results.first() is ScanStep.Completed)
+        assertEquals(ScannerProviderId.VIRUSTOTAL, (results.first() as ScanStep.Completed).result.providerId)
+        assertTrue(results[2] is ScanStep.Failed)
     }
 
     // Helpers

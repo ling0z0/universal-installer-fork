@@ -26,7 +26,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,7 +46,6 @@ import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.domain.model.ApkInfo
 import app.pwhs.universalinstaller.domain.model.InstallerProfile
 import app.pwhs.universalinstaller.domain.model.VtStatus
-import app.pwhs.universalinstaller.presentation.apkmirror.ApkMirrorContributeCard
 import app.pwhs.universalinstaller.presentation.composable.InstallerModeBadge
 import app.pwhs.universalinstaller.presentation.install.components.AbiIncompatibleBanner
 import app.pwhs.universalinstaller.presentation.install.components.ApkCertificateDetailCard
@@ -109,7 +107,6 @@ internal fun ApkInfoContent(
     keepApk: Boolean = false,
     onKeepApkChanged: (Boolean) -> Unit = {},
     onMergeSplits: (() -> Unit)? = null,
-    onSubmitToApkMirror: (() -> Unit)? = null,
     onInspectApk: (() -> Unit)? = null,
     installError: String? = null,
     onUpgradeProClick: (() -> Unit)? = null,
@@ -265,10 +262,6 @@ internal fun ApkInfoContent(
                             ) {
                                 Text(androidx.compose.ui.res.stringResource(app.pwhs.universalinstaller.R.string.manage_action_inspector))
                             }
-                        }
-                        if (onSubmitToApkMirror != null && apkInfo.vtResult?.status != VtStatus.MALICIOUS) {
-                            Spacer(Modifier.height(12.dp))
-                            ApkMirrorContributeCard(onClick = onSubmitToApkMirror)
                         }
                     }
 
