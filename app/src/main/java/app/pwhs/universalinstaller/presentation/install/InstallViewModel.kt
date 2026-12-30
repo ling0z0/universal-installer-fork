@@ -9,7 +9,7 @@ import androidx.lifecycle.viewModelScope
 import app.pwhs.core.data.local.dataStore
 import app.pwhs.core.domain.scanner.ScannerProviderId
 import app.pwhs.core.domain.scanner.SecurityScannerOrchestrator
-import app.pwhs.core.domain.scanner.impl.VirusDetecScanner
+import app.pwhs.core.domain.scanner.impl.VirusTotalScanner
 import app.pwhs.core.network.DownloadProgress
 import app.pwhs.core.network.VirusDetecService
 import app.pwhs.core.util.ApkContentAccessor
@@ -91,7 +91,8 @@ class InstallViewModel(
         sessionDataRepository = sessionDataRepository,
         securityScannerOrchestrator = SecurityScannerOrchestrator(
             scanners = mapOf(
-                ScannerProviderId.VIRUSDETEC to VirusDetecScanner(virusDetecService, contentAccessor),
+                // 引擎只剩 VirusTotal：这里原先塞的是 AppShield 扫描器。
+                ScannerProviderId.VIRUSTOTAL to VirusTotalScanner(contentAccessor = contentAccessor),
             ),
             contentAccessor = contentAccessor,
         ),

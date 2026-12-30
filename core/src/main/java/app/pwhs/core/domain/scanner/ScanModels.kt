@@ -40,3 +40,9 @@ data class ScanOptions(
     val enableFallback: Boolean = true,
     val runOfflineChecks: Boolean = false,
 )
+
+/**
+ * 深度扫描（上传二进制）允许的单包上限，超过就只做哈希/预检。
+ * 原先定义在 AppShield 扫描器的 companion 里，引擎收敛后挪到这里；数值保持不变。
+ */
+const val MAX_DEEP_SCAN_FILE_SIZE_BYTES: Long = 650L * 1024 * 1024

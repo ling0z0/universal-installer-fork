@@ -1,6 +1,7 @@
 <div align="center">
   <img src="fastlane/metadata/android/en-US/images/icon.png" width="128" height="128" alt="Universal Installer Icon">
   <h1>Universal Installer</h1>
+  <p>主要针对root模式下修改Universal Installer优先使用root实现无缓存扫描读取安装的策略，原先的方式改为备选。无缓存策略由libsu提供流式读取以及随机读取能力实现。</p>
   <p>A modern, powerful Android package manager and sideloading tool for Phones, Android TV, and Wear OS.</p>
 
   <p>

@@ -54,8 +54,9 @@ class InstallParseDelegate(
         scope = scope,
         securityScannerOrchestrator = SecurityScannerOrchestrator(
             scanners = mapOf(
-                app.pwhs.core.domain.scanner.ScannerProviderId.VIRUSDETEC to
-                app.pwhs.core.domain.scanner.impl.VirusDetecScanner(virusDetecService, contentAccessor),
+                // 引擎只剩 VirusTotal：这里原先塞的是 AppShield 扫描器。
+                app.pwhs.core.domain.scanner.ScannerProviderId.VIRUSTOTAL to
+                app.pwhs.core.domain.scanner.impl.VirusTotalScanner(contentAccessor = contentAccessor),
             ),
             contentAccessor = contentAccessor,
         ),

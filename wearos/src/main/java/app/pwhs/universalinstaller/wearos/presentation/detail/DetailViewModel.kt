@@ -14,7 +14,7 @@ import app.pwhs.core.domain.scanner.ScanOptions
 import app.pwhs.core.domain.scanner.ScannerProviderId
 import app.pwhs.core.domain.scanner.SecurityScannerOrchestrator
 import app.pwhs.core.domain.scanner.impl.OfflineStaticScanner
-import app.pwhs.core.domain.scanner.impl.VirusDetecScanner
+import app.pwhs.core.domain.scanner.impl.VirusTotalScanner
 import app.pwhs.core.domain.scanner.toVtResult
 import app.pwhs.core.install.ApkInstaller
 import app.pwhs.core.install.RootInstaller
@@ -59,7 +59,8 @@ class DetailViewModel(
     private val scannerOrchestrator by lazy {
         SecurityScannerOrchestrator(
             mapOf(
-                ScannerProviderId.VIRUSDETEC to VirusDetecScanner(virusDetecService),
+                // 引擎只剩 VirusTotal（VirusDetecService 仅用于算哈希）。
+                ScannerProviderId.VIRUSTOTAL to VirusTotalScanner(),
                 ScannerProviderId.OFFLINE_STATIC to OfflineStaticScanner(),
             )
         )
@@ -174,7 +175,7 @@ class DetailViewModel(
                 },
                 onFailure = { error ->
                     if (error is CancellationException) throw error
-                    _securityScanResult.value = if (error is VirusDetecScanner.ScanErrorException) {
+                    _securityScanResult.value = if (error is VirusTotalScanner.ScanErrorException) {
                         error.error.toVtResult(metadata.sha256)
                     } else {
                         VtResult(

@@ -204,7 +204,7 @@ fun VirusTotalInstallPrompt(
             }
 
             currentStatus == VtStatus.CLEAN && vt != null && vt.isPrecheckOnly -> {
-                val isTooLarge = apkInfo.fileSizeBytes > app.pwhs.core.domain.scanner.impl.VirusDetecScanner.MAX_FILE_SIZE_BYTES
+                val isTooLarge = apkInfo.fileSizeBytes > app.pwhs.core.domain.scanner.MAX_DEEP_SCAN_FILE_SIZE_BYTES
                 val accent = if (isTooLarge) extendedColors.warning else MaterialTheme.colorScheme.primary
                 val bg = if (isTooLarge) {
                     extendedColors.warning.copy(alpha = 0.12f)

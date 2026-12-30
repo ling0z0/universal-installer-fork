@@ -31,7 +31,7 @@ import app.pwhs.universalinstaller.ui.theme.LocalExtendedColors
 @Composable
 internal fun VirusTotalActionCard(
     vtResult: VtResult?,
-    activeScannerId: ScannerProviderId = ScannerProviderId.VIRUSDETEC,
+    activeScannerId: ScannerProviderId = ScannerProviderId.VIRUSTOTAL,
     onScan: () -> Unit,
     onOpenReport: () -> Unit,
 ) {

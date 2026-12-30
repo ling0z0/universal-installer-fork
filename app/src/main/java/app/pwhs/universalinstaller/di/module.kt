@@ -11,7 +11,6 @@ import app.pwhs.core.domain.scanner.SecurityPreferencesDataSource
 import app.pwhs.core.domain.scanner.SecurityScannerOrchestrator
 import app.pwhs.core.domain.scanner.impl.MockSecurityScanner
 import app.pwhs.core.domain.scanner.impl.OfflineStaticScanner
-import app.pwhs.core.domain.scanner.impl.VirusDetecScanner
 import app.pwhs.core.domain.scanner.impl.VirusTotalScanner
 import app.pwhs.core.network.DeviceIdProvider
 import app.pwhs.core.network.VirusTotalService
@@ -144,7 +143,6 @@ val appModule = module {
 
     // scanner 自己持有 accessor：VirusTotal 的流式上传、DexTracker 的扫描都从这里取字节，
     // 只给 ViewModel 注入而漏掉 scanner，受限目录的 APK 依旧会被降级成 contentResolver 复制。
-    single { VirusDetecScanner(get<VirusDetecService>(), get()) }
     single { VirusTotalScanner(get<VirusTotalService>(), contentAccessor = get()) }
     single { OfflineStaticScanner(contentAccessor = get()) }
     single { MockSecurityScanner() }
@@ -153,7 +151,6 @@ val appModule = module {
     single {
         SecurityScannerOrchestrator(
             scanners = mapOf(
-                ScannerProviderId.VIRUSDETEC to get<VirusDetecScanner>(),
                 ScannerProviderId.VIRUSTOTAL to get<VirusTotalScanner>(),
                 ScannerProviderId.OFFLINE_STATIC to get<OfflineStaticScanner>(),
                 ScannerProviderId.MOCK to get<MockSecurityScanner>(),

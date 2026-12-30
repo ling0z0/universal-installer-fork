@@ -2,14 +2,10 @@ package app.pwhs.core.domain.scanner
 
 import android.content.Context
 import android.net.Uri
-import app.pwhs.core.data.local.SharedPrefsKeys
-import app.pwhs.core.data.local.dataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import timber.log.Timber
 import app.pwhs.core.util.ApkContentAccessor
 
 class SecurityScannerOrchestrator(
@@ -33,11 +29,16 @@ class SecurityScannerOrchestrator(
 
     suspend fun isScanningDisabled(context: Context): Boolean = prefs.isScanningDisabled(context)
 
-    suspend fun getActivePrimaryScanner(context: Context): ScannerProviderId = prefs.getActivePrimaryScanner(context)
+    /**
+     * 引擎已固定为 VirusTotal：这套产品只保留一个云端引擎（外加可选的离线静态检查），
+     * 这三个方法保留只是为了不动调用方签名，返回的都是常量。
+     */
+    suspend fun getActivePrimaryScanner(context: Context): ScannerProviderId = ScannerProviderId.VIRUSTOTAL
 
-    suspend fun getActiveBackupScanner(context: Context): ScannerProviderId = prefs.getActiveBackupScanner(context)
+    suspend fun getActiveBackupScanner(context: Context): ScannerProviderId = ScannerProviderId.VIRUSTOTAL
 
-    suspend fun isAutoFallbackEnabled(context: Context): Boolean = prefs.isAutoFallbackEnabled(context)
+    /** 没有备选引擎，自动回退恒为关闭（参数保留以兼容调用方）。 */
+    suspend fun isAutoFallbackEnabled(context: Context): Boolean = false
 
     suspend fun isOfflineChecksEnabled(context: Context): Boolean = prefs.isOfflineChecksEnabled(context)
 
@@ -48,39 +49,26 @@ class SecurityScannerOrchestrator(
     ): Result<SecurityScanResult?> {
         if (isScanningDisabled(context)) return Result.success(null)
 
-        val primaryId = getActivePrimaryScanner(context)
-        val backupId = getActiveBackupScanner(context)
-        val autoFallback = isAutoFallbackEnabled(context)
-
-        val primaryScanner = scanners[primaryId] ?: scanners.values.firstOrNull()
-        val backupScanner = scanners[backupId] ?: scanners.values.firstOrNull { it.providerId != primaryScanner?.providerId }
-
-        if (primaryScanner != null && primaryScanner.isConfigured(context)) {
-            val primaryResult = primaryScanner.lookupHash(context, sha256, metadata)
-            if (primaryResult.isSuccess) return primaryResult
-            Timber.w(primaryResult.exceptionOrNull(), "Primary scanner ($primaryId) lookup failed")
-
-            if (autoFallback && backupScanner != null && backupScanner.providerId != primaryScanner.providerId && backupScanner.isConfigured(context)) {
-                Timber.i("Falling back to backup scanner ($backupId) for hash lookup")
-                val backupResult = backupScanner.lookupHash(context, sha256, metadata)
-                if (backupResult.isSuccess) return backupResult
-            }
-            return primaryResult
-        }
-
-        if (autoFallback && backupScanner != null && backupScanner.isConfigured(context)) {
-            Timber.i("Primary scanner not configured, using backup scanner ($backupId) for lookup")
-            return backupScanner.lookupHash(context, sha256, metadata)
-        }
-
-        return Result.failure(
+        // 唯一云端引擎：VirusTotal。没有主/备切换，也没有自动回退。
+        val scanner = scanners[ScannerProviderId.VIRUSTOTAL] ?: return Result.failure(
             NoConfiguredScannerException(
                 ScanError.NoApiKey(
-                    provider = primaryId,
-                    message = "No operational security scanner configured",
+                    provider = ScannerProviderId.VIRUSTOTAL,
+                    message = "VirusTotal scanner is not available",
                 ),
             ),
         )
+        if (!scanner.isConfigured(context)) {
+            return Result.failure(
+                NoConfiguredScannerException(
+                    ScanError.NoApiKey(
+                        provider = ScannerProviderId.VIRUSTOTAL,
+                        message = "VirusTotal is not configured",
+                    ),
+                ),
+            )
+        }
+        return scanner.lookupHash(context, sha256, metadata)
     }
 
     fun scan(
@@ -92,70 +80,22 @@ class SecurityScannerOrchestrator(
     ): Flow<ScanStep> = flow {
         if (isScanningDisabled(context)) return@flow
 
-        val primaryId = getActivePrimaryScanner(context)
-        val backupId = getActiveBackupScanner(context)
-        val autoFallback = isAutoFallbackEnabled(context) && options.enableFallback
-
-        var activeScanner = scanners[primaryId] ?: scanners.values.firstOrNull()
-        val backupScanner = scanners[backupId] ?: scanners.values.firstOrNull { it.providerId != activeScanner?.providerId }
-
-        if (autoFallback &&
-            (activeScanner == null || !activeScanner.isConfigured(context)) &&
-            backupScanner != null && backupScanner.isConfigured(context)
-        ) {
-            Timber.i("Primary scanner ($primaryId) not configured, routing directly to backup ($backupId)")
-            activeScanner = backupScanner
-        }
-
-        if (activeScanner == null || !activeScanner.isConfigured(context)) {
+        val scanner = scanners[ScannerProviderId.VIRUSTOTAL]
+        if (scanner == null || !scanner.isConfigured(context)) {
             emit(ScanStep.Failed(ScanError.NoApiKey(
-                provider = primaryId,
-                message = "No configured security scanner available",
+                provider = ScannerProviderId.VIRUSTOTAL,
+                message = "VirusTotal is not configured",
             )))
             return@flow
         }
 
-        var shouldFallback = false
-        var fallbackError: ScanError? = null
-
-        activeScanner.scanApk(context, uri, fileName, metadata, options).collect { step ->
+        scanner.scanApk(context, uri, fileName, metadata, options).collect { step ->
             when (step) {
-                is ScanStep.Failed -> {
-                    if (autoFallback &&
-                        step.error.isEligibleForFallback() &&
-                        backupScanner != null &&
-                        backupScanner.providerId != activeScanner.providerId &&
-                        backupScanner.isConfigured(context)
-                    ) {
-                        shouldFallback = true
-                        fallbackError = step.error
-                    } else {
-                        emit(step)
-                    }
-                }
                 is ScanStep.Completed -> {
                     val finalResult = augmentWithOfflineChecksIfNeeded(context, step.result, metadata, options)
                     emit(ScanStep.Completed(finalResult))
                 }
                 else -> emit(step)
-            }
-        }
-
-        if (shouldFallback && backupScanner != null && fallbackError != null) {
-            Timber.i("Triggering fallback scan with ${backupScanner.providerId}")
-            emit(ScanStep.FallbackTriggered(
-                primaryError = fallbackError,
-                fallbackProvider = backupScanner.providerId,
-            ))
-
-            backupScanner.scanApk(context, uri, fileName, metadata, options).collect { backupStep ->
-                when (backupStep) {
-                    is ScanStep.Completed -> {
-                        val finalResult = augmentWithOfflineChecksIfNeeded(context, backupStep.result, metadata, options)
-                        emit(ScanStep.Completed(finalResult))
-                    }
-                    else -> emit(backupStep)
-                }
             }
         }
         // 扫描链路要用 root 进程的文件系统读 APK：PrivilegedServiceClient 的 RootService.bind

@@ -43,7 +43,7 @@ internal fun InspectorSecurityTab(
     analysis: AppSecurityAnalysis?,
     vtResult: app.pwhs.core.domain.model.VtResult? = null,
     vtDisabled: Boolean = false,
-    activeScannerId: app.pwhs.core.domain.scanner.ScannerProviderId = app.pwhs.core.domain.scanner.ScannerProviderId.VIRUSDETEC,
+    activeScannerId: app.pwhs.core.domain.scanner.ScannerProviderId = app.pwhs.core.domain.scanner.ScannerProviderId.VIRUSTOTAL,
     onScanVirusTotal: () -> Unit = {},
     onOpenVtSheet: () -> Unit = {},
     onInspectTaggedComponents: (() -> Unit)? = null,

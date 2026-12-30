@@ -229,7 +229,7 @@ fun SecurityScanResult.toVtResult(): VtResult {
  * Converts a legacy [ScanReport] to [SecurityScanResult].
  */
 fun ScanReport.toSecurityScanResult(
-    providerId: ScannerProviderId = ScannerProviderId.VIRUSDETEC,
+    providerId: ScannerProviderId = ScannerProviderId.VIRUSTOTAL,
 ): SecurityScanResult {
     val mappedVerdict = when (verdict) {
         Verdict.SAFE -> ScannerVerdict.SAFE

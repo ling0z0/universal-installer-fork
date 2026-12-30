@@ -59,7 +59,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.securityTab(
     if (!vtDisabled) item(key = "virustotal") {
         val vtResult = apkInfo.vtResult
         val isPrecheckClean = vtResult?.status == VtStatus.CLEAN && vtResult.isPrecheckOnly
-        val isTooLarge = apkInfo.fileSizeBytes > app.pwhs.core.domain.scanner.impl.VirusDetecScanner.MAX_FILE_SIZE_BYTES
+        val isTooLarge = apkInfo.fileSizeBytes > app.pwhs.core.domain.scanner.MAX_DEEP_SCAN_FILE_SIZE_BYTES
         val vtErrorMsg = vtResult?.errorMessage?.takeIf { it.isNotBlank() }
         val extendedColors = LocalExtendedColors.current
         val vtDesc = when (vtResult?.status) {

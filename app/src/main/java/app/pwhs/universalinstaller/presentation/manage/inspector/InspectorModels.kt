@@ -208,6 +208,6 @@ data class AppInspectorUiState(
     val vtSha256: String = "",
     val showVtSheet: Boolean = false,
     val vtDisabled: Boolean = false,
-    val activeScannerId: app.pwhs.core.domain.scanner.ScannerProviderId = app.pwhs.core.domain.scanner.ScannerProviderId.VIRUSDETEC,
+    val activeScannerId: app.pwhs.core.domain.scanner.ScannerProviderId = app.pwhs.core.domain.scanner.ScannerProviderId.VIRUSTOTAL,
     val actionMessage: String? = null,
 )

@@ -96,7 +96,7 @@ class AppInspectorViewModel(
         }
         val vtDisabled = runCatching { InstallVirusTotalHelper.isDisabled(application, scannerOrchestrator) }.getOrDefault(false)
         val activeScannerId = runCatching { scannerOrchestrator.getActivePrimaryScanner(application) }
-            .getOrDefault(app.pwhs.core.domain.scanner.ScannerProviderId.VIRUSDETEC)
+            .getOrDefault(app.pwhs.core.domain.scanner.ScannerProviderId.VIRUSTOTAL)
         _uiState.update {
             it.copy(
                 isLoading = true,
@@ -143,7 +143,7 @@ class AppInspectorViewModel(
         vtScanJob?.cancel()
         vtScanJob = viewModelScope.launch {
             val activeScannerId = runCatching { scannerOrchestrator.getActivePrimaryScanner(application) }
-                .getOrDefault(app.pwhs.core.domain.scanner.ScannerProviderId.VIRUSDETEC)
+                .getOrDefault(app.pwhs.core.domain.scanner.ScannerProviderId.VIRUSTOTAL)
             _uiState.update { it.copy(activeScannerId = activeScannerId) }
             ManageScanHelper.scanApkOverview(
                 context = context,
@@ -180,7 +180,7 @@ class AppInspectorViewModel(
         viewModelScope.launch {
             val vtDisabled = runCatching { InstallVirusTotalHelper.isDisabled(application, scannerOrchestrator) }.getOrDefault(false)
             val activeScannerId = runCatching { scannerOrchestrator.getActivePrimaryScanner(application) }
-                .getOrDefault(app.pwhs.core.domain.scanner.ScannerProviderId.VIRUSDETEC)
+                .getOrDefault(app.pwhs.core.domain.scanner.ScannerProviderId.VIRUSTOTAL)
             _uiState.update { it.copy(vtDisabled = vtDisabled, activeScannerId = activeScannerId) }
         }
     }

@@ -38,7 +38,6 @@ import app.pwhs.core.domain.scanner.ScanOptions
 import app.pwhs.core.domain.scanner.ScannerProviderId
 import app.pwhs.core.domain.scanner.SecurityScannerOrchestrator
 import app.pwhs.core.domain.scanner.impl.OfflineStaticScanner
-import app.pwhs.core.domain.scanner.impl.VirusDetecScanner
 import app.pwhs.core.domain.scanner.impl.VirusTotalScanner
 import app.pwhs.core.domain.scanner.toVtResult
 import app.pwhs.core.receiver.ReceivedApk
@@ -117,7 +116,6 @@ fun ApkDetailsDialog(
     val scannerOrchestrator = remember {
         SecurityScannerOrchestrator(
             scanners = mapOf(
-                ScannerProviderId.VIRUSDETEC to VirusDetecScanner(),
                 ScannerProviderId.VIRUSTOTAL to VirusTotalScanner(),
                 ScannerProviderId.OFFLINE_STATIC to OfflineStaticScanner(),
             )

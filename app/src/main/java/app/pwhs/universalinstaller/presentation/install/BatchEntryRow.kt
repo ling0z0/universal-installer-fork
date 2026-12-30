@@ -50,7 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
-import app.pwhs.core.domain.scanner.impl.VirusDetecScanner
+import app.pwhs.core.domain.scanner.MAX_DEEP_SCAN_FILE_SIZE_BYTES
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.domain.model.ApkInfo
 import app.pwhs.universalinstaller.domain.model.VtStatus
@@ -218,7 +218,7 @@ private fun BatchEntrySecurityRow(
     val status = vt?.status
     val extendedColors = LocalExtendedColors.current
     val isPrecheckClean = status == VtStatus.CLEAN && vt.isPrecheckOnly
-    val isTooLargeForDeepScan = apkInfo.fileSizeBytes > VirusDetecScanner.MAX_FILE_SIZE_BYTES
+    val isTooLargeForDeepScan = apkInfo.fileSizeBytes > MAX_DEEP_SCAN_FILE_SIZE_BYTES
 
     FlowRow(
         modifier = Modifier

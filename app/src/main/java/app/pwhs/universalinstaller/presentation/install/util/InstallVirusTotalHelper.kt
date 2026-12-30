@@ -9,7 +9,6 @@ import app.pwhs.core.domain.scanner.ScanOptions
 import app.pwhs.core.domain.scanner.ScanStep
 import app.pwhs.core.domain.scanner.ScannerProviderId
 import app.pwhs.core.domain.scanner.SecurityScannerOrchestrator
-import app.pwhs.core.domain.scanner.impl.VirusDetecScanner
 import app.pwhs.core.domain.scanner.impl.VirusTotalScanner
 import app.pwhs.core.domain.scanner.toVtResult
 import app.pwhs.core.domain.model.VtScanPhase
@@ -165,7 +164,6 @@ object InstallVirusTotalHelper {
                     val err = lookupResult.exceptionOrNull()
                     Timber.w(err, "SecurityScanner lookup failed")
                     val scanError = when (err) {
-                        is VirusDetecScanner.ScanErrorException -> err.error
                         is VirusTotalScanner.ScanErrorException -> err.error
                         is SecurityScannerOrchestrator.NoConfiguredScannerException -> err.error
                         else -> null
@@ -198,7 +196,8 @@ object InstallVirusTotalHelper {
         originalUri = originalUri,
         scannerOrchestrator = SecurityScannerOrchestrator(
             scanners = mapOf(
-                ScannerProviderId.VIRUSDETEC to VirusDetecScanner(virusDetecService, contentAccessor),
+                // 引擎只剩 VirusTotal：这里原先塞的是 AppShield 扫描器。
+                ScannerProviderId.VIRUSTOTAL to VirusTotalScanner(contentAccessor = contentAccessor),
             ),
             contentAccessor = contentAccessor,
         ),
@@ -350,7 +349,8 @@ object InstallVirusTotalHelper {
         current = current,
         scannerOrchestrator = SecurityScannerOrchestrator(
             scanners = mapOf(
-                ScannerProviderId.VIRUSDETEC to VirusDetecScanner(virusDetecService, contentAccessor),
+                // 引擎只剩 VirusTotal：这里原先塞的是 AppShield 扫描器。
+                ScannerProviderId.VIRUSTOTAL to VirusTotalScanner(contentAccessor = contentAccessor),
             ),
             contentAccessor = contentAccessor,
         ),

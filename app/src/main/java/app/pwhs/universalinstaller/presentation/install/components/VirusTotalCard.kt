@@ -77,7 +77,7 @@ fun VirusTotalCard(
     val extendedColors = LocalExtendedColors.current
     val status = vt?.status
     val isPrecheckClean = status == VtStatus.CLEAN && vt.isPrecheckOnly
-    val isTooLargeForDeepScan = fileSizeBytes > app.pwhs.core.domain.scanner.impl.VirusDetecScanner.MAX_FILE_SIZE_BYTES
+    val isTooLargeForDeepScan = fileSizeBytes > app.pwhs.core.domain.scanner.MAX_DEEP_SCAN_FILE_SIZE_BYTES
     val inProgress = status == VtStatus.SCANNING ||
         status == VtStatus.UPLOADING ||
         status == VtStatus.QUEUED ||

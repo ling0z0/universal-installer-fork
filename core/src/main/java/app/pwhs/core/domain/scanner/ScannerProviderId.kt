@@ -7,13 +7,12 @@ package app.pwhs.core.domain.scanner
  * @param displayName Human-readable label displayed in UI / settings.
  */
 enum class ScannerProviderId(val id: String, val displayName: String) {
-    VIRUSDETEC("virusdetec", "AppShield"),
     VIRUSTOTAL("virustotal", "VirusTotal"),
     OFFLINE_STATIC("offline_static", "Offline Static Analyzer"),
     MOCK("mock", "Mock Scanner");
 
     companion object {
-        fun fromId(id: String?, default: ScannerProviderId = VIRUSDETEC): ScannerProviderId {
+        fun fromId(id: String?, default: ScannerProviderId = VIRUSTOTAL): ScannerProviderId {
             return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: default
         }
     }

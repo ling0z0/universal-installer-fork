@@ -185,13 +185,13 @@ object SharedPrefsKeys {
 
     // --- Security & Malware Scanner Preferences ---
 
-    /** Selected primary security scanner ("virusdetec", "virustotal", etc.). Default: "virusdetec" */
+    /** 历史遗留键：扫描引擎已固定为 VirusTotal，这里只保留键以免旧版本数据报错，不再读取。 */
     val SECURITY_PRIMARY_SCANNER = stringPreferencesKey("security_primary_scanner")
 
-    /** Selected backup security scanner ("virustotal", etc.). Default: "virustotal" */
+    /** 历史遗留键：备份引擎已取消（只剩 VirusTotal），保留键仅供读取兼容。 */
     val SECURITY_BACKUP_SCANNER = stringPreferencesKey("security_backup_scanner")
 
-    /** Whether to automatically fallback to backup scanner when primary fails (rate limit, offline, error). Default: true */
+    /** 历史遗留键：自动回退已取消，保留键仅供读取兼容。 */
     val SECURITY_AUTO_FALLBACK = booleanPreferencesKey("security_auto_fallback")
 
     /** Whether to run offline static checks concurrently with cloud scanner. Default: false */
@@ -210,10 +210,10 @@ object SharedPrefsKeys {
         preferences[DISABLE_VIRUSTOTAL] ?: false
 
     /**
-     * Resolves the primary scanner ID from preferences, defaulting to "virusdetec".
+     * 旧实现读出来的引擎 id。现在引擎恒为 VirusTotal，这个方法仅为兼容调用方保留。
      */
     fun getPrimaryScannerId(preferences: Preferences): String =
-        preferences[SECURITY_PRIMARY_SCANNER] ?: "virusdetec"
+        preferences[SECURITY_PRIMARY_SCANNER] ?: "virustotal"
 
     /**
      * Resolves the backup scanner ID from preferences, defaulting to "virustotal".
@@ -222,8 +222,8 @@ object SharedPrefsKeys {
         preferences[SECURITY_BACKUP_SCANNER] ?: "virustotal"
 
     /**
-     * Resolves whether automatic fallback is enabled, defaulting to true.
+     * 旧实现读出来的回退开关。现在没有备选引擎，恒为 false。
      */
     fun isAutoFallbackEnabled(preferences: Preferences): Boolean =
-        preferences[SECURITY_AUTO_FALLBACK] ?: true
+        preferences[SECURITY_AUTO_FALLBACK] ?: false
 }

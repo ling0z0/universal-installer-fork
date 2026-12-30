@@ -19,7 +19,6 @@ import app.pwhs.core.domain.scanner.ScanStep
 import app.pwhs.core.domain.scanner.ScannerProviderId
 import app.pwhs.core.domain.scanner.SecurityScannerOrchestrator
 import app.pwhs.core.domain.scanner.impl.OfflineStaticScanner
-import app.pwhs.core.domain.scanner.impl.VirusDetecScanner
 import app.pwhs.core.domain.scanner.impl.VirusTotalScanner
 import app.pwhs.core.domain.scanner.toVtResult
 import app.pwhs.core.install.ApkInstaller
@@ -51,7 +50,6 @@ class TvDialogInstallViewModel(application: Application) : AndroidViewModel(appl
     private val shizukuInstaller = ShizukuInstaller(context)
     private val scannerOrchestrator = SecurityScannerOrchestrator(
         scanners = mapOf(
-            ScannerProviderId.VIRUSDETEC to VirusDetecScanner(),
             ScannerProviderId.VIRUSTOTAL to VirusTotalScanner(),
             ScannerProviderId.OFFLINE_STATIC to OfflineStaticScanner(),
         )
