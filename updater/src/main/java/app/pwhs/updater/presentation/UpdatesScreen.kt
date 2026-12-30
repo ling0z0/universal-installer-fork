@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -71,6 +72,7 @@ import app.pwhs.updater.presentation.component.UpdatesTopAppBar
 import app.pwhs.updater.presentation.dialog.AppFilePickerDialog
 import app.pwhs.updater.presentation.dialog.EditCategoryDialog
 import app.pwhs.updater.presentation.dialog.SourceTokensDialog
+import app.pwhs.updater.presentation.dialog.UpdateCheckSettingsDialog
 import app.pwhs.updater.presentation.dialog.TrackedAppDetailBottomSheet
 import app.pwhs.updater.presentation.dialog.TrackedAppDetailContent
 import kotlinx.coroutines.launch
@@ -89,6 +91,7 @@ fun UpdatesScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -116,7 +119,7 @@ fun UpdatesScreen(
                 if (jsonString.isNotBlank()) {
                     viewModel.importTrackedAppsFromJson(jsonString) { count ->
                         scope.launch {
-                            snackbarHostState.showSnackbar(context.getString(R.string.updates_import_success, count))
+                            snackbarHostState.showSnackbar(resources.getString(R.string.updates_import_success, count))
                         }
                     }
                 }
@@ -178,6 +181,7 @@ fun UpdatesScreen(
                     onUpdateAll = { viewModel.updateAll(context) },
                     onSortOptionChanged = viewModel::onSortOptionChanged,
                     onCheckAllUpdates = { viewModel.checkAllUpdates() },
+                    onUpdateSettingsClick = { viewModel.showUpdateSettingsDialog(true) },
                     onTokensClick = { viewModel.showSourceTokensDialog(true) },
                     onImportClick = { importLauncher.launch("*/*") },
                     onExportClick = {
@@ -448,6 +452,18 @@ fun UpdatesScreen(
             onSave = { gh, gl, cb ->
                 viewModel.saveSourceTokens(gh, gl, cb)
             },
+        )
+    }
+
+    if (uiState.showUpdateSettingsDialog) {
+        UpdateCheckSettingsDialog(
+            intervalHours = uiState.autoCheckIntervalHours,
+            wifiOnly = uiState.autoCheckWifiOnly,
+            notificationsEnabled = uiState.updateNotificationsEnabled,
+            lastSuccessfulCheckAt = uiState.lastSuccessfulCheckAt,
+            nextScheduledCheckAt = uiState.nextScheduledCheckAt,
+            onDismiss = { viewModel.showUpdateSettingsDialog(false) },
+            onSave = viewModel::saveUpdateCheckSettings,
         )
     }
 }
