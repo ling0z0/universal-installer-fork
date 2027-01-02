@@ -81,8 +81,8 @@ android {
         applicationId = "app.universalinstaller"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 2045
-        versionName = "2.3.3"
+        versionCode = 2046
+        versionName = "2.3.5"
 
 
         // 固定产出 universal APK：:tv 通过 :core 间接引入 libsu / ackpine 的 native 库，

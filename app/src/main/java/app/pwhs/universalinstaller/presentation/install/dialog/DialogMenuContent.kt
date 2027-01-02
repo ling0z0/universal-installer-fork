@@ -41,6 +41,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.domain.model.ApkInfo
+import app.pwhs.universalinstaller.domain.model.InstallerProfile
+import app.pwhs.universalinstaller.domain.model.SplitEntry
+import app.pwhs.universalinstaller.domain.model.SplitType
+import app.pwhs.universalinstaller.domain.model.VtStatus
 import app.pwhs.universalinstaller.presentation.install.AttachedObb
 import app.pwhs.universalinstaller.presentation.setting.PreferencesKeys
 import app.pwhs.core.data.local.SharedPrefsKeys
@@ -78,6 +82,10 @@ fun DialogMenuContent(
     onSelectAbiOverride: (String?) -> Unit = {},
     onMergeSplits: (() -> Unit)? = null,
     initialTab: Int = 0,
+    profiles: List<InstallerProfile> = emptyList(),
+    selectedProfileId: String? = null,
+    onProfileSelected: (InstallerProfile?) -> Unit = {},
+    onMappingChanged: (String, String?) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -163,6 +171,10 @@ fun DialogMenuContent(
                         onToggleAllUsers = onToggleAllUsers,
                         onSelectUserId = onSelectUserId,
                         onSelectAbiOverride = onSelectAbiOverride,
+                        profiles = profiles,
+                        selectedProfileId = selectedProfileId,
+                        onProfileSelected = onProfileSelected,
+                        onMappingChanged = onMappingChanged,
                     )
                 }
                 

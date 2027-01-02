@@ -70,8 +70,8 @@ android {
         applicationId = "app.universalinstaller"
         minSdk = 30
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1052
-        versionName = "2.3.3"
+        versionCode = 1053
+        versionName = "2.3.5"
 
     }
 

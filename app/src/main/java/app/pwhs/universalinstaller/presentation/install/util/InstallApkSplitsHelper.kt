@@ -1,6 +1,7 @@
 package app.pwhs.universalinstaller.presentation.install.util
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -605,6 +606,7 @@ object InstallApkSplitsHelper {
         var certSha256 = ""
         var isAndroidAutoSupported = false
         var isWearOsSupported = false
+        var isTestOnly = false
 
         // Restricted path: parse in memory from range reads. This is the whole point — no temp
         // copy, no PackageManager, and the returned splitEntries already point at the original file.
@@ -677,13 +679,13 @@ object InstallApkSplitsHelper {
             )
         }
 
+        var createdTempFile: File? = null
+        val densitySplitTemp = if (splitEntries.isNotEmpty()) InstallApkFallbackHelper.extractDensitySplitForIcon(context, splitEntries) else null
         try {
             val directFile = InstallScanHelper.resolveDirectFile(context, uriForParsing)
 
-            val createdTempFile: File?
             val parseFile: File
             if (directFile != null) {
-                createdTempFile = null
                 parseFile = directFile
             } else {
                 val tempFile = File(context.cacheDir, "temp_parse_${System.currentTimeMillis()}.apk")
@@ -727,6 +729,11 @@ object InstallApkSplitsHelper {
             if (packageInfo != null) {
                 packageInfo.applicationInfo?.sourceDir = parseFile.absolutePath
                 packageInfo.applicationInfo?.publicSourceDir = parseFile.absolutePath
+                if (densitySplitTemp != null) {
+                    val splitArr = arrayOf(densitySplitTemp.absolutePath)
+                    packageInfo.applicationInfo?.splitSourceDirs = splitArr
+                    packageInfo.applicationInfo?.splitPublicSourceDirs = splitArr
+                }
 
                 appName = packageInfo.applicationInfo?.loadLabel(pm)?.toString() ?: appName
                 icon = try { packageInfo.applicationInfo?.loadIcon(pm) } catch (_: Exception) { null }
@@ -751,6 +758,7 @@ object InstallApkSplitsHelper {
                 } ?: false
                 isAndroidAutoSupported = hasCarMeta || hasCarService
                 isWearOsSupported = packageInfo.reqFeatures?.any { it.name == WatchAppCheck.WATCH_FEATURE } == true
+                isTestOnly = ((packageInfo.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_TEST_ONLY) != 0
 
                 if (ackpinePackageName.isEmpty()) ackpinePackageName = packageInfo.packageName
                 if (ackpineVersionName.isEmpty()) ackpineVersionName = packageInfo.versionName ?: ""
@@ -773,6 +781,7 @@ object InstallApkSplitsHelper {
                 targetSdk = fb.targetSdk.takeIf { it > 0 } ?: targetSdk
                 isAndroidAutoSupported = isAndroidAutoSupported || fb.isAndroidAutoSupported
                 isWearOsSupported = isWearOsSupported || fb.isWearOsSupported
+                isTestOnly = isTestOnly || fb.isTestOnly
                 ackpinePackageName = ackpinePackageName.ifEmpty { fb.packageName.orEmpty() }
                 ackpineVersionName = ackpineVersionName.ifEmpty { fb.versionName.orEmpty() }
                 if (ackpineVersionCode == 0L && fb.versionCode > 0L) ackpineVersionCode = fb.versionCode
@@ -819,9 +828,11 @@ object InstallApkSplitsHelper {
                 }
             }
 
-            createdTempFile?.delete()
         } catch (e: Exception) {
             Timber.e(e, "Error parsing APK with PackageManager")
+        } finally {
+            createdTempFile?.delete()
+            densitySplitTemp?.delete()
         }
 
         return ApkInfo(
@@ -845,6 +856,7 @@ object InstallApkSplitsHelper {
             isBlocked = isBlocked,
             isAndroidAutoSupported = isAndroidAutoSupported,
             isWearOsSupported = isWearOsSupported,
+            isTestOnly = isTestOnly,
             trackers = emptyList(),
         )
     }

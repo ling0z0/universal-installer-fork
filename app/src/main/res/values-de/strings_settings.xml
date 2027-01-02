@@ -298,7 +298,7 @@
     <string name="parental_guidance_card_subtitle">So verhindern Sie die Deinstallation oder Umgehung der Sicherheit durch Kinder</string>
     <string name="parental_guidance_card_btn">Leitfaden ansehen</string>
     <string name="parental_guidance_dialog_title">Umfassender Schutz durch Kindersicherung</string>
-    <string name="parental_guidance_dialog_content">Damit Kinder Universal Installer nicht umgehen können:\n\n1. Deinstallation verhindern:\nAndroid erlaubt das Deinstallieren über die Einstellungen. Nutze die integrierte App-Sperre oder Google Family Link, um die App \"Einstellungen\" zu sperren.\n\n2. Berechtigungen entziehen:\nNutze unten \"Installationsberechtigungen anderer Apps entziehen\", damit nur Universal Installer Pakete installieren kann.</string>
+    <string name="parental_guidance_dialog_content">Damit Kinder Universal Installer nicht umgehen können:\n\n1. Deinstallation verhindern:\nAndroid erlaubt das Deinstallieren über die Einstellungen. Nutze die integrierte App-Sperre oder Google Family Link, um die App \"Einstellungen\" zu sperren.\n\n2. Installationsberechtigungen verwalten:\nÖffne Android-Einstellungen &gt; Apps &gt; Spezieller App-Zugriff &gt; Unbekannte Apps installieren, um die Installationsberechtigung für Browser oder Dateimanager zu deaktivieren, die keine Apps installieren sollen.</string>
     <string name="setting_security_group_privileged">Erweiterter Schutz (Shizuku / Root)</string>
     <string name="setting_security_privileged_not_running">Shizuku oder Root ist erforderlich, um diese Optionen zu aktivieren</string>
     <string name="setting_disable_system_installer_title">System-Paket-Installer einfrieren</string>
@@ -412,4 +412,28 @@
     <string name="help_report_bug">Auf GitHub melden</string>
     <string name="help_copy_device_info">Geräteinfos kopieren</string>
     <string name="help_device_info_copied">Geräteinfos in die Zwischenablage kopiert</string>
+    <string name="setting_default_installer_open_settings_subtitle">System-App-Einstellungen öffnen, um den Standard-APK-Installer zu ändern oder zurückzusetzen</string>
+    <string name="setting_default_installer_current_subtitle">Aktuell: %1$s · Tippen, um die Systemeinstellungen zu öffnen und den Standard zu ändern</string>
+    <string name="setting_default_installer_already_subtitle">Bereits als Standard festgelegt · Tippen zum Anzeigen oder Verwalten</string>
+    <string name="setting_default_installer_not_set_subtitle">Keine Standard-App festgelegt · Tippen für Kurzanleitung</string>
+    <string name="default_installer_guide_status_active">Als Standard-APK-Installer aktiv</string>
+    <string name="default_installer_guide_status_other">Derzeit verwaltet von %1$s</string>
+    <string name="default_installer_guide_status_ready">Bereit als Standard festzulegen</string>
+    <string name="default_installer_guide_step_tab_1">1. Standard löschen</string>
+    <string name="default_installer_guide_step_tab_2">2. Immer wählen</string>
+    <string name="default_installer_guide_clear_step_1">Tippe unten, um die Einstellungen von %1$s zu öffnen. Gehe zu „Als Standard festlegen“ und tippe auf „Standardwerte löschen“.</string>
+    <string name="default_installer_guide_clear_step_2">Öffne eine beliebige APK-Datei im Dateimanager oder Browser, wähle Universal Installer und tippe auf „Immer“.</string>
+    <string name="default_installer_guide_ready_step_1">Öffne eine beliebige APK-Datei in Eigene Dateien, Chrome oder deinem Download-Manager.</string>
+    <string name="default_installer_guide_ready_step_2">Wähle im Dialog „Öffnen mit“ Universal Installer und tippe auf „Immer“.</string>
+    <string name="default_installer_guide_already_desc">APK-Dateien werden bereits direkt mit Universal Installer geöffnet. Zum Zurücksetzen öffne unten die App-Info und tippe auf „Standardwerte löschen“.</string>
+    <string name="default_installer_guide_btn_open_app">Einstellungen von %1$s öffnen</string>
+    <string name="default_installer_guide_btn_open_system_fallback">Öffnet sich noch eine andere App? Systemeinstellungen öffnen</string>
+    <string name="default_installer_guide_btn_open_self_settings">App-Einstellungen öffnen</string>
+    <string name="default_installer_guide_btn_got_it">Verstanden</string>
+    <string name="default_installer_guide_mock_set_default">Als Standard festlegen</string>
+    <string name="default_installer_guide_mock_clear_defaults">Standardwerte löschen</string>
+    <string name="default_installer_guide_mock_open_with">Öffnen mit</string>
+    <string name="default_installer_guide_mock_just_once">Nur diesmal</string>
+    <string name="default_installer_guide_mock_always">Immer</string>
+    <string name="default_installer_guide_mock_system_installer">Paket-Installer</string>
 </resources>
