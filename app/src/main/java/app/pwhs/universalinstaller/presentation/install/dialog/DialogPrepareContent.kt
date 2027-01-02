@@ -1,17 +1,12 @@
 package app.pwhs.universalinstaller.presentation.install.dialog
 
-import android.text.format.Formatter
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import app.pwhs.universalinstaller.presentation.install.dialog.components.DialogPill
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -23,7 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Info
@@ -35,6 +30,8 @@ import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -59,10 +56,12 @@ import app.pwhs.core.data.local.SharedPrefsKeys
 import app.pwhs.core.data.local.dataStore
 import app.pwhs.universalinstaller.R
 import app.pwhs.universalinstaller.domain.model.ApkInfo
+import app.pwhs.universalinstaller.domain.model.InstallerProfile
 import app.pwhs.universalinstaller.presentation.composable.InstallerModeBadge
 import app.pwhs.universalinstaller.presentation.install.components.AbiIncompatibleBanner
 import app.pwhs.universalinstaller.presentation.install.components.UpdateDiffDialogPill
 import app.pwhs.universalinstaller.presentation.install.components.LegacyTargetSdkHintBanner
+import app.pwhs.universalinstaller.presentation.install.components.TestOnlyPackageBanner
 import app.pwhs.universalinstaller.presentation.install.dialog.AbiIncompatibleDialog
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -81,6 +80,10 @@ fun DialogPrepareContent(
     showKeepApkOption: Boolean = false,
     keepApk: Boolean = false,
     onKeepApkChanged: (Boolean) -> Unit = {},
+    onChangeEngine: (() -> Unit)? = null,
+    profiles: List<InstallerProfile> = emptyList(),
+    selectedProfileId: String? = null,
+    onProfileSelected: (InstallerProfile?) -> Unit = {},
 ) {
     val context = LocalContext.current
     var showTrackersDialog by remember { mutableStateOf(false) }
@@ -99,118 +102,13 @@ fun DialogPrepareContent(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // ── Version & Size (single compact metadata row) ──
-        val sizeText = if (apkInfo.fileSizeBytes > 0) Formatter.formatFileSize(context, apkInfo.fileSizeBytes) else null
-        AnimatedContent(
-            targetState = Triple(isUpdate, isDowngrade, apkInfo.versionName),
-            transitionSpec = {
-                fadeIn(tween(200)) togetherWith fadeOut(tween(200))
-            },
-            label = "VersionAnimation",
-        ) { (update, downgrade, newVersion) ->
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                val oldVer = installedVersionName?.takeIf { it.isNotBlank() } ?: "?"
-                val useStacked = oldVer.length + newVersion.length > 26 || oldVer.length > 16 || newVersion.length > 16
-                when {
-                    useStacked && (update || downgrade) -> {
-                        val accent = if (downgrade) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                        Text(
-                            text = if (downgrade) "⚠ $oldVer" else oldVer,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (downgrade) accent.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().basicMarquee(),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.padding(end = 4.dp).size(15.dp),
-                            )
-                            Text(
-                                text = newVersion,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = accent,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.basicMarquee(),
-                            )
-                        }
-                    }
-                    downgrade -> {
-                        Text(
-                            text = stringResource(R.string.dialog_version_downgrade, oldVer, newVersion),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    update -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = oldVer,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 4.dp).size(15.dp),
-                            )
-                            Text(
-                                text = newVersion,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                        }
-                    }
-                    else -> {
-                        Text(
-                            text = "$newVersion (${apkInfo.versionCode})",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (sizeText != null) {
-                    Text(
-                        text = sizeText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
-        }
+        DialogVersionComparisonSection(
+            apkInfo = apkInfo,
+            installedVersionName = installedVersionName,
+            installedVersionCode = installedVersionCode,
+            isUpdate = isUpdate,
+            isDowngrade = isDowngrade,
+        )
 
         // ── Warning Chips ──
         val hasChips = isDowngrade || apkInfo.splitCount > 1 || apkInfo.obbFileNames.isNotEmpty() || apkInfo.isAndroidAutoSupported || apkInfo.isRootRequested || apkInfo.isShizukuRequested
@@ -299,8 +197,8 @@ fun DialogPrepareContent(
             }
         }
 
-        // ── Update diff / ABI warning pills (Engine & Details now live in the top header bar) ──
-        val hasStatusPills = apkInfo.isUpdateInstalled || apkInfo.isAbiIncompatible
+        // ── Update diff / ABI warning / Profile quick-pick pills ──
+        val hasStatusPills = apkInfo.isUpdateInstalled || apkInfo.isAbiIncompatible || profiles.isNotEmpty()
         if (hasStatusPills) {
             Spacer(modifier = Modifier.height(10.dp))
             FlowRow(
@@ -308,6 +206,59 @@ fun DialogPrepareContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (profiles.isNotEmpty()) {
+                    var profileMenuExpanded by remember { mutableStateOf(false) }
+                    val activeProfile = profiles.firstOrNull { it.id == selectedProfileId }
+                    Box {
+                        DialogPill(
+                            label = activeProfile?.name ?: stringResource(R.string.setting_profiles_title),
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Badge,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = if (activeProfile != null) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            },
+                            containerColor = if (activeProfile != null) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            contentColor = if (activeProfile != null) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            onClick = { profileMenuExpanded = true },
+                        )
+                        DropdownMenu(
+                            expanded = profileMenuExpanded,
+                            onDismissRequest = { profileMenuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.install_profile_none)) },
+                                onClick = {
+                                    onProfileSelected(null)
+                                    profileMenuExpanded = false
+                                },
+                            )
+                            profiles.forEach { profile ->
+                                DropdownMenuItem(
+                                    text = { Text(profile.name) },
+                                    onClick = {
+                                        onProfileSelected(profile)
+                                        profileMenuExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
                 UpdateDiffDialogPill(
                     apkInfo = apkInfo,
                     onClick = onOpenSecurity,
@@ -349,6 +300,12 @@ fun DialogPrepareContent(
         TrackerScanCard(
             apkInfo = apkInfo,
             onShowTrackers = { showTrackersDialog = true },
+            modifier = Modifier.padding(bottom = 12.dp),
+        )
+
+        TestOnlyPackageBanner(
+            isTestOnly = apkInfo.isTestOnly,
+            onChangeEngine = onChangeEngine,
             modifier = Modifier.padding(bottom = 12.dp),
         )
 

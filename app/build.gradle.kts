@@ -86,8 +86,8 @@ android {
         applicationId = "app.universalinstaller"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 62
-        versionName = "2.3.4"
+        versionCode = 63
+        versionName = "2.3.5"
 
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

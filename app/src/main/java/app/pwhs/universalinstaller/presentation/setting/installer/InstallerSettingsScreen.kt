@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.RocketLaunch
@@ -80,6 +79,8 @@ fun InstallerSettingsScreen(
 
     var showInstallOptionsSheet by remember { mutableStateOf(false) }
     var showInstallPrioritySheet by remember { mutableStateOf(false) }
+    var showDefaultInstallerGuideSheet by remember { mutableStateOf(false) }
+    var defaultInstallerStatus by remember { mutableStateOf(resolveDefaultInstallerStatus(context)) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -88,8 +89,7 @@ fun InstallerSettingsScreen(
                 viewModel.updateShizukuState()
                 viewModel.refreshDhizukuState()
                 viewModel.refreshRootState()
-                viewModel.updateDefaultInstallerStatus()
-                viewModel.updateDefaultUninstallerStatus()
+                defaultInstallerStatus = resolveDefaultInstallerStatus(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -220,21 +220,19 @@ fun InstallerSettingsScreen(
                         title = stringResource(R.string.setting_group_defaults),
                         items = listOf(
                             {
-                                SettingsSwitchRow(
+                                val status = defaultInstallerStatus
+                                SettingsNavRow(
                                     title = stringResource(R.string.setting_default_installer_title),
-                                    subtitle = stringResource(R.string.setting_default_installer_subtitle),
+                                    subtitle = when (status) {
+                                        DefaultInstallerStatus.AlreadyDefault ->
+                                            stringResource(R.string.setting_default_installer_already_subtitle)
+                                        is DefaultInstallerStatus.OtherAppDefault ->
+                                            stringResource(R.string.setting_default_installer_current_subtitle, status.appLabel)
+                                        DefaultInstallerStatus.NoDefaultSet ->
+                                            stringResource(R.string.setting_default_installer_not_set_subtitle)
+                                    },
                                     icon = Icons.Rounded.InstallMobile,
-                                    checked = uiState.isDefaultInstaller,
-                                    onCheckedChange = viewModel::toggleDefaultInstaller,
-                                )
-                            },
-                            {
-                                SettingsSwitchRow(
-                                    title = stringResource(R.string.setting_default_uninstaller_title),
-                                    subtitle = stringResource(R.string.setting_default_uninstaller_subtitle),
-                                    icon = Icons.Rounded.DeleteSweep,
-                                    checked = uiState.isDefaultUninstaller,
-                                    onCheckedChange = viewModel::toggleDefaultUninstaller,
+                                    onClick = { showDefaultInstallerGuideSheet = true },
                                 )
                             },
                         ),
@@ -258,6 +256,16 @@ fun InstallerSettingsScreen(
     if (showInstallPrioritySheet) {
         InstallPriorityBottomSheet(
             onDismissRequest = { showInstallPrioritySheet = false },
+        )
+    }
+
+    if (showDefaultInstallerGuideSheet) {
+        DefaultInstallerGuideSheet(
+            status = defaultInstallerStatus,
+            onOpenAppSettings = { pkg ->
+                openAppDetailsSettings(context, pkg)
+            },
+            onDismiss = { showDefaultInstallerGuideSheet = false },
         )
     }
 }

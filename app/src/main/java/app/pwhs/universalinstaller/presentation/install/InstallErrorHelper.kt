@@ -44,6 +44,23 @@ object InstallErrorHelper {
         )
     }
 
+    fun withDeviceHint(
+        context: Context,
+        info: ErrorInfo,
+        rawMessage: String?,
+        isShizuku: Boolean = false,
+    ): ErrorInfo {
+        if (!DeviceCompat.isXiaomi || !isMiuiSuspectMessage(rawMessage)) return info
+        val hintRes = if (isShizuku) {
+            R.string.install_error_miui_shizuku_hint
+        } else {
+            R.string.install_error_miui_hint
+        }
+        return info.copy(
+            guidance = "${info.guidance}\n\n${context.getString(hintRes)}",
+        )
+    }
+
     /**
      * `Conflict` covers several unrelated `INSTALL_FAILED_*` codes — a version downgrade, a
      * signature mismatch and a plain duplicate all land here. The old single message named the
@@ -191,13 +208,40 @@ object InstallErrorHelper {
             "NOT ENOUGH SPACE" in upper
     }
 
+    fun isTestOnlyMessage(message: String?): Boolean = "TEST_ONLY" in message.orEmpty().uppercase()
+    fun isTestOnlyFailure(failure: InstallFailure): Boolean = isTestOnlyMessage(failure.message) || (failure is InstallFailure.Exceptional && isTestOnlyMessage(failure.exception.message))
+    fun isTestOnlyError(context: Context, message: String?): Boolean = isTestOnlyMessage(message) || message.orEmpty().contains(context.getString(R.string.install_error_test_only_title), ignoreCase = true)
+    private fun testOnlyErrorInfo(context: Context): ErrorInfo = ErrorInfo(context.getString(R.string.install_error_test_only_title), context.getString(R.string.install_error_test_only_guidance, context.getString(R.string.dialog_menu_allow_test)))
+
+    fun isUserRestrictedMessage(message: String?): Boolean =
+        "USER_RESTRICTED" in message.orEmpty().uppercase()
+
+    fun isUserRestrictedFailure(failure: InstallFailure): Boolean =
+        isUserRestrictedMessage(failure.message) ||
+            (failure is InstallFailure.Exceptional && isUserRestrictedMessage(failure.exception.message))
+
+    fun isMiuiSuspectMessage(message: String?): Boolean {
+        if (isFrpMessage(message.orEmpty()) || isInsufficientStorageMessage(message) || isTestOnlyMessage(message)) return false
+        return isUserRestrictedMessage(message) || isIsolationViolationMessage(message)
+    }
+
+    private fun userRestrictedErrorInfo(context: Context, message: String?): ErrorInfo {
+        val baseGuidance = context.getString(R.string.install_error_blocked_guidance)
+        val detail = message?.trim()?.takeIf { it.isNotEmpty() }
+        return ErrorInfo(
+            title = context.getString(R.string.install_error_blocked_title),
+            guidance = if (detail != null) "$baseGuidance\n($detail)" else baseGuidance,
+        )
+    }
+
     fun isMiuiSuspect(failure: InstallFailure): Boolean {
-        if (isFrpFailure(failure)) return false
+        if (isFrpFailure(failure) || isTestOnlyFailure(failure)) return false
         val msg = failure.message.orEmpty()
         if (isInsufficientStorageMessage(msg)) return false
         if (failure is InstallFailure.Exceptional && isInsufficientStorageMessage(failure.exception.message)) {
             return false
         }
+        if (isUserRestrictedFailure(failure)) return true
         if (isIsolationViolationMessage(msg)) return true
         if (failure is InstallFailure.Exceptional && isIsolationViolationMessage(failure.exception.message)) {
             return true
@@ -291,6 +335,11 @@ object InstallErrorHelper {
                 title = context.getString(R.string.install_error_blocked_title),
                 guidance = msg.ifEmpty { failure.message.orEmpty() },
             )
+        }
+        if (isTestOnlyFailure(failure)) return testOnlyErrorInfo(context)
+        if (isUserRestrictedFailure(failure)) {
+            val detail = msg.ifBlank { (failure as? InstallFailure.Exceptional)?.exception?.message }
+            return userRestrictedErrorInfo(context, detail)
         }
         if (isInternalErrorMessage(msg)) {
             return ErrorInfo(
@@ -387,6 +436,10 @@ object InstallErrorHelper {
                 title = context.getString(R.string.install_error_blocked_title),
                 guidance = message.orEmpty(),
             )
+        }
+        if (isTestOnlyMessage(message)) return testOnlyErrorInfo(context)
+        if (isUserRestrictedMessage(message)) {
+            return userRestrictedErrorInfo(context, message)
         }
         if (isInternalErrorMessage(message)) {
             return ErrorInfo(

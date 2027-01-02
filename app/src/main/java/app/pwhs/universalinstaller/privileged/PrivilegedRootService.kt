@@ -1,8 +1,6 @@
 package app.pwhs.universalinstaller.privileged
 
-import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.IPackageManager
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -11,8 +9,6 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
-import android.os.ServiceManager
-import app.pwhs.universalinstaller.util.DefaultInstallerLogic
 import com.topjohnwu.superuser.ipc.RootService
 import com.topjohnwu.superuser.nio.FileSystemManager
 import java.io.ByteArrayOutputStream
@@ -63,32 +59,6 @@ class PrivilegedRootService : RootService() {
          */
         override fun getFileSystemService(): IBinder {
             return FileSystemManager.getService()
-        }
-
-        override fun setDefaultInstaller(component: ComponentName, lock: Boolean) {
-            // ServiceManager.getService runs in this root process so the returned binder is
-            // not wrapped — direct calls land at PackageManagerService with caller UID = 0.
-            val pmBinder = ServiceManager.getService("package")
-                ?: error("system_service 'package' returned null in root process")
-            val iPm = IPackageManager.Stub.asInterface(pmBinder)
-            DefaultInstallerLogic.setDefaultInstaller(
-                iPackageManager = iPm,
-                component = component,
-                lock = lock,
-                hasSystemLevelPermission = true,
-            )
-        }
-
-        override fun setDefaultUninstaller(component: ComponentName, lock: Boolean) {
-            val pmBinder = ServiceManager.getService("package")
-                ?: error("system_service 'package' returned null in root process")
-            val iPm = IPackageManager.Stub.asInterface(pmBinder)
-            app.pwhs.universalinstaller.util.DefaultUninstallerLogic.setDefaultUninstaller(
-                iPackageManager = iPm,
-                component = component,
-                lock = lock,
-                hasSystemLevelPermission = true,
-            )
         }
 
         override fun readArchiveMeta(path: String, iconSizePx: Int): Bundle {
