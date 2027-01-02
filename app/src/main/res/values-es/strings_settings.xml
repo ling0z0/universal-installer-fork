@@ -298,7 +298,7 @@
     <string name="parental_guidance_card_subtitle">Cómo evitar que los niños desinstalen la app o eludan la seguridad</string>
     <string name="parental_guidance_card_btn">Ver guía</string>
     <string name="parental_guidance_dialog_title">Protección parental completa</string>
-    <string name="parental_guidance_dialog_content">Para evitar que los niños omitan Universal Installer:\n\n1. Evitar la desinstalación:\nAndroid permite desinstalar desde Ajustes. Usa el bloqueo de aplicaciones integrado o Google Family Link para bloquear la app \"Ajustes\".\n\n2. Revocar permisos:\nUsa \"Revocar permisos de instalación de otras apps\" abajo para asegurar que solo Universal Installer pueda instalar paquetes.</string>
+    <string name="parental_guidance_dialog_content">Para evitar que los niños omitan Universal Installer:\n\n1. Evitar la desinstalación:\nAndroid permite desinstalar desde Ajustes. Usa el bloqueo de aplicaciones integrado o Google Family Link para bloquear la app \"Ajustes\".\n\n2. Gestionar permisos de instalación:\nAbre Ajustes de Android &gt; Aplicaciones &gt; Acceso especial &gt; Instalar aplicaciones desconocidas para desactivar el permiso de instalación en los navegadores o gestores de archivos que no quieras que instalen apps.</string>
     <string name="setting_security_group_privileged">Protección avanzada (Shizuku / Root)</string>
     <string name="setting_security_privileged_not_running">Se requiere Shizuku o Root para activar estas opciones</string>
     <string name="setting_disable_system_installer_title">Congelar instalador de paquetes del sistema</string>
@@ -417,4 +417,28 @@
     <string name="help_report_bug">Reportar en GitHub</string>
     <string name="help_copy_device_info">Copiar info del equipo</string>
     <string name="help_device_info_copied">Información del dispositivo copiada al portapapeles</string>
+    <string name="setting_default_installer_open_settings_subtitle">Abre los ajustes de aplicaciones del sistema para borrar o cambiar el instalador de APK predeterminado</string>
+    <string name="setting_default_installer_current_subtitle">Actual: %1$s · Toca para abrir los ajustes del sistema y cambiar el predeterminado</string>
+    <string name="setting_default_installer_already_subtitle">Ya establecido como predeterminado · Toca para ver o gestionar</string>
+    <string name="setting_default_installer_not_set_subtitle">Sin app predeterminada · Toca para ver la guía rápida</string>
+    <string name="default_installer_guide_status_active">Activo como instalador de APK predeterminado</string>
+    <string name="default_installer_guide_status_other">Actualmente gestionado por %1$s</string>
+    <string name="default_installer_guide_status_ready">Listo para establecer como predeterminado</string>
+    <string name="default_installer_guide_step_tab_1">1. Borrar predeterminado</string>
+    <string name="default_installer_guide_step_tab_2">2. Elegir Siempre</string>
+    <string name="default_installer_guide_clear_step_1">Toca el botón de abajo para abrir los ajustes de %1$s, entra en Establecer como predeterminado y toca Borrar valores predeterminados.</string>
+    <string name="default_installer_guide_clear_step_2">Abre cualquier archivo APK desde tu gestor de archivos o navegador, selecciona Universal Installer y toca Siempre.</string>
+    <string name="default_installer_guide_ready_step_1">Abre cualquier archivo APK desde Mis archivos, Chrome o tu gestor de descargas.</string>
+    <string name="default_installer_guide_ready_step_2">En el menú Abrir con, selecciona Universal Installer y toca Siempre.</string>
+    <string name="default_installer_guide_already_desc">Los archivos APK ya se abren directamente con Universal Installer. Si quieres restablecer esta opción, abre Información de la aplicación abajo y toca Borrar valores predeterminados.</string>
+    <string name="default_installer_guide_btn_open_app">Abrir ajustes de %1$s</string>
+    <string name="default_installer_guide_btn_open_system_fallback">¿Sigue abriendo otra app? Abrir ajustes del sistema</string>
+    <string name="default_installer_guide_btn_open_self_settings">Abrir ajustes de la app</string>
+    <string name="default_installer_guide_btn_got_it">Entendido</string>
+    <string name="default_installer_guide_mock_set_default">Establecer como predeterminado</string>
+    <string name="default_installer_guide_mock_clear_defaults">Borrar predeterminados</string>
+    <string name="default_installer_guide_mock_open_with">Abrir con</string>
+    <string name="default_installer_guide_mock_just_once">Solo una vez</string>
+    <string name="default_installer_guide_mock_always">Siempre</string>
+    <string name="default_installer_guide_mock_system_installer">Instalador de paquetes</string>
 </resources>

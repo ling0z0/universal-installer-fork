@@ -1,8 +1,6 @@
 package app.pwhs.universalinstaller.privileged
 
-import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.IPackageManager
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -11,8 +9,6 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
-import android.os.ServiceManager
-import app.pwhs.universalinstaller.util.DefaultInstallerLogic
 import com.topjohnwu.superuser.ipc.RootService
 import com.topjohnwu.superuser.nio.FileSystemManager
 import java.io.ByteArrayOutputStream
@@ -21,13 +17,8 @@ import java.security.MessageDigest
 
 /**
  * libsu-spawned process running as UID 0. We hand back a Binder implementing
- * [IPrivilegedService]; calls into it execute with root authority, which is the only way
- * to reach hidden `IPackageManager.addPreferredActivity` & friends — those reject shell
- * UID 2000 and certainly reject the app's own UID.
- *
- * It also parses root-only APK archives in place ([readArchiveMeta]): PackageParser reads
- * the file with this process' UID 0 credentials, so nothing has to be staged into the app
- * cache first.
+ * [IPrivilegedService]. It parses root-only APK archives in place ([readArchiveMeta]) and
+ * exposes root filesystem access without staging files into the app cache.
  *
  * [ServiceBinder.getFileSystemService] additionally exposes libsu's nio FileSystemManager,
  * letting the app stream root-only files (e.g. an APK for SHA-256) without copying.
@@ -45,8 +36,6 @@ class PrivilegedRootService : RootService() {
     override fun onBind(intent: Intent): IBinder {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             org.lsposed.hiddenapibypass.HiddenApiBypass.addHiddenApiExemptions(
-                "Landroid/content/pm/IPackageManager",
-                "Landroid/os/ServiceManager",
                 "Landroid/content/pm/ParceledListSlice",
                 "Landroid/content/pm/BaseParceledListSlice"
             )
@@ -63,32 +52,6 @@ class PrivilegedRootService : RootService() {
          */
         override fun getFileSystemService(): IBinder {
             return FileSystemManager.getService()
-        }
-
-        override fun setDefaultInstaller(component: ComponentName, lock: Boolean) {
-            // ServiceManager.getService runs in this root process so the returned binder is
-            // not wrapped — direct calls land at PackageManagerService with caller UID = 0.
-            val pmBinder = ServiceManager.getService("package")
-                ?: error("system_service 'package' returned null in root process")
-            val iPm = IPackageManager.Stub.asInterface(pmBinder)
-            DefaultInstallerLogic.setDefaultInstaller(
-                iPackageManager = iPm,
-                component = component,
-                lock = lock,
-                hasSystemLevelPermission = true,
-            )
-        }
-
-        override fun setDefaultUninstaller(component: ComponentName, lock: Boolean) {
-            val pmBinder = ServiceManager.getService("package")
-                ?: error("system_service 'package' returned null in root process")
-            val iPm = IPackageManager.Stub.asInterface(pmBinder)
-            app.pwhs.universalinstaller.util.DefaultUninstallerLogic.setDefaultUninstaller(
-                iPackageManager = iPm,
-                component = component,
-                lock = lock,
-                hasSystemLevelPermission = true,
-            )
         }
 
         override fun readArchiveMeta(path: String, iconSizePx: Int): Bundle {

@@ -40,19 +40,21 @@ class ApkFileIconFetcher(
         // 把整包复制进 cacheDir，元数据和图标由调用方走 root 通路拿。
         if (!file.canRead()) return@withContext null
 
-        val extracted = BaseApkExtractor.pathForParsing(context, data.path, "temp_icon")
-            ?: return@withContext null
+        val extracted = BaseApkExtractor.pathForParsing(
+            context = context,
+            apkPath = data.path,
+            prefix = "temp_icon",
+            includeDensitySplit = true,
+        ) ?: return@withContext null
         val pathForParsing = extracted.path
-        val tempFile = extracted.temp
 
         try {
             val pm = context.packageManager
             val pi = pm.getPackageArchiveInfo(pathForParsing, 0) ?: return@withContext null
-            pi.applicationInfo?.sourceDir = pathForParsing
-            pi.applicationInfo?.publicSourceDir = pathForParsing
-            
-            if (pi.applicationInfo == null) return@withContext null
-            val drawable = pi.applicationInfo!!.loadIcon(pm)
+            val appInfo = pi.applicationInfo ?: return@withContext null
+            extracted.applyTo(appInfo)
+
+            val drawable = appInfo.loadIcon(pm)
             val bitmap = drawable.toBitmap(192, 192)
             ImageFetchResult(
                 image = bitmap.asImage(),
@@ -62,7 +64,7 @@ class ApkFileIconFetcher(
         } catch (e: Exception) {
             null
         } finally {
-            tempFile?.delete()
+            extracted.cleanup()
         }
     }
 

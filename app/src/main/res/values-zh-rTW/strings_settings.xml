@@ -297,7 +297,7 @@
     <string name="parental_guidance_card_subtitle">如何防止孩子解除安裝應用程式或繞過安全防護</string>
     <string name="parental_guidance_card_btn">查看指南</string>
     <string name="parental_guidance_dialog_title">全面的家長保護</string>
-    <string name="parental_guidance_dialog_content">為確保孩子無法繞過 Universal Installer：\n\n1. 防止解除安裝：\nAndroid 允許透過系統設定解除安裝。請使用手機內建的應用程式鎖（例如三星安全資料夾/應用程式鎖、小米應用程式鎖）或 Google Family Link 鎖定「設定」應用程式。\n\n2. 撤銷權限：\n使用下方的「撤銷其他應用程式的安裝權限」，確保只有 Universal Installer 可以安裝套件。</string>
+    <string name="parental_guidance_dialog_content">為確保孩子無法繞過 Universal Installer：\n\n1. 防止解除安裝：\nAndroid 允許透過系統設定解除安裝。請使用手機內建的應用程式鎖（例如三星安全資料夾/應用程式鎖、小米應用程式鎖）或 Google Family Link 鎖定「設定」應用程式。\n\n2. 管理安裝權限：\n開啟 Android 設定 &gt; 應用程式 &gt; 特殊應用程式存取權 &gt; 安裝未知應用程式，關閉不希望用於安裝應用程式的瀏覽器或檔案管理員的安裝權限。</string>
     <string name="setting_security_group_privileged">進階保護（Shizuku / Root）</string>
     <string name="setting_security_privileged_not_running">需要 Shizuku、Porter 或 Root 才能啟用這些選項</string>
     <string name="setting_disable_system_installer_title">凍結系統套件安裝程式</string>
@@ -402,4 +402,28 @@
     <string name="help_report_bug">在 GitHub 回報</string>
     <string name="help_copy_device_info">複製裝置資訊</string>
     <string name="help_device_info_copied">裝置資訊已複製到剪貼簿</string>
+    <string name="setting_default_installer_open_settings_subtitle">開啟系統應用程式設定以清除或變更預設 APK 安裝程式</string>
+    <string name="setting_default_installer_current_subtitle">目前：%1$s · 點選開啟系統設定並變更預設應用程式</string>
+    <string name="setting_default_installer_already_subtitle">已設為預設 · 點選檢視或管理</string>
+    <string name="setting_default_installer_not_set_subtitle">尚未設定預設應用程式 · 點選檢視快速指南</string>
+    <string name="default_installer_guide_status_active">已設為預設 APK 安裝程式</string>
+    <string name="default_installer_guide_status_other">目前由 %1$s 處理</string>
+    <string name="default_installer_guide_status_ready">已準備好設為預設</string>
+    <string name="default_installer_guide_step_tab_1">1. 清除預設值</string>
+    <string name="default_installer_guide_step_tab_2">2. 選擇一律</string>
+    <string name="default_installer_guide_clear_step_1">點選下方按鈕開啟 %1$s 設定，前往「設為預設」並點選「清除預設值」。</string>
+    <string name="default_installer_guide_clear_step_2">從檔案管理員或瀏覽器開啟任一 APK 檔案，選擇 Universal Installer 並點選「一律」。</string>
+    <string name="default_installer_guide_ready_step_1">從「我的檔案」、Chrome 或下載管理員開啟任一 APK 檔案。</string>
+    <string name="default_installer_guide_ready_step_2">在「開啟方式」視窗中選擇 Universal Installer 並點選「一律」。</string>
+    <string name="default_installer_guide_already_desc">APK 檔案已設定為直接使用 Universal Installer 開啟。如需重設此選擇，請在下方開啟應用程式資訊並點選「清除預設值」。</string>
+    <string name="default_installer_guide_btn_open_app">開啟 %1$s 設定</string>
+    <string name="default_installer_guide_btn_open_system_fallback">仍會開啟其他應用程式？開啟系統設定</string>
+    <string name="default_installer_guide_btn_open_self_settings">開啟應用程式設定</string>
+    <string name="default_installer_guide_btn_got_it">瞭解</string>
+    <string name="default_installer_guide_mock_set_default">設為預設</string>
+    <string name="default_installer_guide_mock_clear_defaults">清除預設值</string>
+    <string name="default_installer_guide_mock_open_with">開啟方式</string>
+    <string name="default_installer_guide_mock_just_once">僅限一次</string>
+    <string name="default_installer_guide_mock_always">一律</string>
+    <string name="default_installer_guide_mock_system_installer">套件安裝程式</string>
 </resources>

@@ -51,6 +51,7 @@ internal object RootApkMetadata {
         val abis: List<String> = emptyList(),
         val isAndroidAutoSupported: Boolean = false,
         val isWearOsSupported: Boolean = false,
+        val isTestOnly: Boolean = false,
         val sizeBytes: Long = -1L,
     )
 
@@ -165,6 +166,7 @@ internal object RootApkMetadata {
             abis = bundle.getStringArray("abis")?.toList().orEmpty(),
             isAndroidAutoSupported = false,
             isWearOsSupported = features.contains("android.hardware.type.watch"),
+            isTestOnly = bundle.getBoolean("isTestOnly", false),
             sizeBytes = bundle.getLong("sizeBytes", -1L),
         )
         return info to icon
@@ -191,6 +193,7 @@ internal object RootApkMetadata {
             abis = RestrictedApkReader.abis(context, uri),
             isAndroidAutoSupported = false,
             isWearOsSupported = false,
+            isTestOnly = meta.isTestOnly,
             sizeBytes = runCatching { File(path).length() }.getOrDefault(-1L),
         )
         return info to null

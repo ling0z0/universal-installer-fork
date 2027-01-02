@@ -298,7 +298,7 @@
     <string name="parental_guidance_card_subtitle">बच्चों को ऐप हटाने या सुरक्षा बायपास करने से कैसे रोकें</string>
     <string name="parental_guidance_card_btn">मार्गदर्शिका देखें</string>
     <string name="parental_guidance_dialog_title">व्यापक अभिभावकीय सुरक्षा</string>
-    <string name="parental_guidance_dialog_content">बच्चे Universal Installer को बायपास न कर सकें इसके लिए:\n\n1. अनइंस्टॉल रोकें:\nAndroid सिस्टम सेटिंग्स से अनइंस्टॉल की अनुमति देता है। \"सेटिंग्स\" ऐप को लॉक करने के लिए बिल्ट-इन ऐप लॉक या Google Family Link का उपयोग करें।\n\n2. अनुमतियाँ वापस लें:\nयह सुनिश्चित करने के लिए कि केवल Universal Installer पैकेज इंस्टॉल कर सके, नीचे \"अन्य ऐप्स की इंस्टॉल अनुमति रद्द करें\" का उपयोग करें।</string>
+    <string name="parental_guidance_dialog_content">बच्चे Universal Installer को बायपास न कर सकें इसके लिए:\n\n1. अनइंस्टॉल रोकें:\nAndroid सिस्टम सेटिंग्स से अनइंस्टॉल की अनुमति देता है। \"सेटिंग्स\" ऐप को लॉक करने के लिए बिल्ट-इन ऐप लॉक या Google Family Link का उपयोग करें।\n\n2. इंस्टॉल अनुमतियाँ प्रबंधित करें:\nAndroid सेटिंग्स &gt; ऐप्स &gt; विशेष एक्सेस &gt; अज्ञात ऐप्स इंस्टॉल करें खोलें और जिन ब्राउज़र या फ़ाइल मैनेजर को आप ऐप्स इंस्टॉल करने की अनुमति नहीं देना चाहते, उनकी इंस्टॉल अनुमति बंद कर दें।</string>
     <string name="setting_security_group_privileged">उन्नत सुरक्षा (Shizuku / Root)</string>
     <string name="setting_security_privileged_not_running">इन विकल्पों को सक्षम करने के लिए Shizuku या Root आवश्यक है</string>
     <string name="setting_disable_system_installer_title">सिस्टम पैकेज इंस्टॉलर फ्रीज करें</string>
@@ -417,4 +417,28 @@
     <string name="help_report_bug">GitHub पर रिपोर्ट करें</string>
     <string name="help_copy_device_info">डिवाइस जानकारी कॉपी करें</string>
     <string name="help_device_info_copied">डिवाइस जानकारी क्लिपबोर्ड पर कॉपी हो गई</string>
+    <string name="setting_default_installer_open_settings_subtitle">डिफ़ॉल्ट APK इंस्टॉलर हटाने या बदलने के लिए सिस्टम ऐप सेटिंग्स खोलें</string>
+    <string name="setting_default_installer_current_subtitle">वर्तमान: %1$s · सिस्टम सेटिंग्स खोलकर डिफ़ॉल्ट बदलने के लिए टैप करें</string>
+    <string name="setting_default_installer_already_subtitle">पहले से डिफ़ॉल्ट के रूप में सेट है · देखने या प्रबंधित करने के लिए टैप करें</string>
+    <string name="setting_default_installer_not_set_subtitle">कोई डिफ़ॉल्ट ऐप सेट नहीं · त्वरित गाइड के लिए टैप करें</string>
+    <string name="default_installer_guide_status_active">डिफ़ॉल्ट APK इंस्टॉलर के रूप में सक्रिय</string>
+    <string name="default_installer_guide_status_other">वर्तमान में %1$s द्वारा संचालित</string>
+    <string name="default_installer_guide_status_ready">डिफ़ॉल्ट सेट करने के लिए तैयार</string>
+    <string name="default_installer_guide_step_tab_1">1. डिफ़ॉल्ट साफ़ करें</string>
+    <string name="default_installer_guide_step_tab_2">2. हमेशा चुनें</string>
+    <string name="default_installer_guide_clear_step_1">%1$s की सेटिंग्स खोलने के लिए नीचे बटन टैप करें, फिर डिफ़ॉल्ट के रूप में सेट करें में जाकर डिफ़ॉल्ट साफ़ करें टैप करें।</string>
+    <string name="default_installer_guide_clear_step_2">अपने फ़ाइल मैनेजर या ब्राउज़र से कोई भी APK फ़ाइल खोलें, Universal Installer चुनें और हमेशा पर टैप करें।</string>
+    <string name="default_installer_guide_ready_step_1">माय फ़ाइल्स, Chrome या डाउनलोड मैनेजर से कोई भी APK फ़ाइल खोलें।</string>
+    <string name="default_installer_guide_ready_step_2">ओपन विद प्रॉम्प्ट में Universal Installer चुनें और हमेशा पर टैप करें।</string>
+    <string name="default_installer_guide_already_desc">APK फ़ाइलें पहले से सीधे Universal Installer में खुलती हैं। रीसेट करने के लिए नीचे ऐप जानकारी खोलें और डिफ़ॉल्ट साफ़ करें पर टैप करें।</string>
+    <string name="default_installer_guide_btn_open_app">%1$s सेटिंग्स खोलें</string>
+    <string name="default_installer_guide_btn_open_system_fallback">अभी भी कोई और ऐप खुल रहा है? सिस्टम सेटिंग्स खोलें</string>
+    <string name="default_installer_guide_btn_open_self_settings">ऐप सेटिंग्स खोलें</string>
+    <string name="default_installer_guide_btn_got_it">समझ गया</string>
+    <string name="default_installer_guide_mock_set_default">डिफ़ॉल्ट के रूप में सेट करें</string>
+    <string name="default_installer_guide_mock_clear_defaults">डिफ़ॉल्ट साफ़ करें</string>
+    <string name="default_installer_guide_mock_open_with">इससे खोलें</string>
+    <string name="default_installer_guide_mock_just_once">केवल एक बार</string>
+    <string name="default_installer_guide_mock_always">हमेशा</string>
+    <string name="default_installer_guide_mock_system_installer">पैकेज इंस्टॉलर</string>
 </resources>
